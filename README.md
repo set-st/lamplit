@@ -1,0 +1,165 @@
+# Light Book Reader
+
+**English** · [Українська](README.uk.md)
+
+A lightweight home e-book library and EPUB reader that works in **any** browser, including very old
+devices (tested on an iPad mini 1 with iOS 8.4.1 and Safari 8), plus a **Home Assistant wall panel**
+for the same kind of old tablet.
+
+Everything runs with one command via Docker Compose on a home Linux server.
+
+> Interface languages: Ukrainian, English and Russian — chosen automatically from the browser language
+> and switchable in the library header or in the reader's Appearance settings.
+
+## Features
+
+**Library** (`/books/`)
+- cover grid or list view; sort by author, title, recently added, recently read; search;
+- a "continue reading" strip with progress bars on the covers;
+- book page: cover, description, series, publisher, table of contents, bookmarks and quotes;
+- covers are extracted from the EPUB files themselves and downscaled on the server (~25 KB each),
+  loaded lazily while scrolling;
+- "Read" and "Download" buttons (e.g. to open a file in iBooks); all books as a single ZIP archive.
+
+**Reader** (inspired by AlReader)
+- EPUB chapters are parsed on the server and served as plain HTML, so reading works even without JavaScript;
+- with JavaScript (ES5 only): paginated mode computed for the actual screen, two-column spread on wide
+  screens, page turning by tap / swipe / keyboard, page animation;
+- status line (chapter, clock, page, % of the book), menu on a centre tap, slider across the whole book;
+- live appearance settings: 6 fonts, font size, line spacing, margins, indents, alignment, hyphenation,
+  columns, 7 colour themes + custom colours, separate day and night themes with a schedule,
+  screen dimming by swiping along the left edge;
+- footnotes: pop-up layer on tap, notes at the bottom of the page, or a plain link to the notes section;
+- bookmarks and quotes (text selection), quote highlighting;
+- reading position, bookmarks and quotes are stored on the server and shared between devices;
+- can be added to the iOS home screen and used full-screen like an app.
+
+**Converter**: FB2 / FB2.ZIP files dropped into the library are converted to EPUB automatically.
+
+**Home Assistant panel for an old iPad**
+- `vnc-panel`: Chromium in kiosk mode on a virtual screen + a VNC server. The iPad connects with any VNC
+  client; only changed screen regions are sent, the mouse cursor is hidden;
+- `browservice` (optional, off by default): [Browservice](https://github.com/ttalvitie/browservice) —
+  a server-side browser that shows pages to old Safari as images; nginx adds touch control,
+  an on-screen keyboard button and automatic reconnection.
+
+## Requirements
+
+- Linux x86_64 with Docker and Docker Compose v2;
+- for the reader: any device with a browser on the same network;
+- for the panel: a VNC client on the tablet (e.g. VNC Viewer).
+
+## Quick start
+
+```sh
+git clone https://github.com/set-st/light-book-reader.git
+cd light-book-reader
+cp .env.example .env          # set HA_URL (only needed for the panel)
+mkdir -p books
+docker compose up -d --build
+```
+
+- Library: `http://<server>:8080/books/`
+- Panel: VNC at `<server>:5900` (no password)
+
+Books only, without the panel:
+
+```sh
+docker compose up -d --build proxy reader fb2-converter
+```
+
+## Adding books
+
+Put files into `books/` as `Author/Title.epub` (`.epub`, `.pdf`, `.fb2`, `.fb2.zip` are supported):
+
+```sh
+scp "Book.fb2" user@server:light-book-reader/books/"Author Name"/
+```
+
+- FB2 is converted to EPUB next to the source within ~5 minutes (the file must stay unchanged for 30 seconds);
+- the `books-all.zip` archive is rebuilt automatically when the set of books changes;
+- new books appear in the library immediately.
+
+## Services
+
+| Service | Port | Purpose |
+|---|---|---|
+| `proxy` | 8080 | nginx: library, reader, book files, ZIP; front end for Browservice |
+| `reader` | (8090) | reader and library — `reader/app.py`, Python stdlib + Pillow for covers |
+| `fb2-converter` | — | FB2 → EPUB ([fb2converter](https://github.com/rupor-github/fb2converter)), ZIP builder |
+| `vnc-panel` | 5900 | Chromium kiosk + TigerVNC for the Home Assistant panel |
+| `browservice` | (8080) | optional image-based panel for old Safari, `panel` profile |
+
+Data (not part of the repository):
+
+| Directory | Contents |
+|---|---|
+| `books/` | the books |
+| `export/` | `all-books.zip` |
+| `reader-data/` | `progress.json` (reading positions), `marks.json` (bookmarks and quotes), `thumbs/` (cover cache) |
+| `vnc-data/` | browser profile of the panel (Home Assistant login) |
+| `data/` | browser profile of Browservice |
+
+## Configuration
+
+`.env`:
+
+| Variable | Default | |
+|---|---|---|
+| `HA_URL` | — | Home Assistant (or any other page) shown on the panel |
+| `PANEL_GEOMETRY` | `768x1024` | VNC panel screen: `768x1024` — iPad portrait, `1024x768` — landscape |
+| `HTTP_PORT` | `8080` | library port |
+| `VNC_PORT` | `5900` | VNC port |
+
+Reader appearance is configured inside the reader and stored in a cookie on each device.
+Defaults, fonts and themes are at the top of `reader/app.py` (`SPEC`, `FONTS`, `THEMES`).
+
+## An old iPad as a panel and an e-reader
+
+- **Books full-screen:** open `/books/` in Safari → Share → "Add to Home Screen".
+- **Panel:** VNC client → `<server>:5900`; in the connection settings set picture quality to the maximum
+  (otherwise colours are reduced) and the touch mode to "touch panel". Old iOS clients do not resize the
+  remote screen on rotation, so the orientation is fixed by `PANEL_GEOMETRY`.
+- **Keep the screen on:** Settings → General → Auto-Lock → Never; brightness to the minimum.
+- **Lock the tablet to one app:** Accessibility → Guided Access.
+- **Browservice** (a panel right in Safari, without VNC):
+  `docker compose --profile panel up -d --build browservice`, then open `http://<server>:8080/`
+  and add it to the home screen. While Browservice is off, `/` redirects to the library.
+
+## Useful commands
+
+```sh
+docker compose ps
+docker compose logs -f reader                       # service logs
+docker compose restart reader                       # after editing reader/app.py
+docker compose up -d --force-recreate proxy         # after editing files in nginx/
+rm -rf reader-data/thumbs && docker compose restart reader     # regenerate covers
+docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -d vnc-panel  # reset the panel login
+```
+
+The nginx files are bind-mounted one by one: if your editor replaces the file (e.g. `sed -i`),
+use `--force-recreate` rather than `nginx -s reload`.
+
+## Tools
+
+- `tools/fix_epub_notes.py` — repairs EPUBs (usually converted from FB2) whose footnote links lead
+  nowhere: the notes are stored as plain text "1. … 2. …" without anchors. Without `--write` it only checks.
+  Needs only Python 3 on the server; the original is saved to `backup/`:
+  ```sh
+  python3 tools/fix_epub_notes.py "books/Author/Book.epub"            # check
+  python3 tools/fix_epub_notes.py --write "books/Author/Book.epub"    # fix
+  ```
+- `tools/md2pdf.py` — Markdown → PDF using Chromium from the panel image (nothing to install on the server).
+
+## Security
+
+There is no authentication: the services are meant for a home network. Do not expose ports 8080 and 5900
+to the internet; use a VPN for remote access.
+
+## Third-party components
+
+Not included in the repository; downloaded when the Docker images are built:
+
+- [Browservice](https://github.com/ttalvitie/browservice) — MIT;
+- [fb2converter](https://github.com/rupor-github/fb2converter) — GPL-3.0;
+- Chromium, TigerVNC, nginx, Pillow — from official Debian/Alpine/PyPI images and packages.

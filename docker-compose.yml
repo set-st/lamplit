@@ -1,0 +1,79 @@
+services:
+  # Optional: the old image-based panel for Safari (off by default).
+  #   docker compose --profile panel up -d browservice
+  browservice:
+    build: ./browservice
+    image: browservice-local:0.9.12.2
+    container_name: browservice
+    profiles: ["panel"]
+    restart: unless-stopped
+    shm_size: 512m
+    expose:
+      - "8080"
+    volumes:
+      - ./data:/data
+    command:
+      - --vice-opt-http-listen-addr=0.0.0.0:8080
+      - --start-page=${HA_URL:?set HA_URL in .env}
+      - --data-dir=/data/cef
+      - --show-control-bar=no
+      - --vice-opt-default-quality=85
+      - --window-limit=4
+      - --chromium-args=no-sandbox,disable-gpu,disable-gpu-compositing,disable-smooth-scrolling
+      - --vice-opt-navigation-forwarding=no
+
+  proxy:
+    image: nginx:1.27-alpine
+    container_name: browservice-proxy
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/books.xslt:/etc/nginx/books.xslt:ro
+      - ./nginx/touch.js:/etc/nginx/touch.js:ro
+      - ./nginx/apple-touch-icon.png:/etc/nginx/apple-touch-icon.png:ro
+      - ./nginx/retry.html:/etc/nginx/static/__retry.html:ro
+      - ./books:/srv/books:ro
+      - ./export:/srv/export:ro
+
+  fb2-converter:
+    build: ./fb2c
+    image: fb2-converter:local
+    container_name: fb2-converter
+    restart: unless-stopped
+    user: "1000:1000"
+    volumes:
+      - ./books:/books
+      - ./fb2c:/fb2c:ro
+      - ./export:/export
+    command: ["/fb2c/watch.sh"]
+
+  reader:
+    build: ./reader
+    image: book-reader:local
+    container_name: book-reader
+    restart: unless-stopped
+    user: "1000:1000"
+    expose:
+      - "8090"
+    volumes:
+      - ./books:/books:ro
+      - ./reader:/app:ro
+      - ./reader-data:/data
+    command: ["python3", "-u", "/app/app.py"]
+
+  vnc-panel:
+    build: ./vnc
+    image: ha-vnc-panel:local
+    container_name: ha-vnc-panel
+    restart: unless-stopped
+    shm_size: 512m
+    ports:
+      - "${VNC_PORT:-5900}:5900"
+    environment:
+      - GEOMETRY=${PANEL_GEOMETRY:-768x1024}
+      - URL=${HA_URL:?set HA_URL in .env}
+    volumes:
+      - ./vnc-data:/data

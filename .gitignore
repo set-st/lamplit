@@ -1,0 +1,20 @@
+# Local configuration
+.env
+
+# User content and runtime state
+books/
+export/
+reader-data/
+vnc-data/
+data/
+backup/
+
+# Build leftovers / downloaded binaries
+squashfs-root/
+*.AppImage
+fb2c/fb2c
+fb2c/kindlegen
+reader/*-backup
+__pycache__/
+*.pyc
+*.pdf
