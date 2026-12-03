@@ -585,6 +585,10 @@ def mark_notes(body, info, chap_path, bid, book_path):
         return '<a class="fn" data-n="%s"%s href="%s"%s>%s</a>' % (n, m.group(1), m.group(2), m.group(3), inner)
 
     body = re.sub(r'<a\b([^>]*?)\shref="([^"]*)"([^>]*)>(.*?)</a>', sub, body, flags=re.S | re.I)
+    # keep "word[1]." together: a line break before the reference or the punctuation after it
+    # looks bad and breaks the page-bottom layout of the notes
+    body = re.sub(r'([^\s<>]*)(<a class="fn"[^>]*>.*?</a>)([^\s<>]*)',
+                  r'<span class="fnw">\1\2\3</span>', body, flags=re.S)
     return body, notes
 
 
@@ -769,9 +773,10 @@ a{text-decoration:none}
 .text td,.text th{border:1px solid rgba(128,128,128,.4);padding:3px 6px}
 .text mark{background:rgba(255,190,0,.38);color:inherit}
 .text a.fn{font-size:.72em;vertical-align:super;line-height:0;text-decoration:none;padding:0 .1em}
+.text .fnw{white-space:nowrap}
 .text a.fn.cur{background:rgba(255,190,0,.45);border-radius:3px}
 .text p.cont{text-indent:0!important}
-.fnbox{font-size:.72em;line-height:1.32;text-indent:0;text-align:left;font-style:normal;font-weight:normal;border-top:1px solid rgba(128,128,128,.55);padding:.3em 0 0;margin:0;-webkit-column-break-inside:avoid;break-inside:avoid;-webkit-column-break-after:always;break-after:column;overflow:hidden;-webkit-hyphens:auto;hyphens:auto}
+.fnbox{-webkit-box-sizing:border-box;box-sizing:border-box;font-size:.72em;line-height:1.32;text-indent:0;text-align:left;font-style:normal;font-weight:normal;border-top:1px solid rgba(128,128,128,.55);padding:.3em 0 0;margin:0;-webkit-column-break-inside:avoid;break-inside:avoid;-webkit-column-break-after:always;break-after:column;overflow:hidden;-webkit-hyphens:auto;hyphens:auto}
 .fnbox .fni{margin:.1em 0 .25em;text-indent:0}.fnbox .fni b{margin-right:.35em}
 .fnbr{-webkit-column-break-before:always;break-before:column;height:0;margin:0;padding:0}
 #fnl{display:none;position:fixed;left:0;right:0;bottom:0;max-height:45%;overflow-y:auto;-webkit-overflow-scrolling:touch;z-index:25;padding:14px 18px 16px;box-shadow:0 -4px 14px rgba(0,0,0,.18);-webkit-box-sizing:border-box;box-sizing:border-box}
@@ -1387,7 +1392,10 @@ READER_JS = r'''
       return c < col || (c === col && r.bottom <= ty);
     }
     var w = document.createTreeWalker(tx, 4, null, false), nodes = [], n;
-    while ((n = w.nextNode())) if (/\S/.test(n.data) && !(n.parentNode && n.parentNode.className === 'fni')) nodes.push(n);
+    while ((n = w.nextNode())) {     /* raised text (footnote marks, sup/sub) would confuse the line search */
+      var pt = n.parentNode;
+      if (/\S/.test(n.data) && !inBox(n) && !(pt && (pt.className === 'fn' || /^(SUP|SUB)$/.test(pt.tagName)))) nodes.push(n);
+    }
     var lo = 0, hi = nodes.length, mid;
     while (lo < hi) { mid = (lo + hi) >> 1; if (before(nodes[mid], firstChar(nodes[mid]))) lo = mid + 1; else hi = mid; }
     if (lo > 0) {
@@ -1414,6 +1422,21 @@ READER_JS = r'''
     for (i = 0; i < a.length; ++i) { if (g < a[i].data.length) return [a[i], g]; g -= a[i].data.length; }
     return null;
   }
+  /* move a text position back to the start of its word, across inline tags (but not into
+     the previous block): splitting inside "word[1]," would leave a lone comma on the next page */
+  function wordStart(pos) {
+    if (!pos) return pos;
+    var a = allText(), k = a.indexOf(pos[0]), n = pos[0], off = pos[1], blk = blockOf(n.parentNode);
+    for (;;) {
+      while (off > 0 && /\S/.test(n.data.charAt(off - 1))) off--;
+      if (off > 0 || k <= 0) break;
+      var pn = a[k - 1];
+      if (blockOf(pn.parentNode) !== blk || !pn.data.length || /\s/.test(pn.data.charAt(pn.data.length - 1))) break;
+      k--; n = pn; off = pn.data.length;
+    }
+    return [n, off];
+  }
+  function precedes(el, pos) { return !!(pos[0].compareDocumentPosition(el) & 2); }
   /* insert node into the text flow at a text position (splits the paragraph); returns the
      position actually used (moved back to the start of the word) as a character offset */
   function insertAtPos(pos, node) {
@@ -1449,7 +1472,7 @@ READER_JS = r'''
   function fnKey(ch, cstep) {
     var k = ['fs', 'lh', 'mh', 'mv', 'ind', 'ps', 'al', 'hy', 'ff', 'co', 'st'], v = [], i;
     for (i = 0; i < k.length; ++i) v.push(S[k[i]]);
-    return 'fn2:' + B + ':' + C + ':' + W + 'x' + ch + ':' + cstep + ':' + v.join(',') + ':' + ORIG.length;
+    return 'fn3:' + B + ':' + C + ':' + W + 'x' + ch + ':' + cstep + ':' + v.join(',') + ':' + ORIG.length;
   }
   function colOf(el, base, cstep) { return Math.floor((el.getBoundingClientRect().left - base.left + 1) / cstep); }
   function fitBox(box, col, base, ch, cstep) {      /* returns the margin that puts the box on the column bottom */
@@ -1526,7 +1549,12 @@ READER_JS = r'''
     }
     var first = group[0].getBoundingClientRect(), pos, el, g;
     var moveRef = first.bottom - base.top > cut;  /* the reference itself does not fit: move it on */
-    pos = posAt(col, moveRef ? first.top - base.top + 2 : Math.min(cut, popTop + 2), cstep);
+    pos = wordStart(posAt(col, moveRef ? first.top - base.top + 2 : Math.min(cut, popTop + 2), cstep));
+    if (!moveRef && pos) {          /* only references that stay above the cut go into this box */
+      while (group.length && !precedes(group[group.length - 1], pos)) group.pop();
+      if (!group.length) moveRef = true;
+      else h = fnMeasure(group);
+    }
     /* writes */
     if (lastMargin) F.last[0].style.marginTop = lastMargin + 'px';
     if (moveRef) {
