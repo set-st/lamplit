@@ -786,6 +786,10 @@ html.fnopen #fnl{display:block}
 .muted{opacity:.6;font-size:14px}
 .chap{font-size:14px;opacity:.6;text-align:center;margin:6px 0 14px}
 html.js .nojs{display:none}
+/* iOS home-screen mode: the status bar is translucent with white text, put a dark strip under it */
+html.sa body{padding-top:20px}
+html.sa body:before{content:"";position:fixed;top:0;left:0;right:0;height:20px;background:#000;z-index:100}
+html.sa.paged #vp,html.sa.paged #hdr,html.sa #mtop{top:20px}
 /* paginated mode */
 html.paged,html.paged body{height:100%;overflow:hidden}
 html.paged .scrollonly{display:none}
@@ -844,7 +848,7 @@ html.sets #set{display:block}
 # and the paginated mode class, so there is no flash of wrong colours/layout.
 HEAD_JS = Template('''<script type="text/javascript">(function(){var S=$s,r=document.documentElement,h=new Date().getHours(),a=+S.nf,b=+S.nto,
 n=S.dn==='night'||(S.dn==='auto'&&(a>b?(h>=a||h<b):(h>=a&&h<b)));
-r.className=r.className.replace(/\\bt-\\w+/g,'')+' js t-'+(n?S.nt:S.dt)+($paged&&S.md==='pages'?' paged':'');
+r.className=r.className.replace(/\\bt-\\w+/g,'')+' js t-'+(n?S.nt:S.dt)+($paged&&S.md==='pages'?' paged':'')+(navigator.standalone?' sa':'');
 if(navigator.standalone)document.addEventListener('click',function(e){var a=e.target;while(a&&!(a.tagName&&a.tagName.toLowerCase()==='a'))a=a.parentNode;
 if(!a||e.defaultPrevented||!a.getAttribute('href')||/[?&]dl=1|\\.zip$$/.test(a.href)||a.target)return;e.preventDefault();location.href=a.href;},false);})();</script>''')
 
@@ -856,7 +860,7 @@ def page(title, body, handler, paged=False, extra_head=''):
             '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">'
             '<meta name="apple-mobile-web-app-capable" content="yes">'
             '<meta name="apple-mobile-web-app-title" content="%s">'
-            '<meta name="apple-mobile-web-app-status-bar-style" content="black">'
+            '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
             '<link rel="apple-touch-icon" href="/read/_icon.png">'
             '<link rel="icon" type="image/png" sizes="32x32" href="/read/_favicon.png">'
             '<link rel="shortcut icon" href="/favicon.ico">'
@@ -1317,7 +1321,7 @@ READER_JS = r'''
   }
   function show(anim) { setT(-page * step, anim); status(); savePos(); }
   function layout(f, anchorId) {
-    W = window.innerWidth; H = window.innerHeight;
+    W = window.innerWidth; H = window.innerHeight - (has(root, 'sa') ? 20 : 0);
     resetText();
     var st = S.st === '1', mv = +S.mv, mh = +S.mh;
     top = (st ? 22 : 0) + mv;
@@ -1517,7 +1521,7 @@ READER_JS = r'''
   function snippet() {
     var t = '', had = menuOpen();
     closeMenu();
-    var x = PAGED ? +S.mh + 4 : 12, y = PAGED ? top + 6 : 12;
+    var sb = has(root, 'sa') ? 20 : 0, x = PAGED ? +S.mh + 4 : 12, y = sb + (PAGED ? top + 6 : 12);
     var r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
     if (r && r.startContainer && inTx(r.startContainer)) {
       var n = r.startContainer;
@@ -1668,7 +1672,7 @@ READER_JS = r'''
     window.addEventListener('resize', function () {
       if (!PAGED) return;
       if (rt) clearTimeout(rt);
-      rt = setTimeout(function () { if (window.innerWidth !== W || window.innerHeight !== H) layout(frac()); }, 250);
+      rt = setTimeout(function () { if (window.innerWidth !== W || window.innerHeight - (has(root, 'sa') ? 20 : 0) !== H) layout(frac()); }, 250);
     }, false);
 
     /* menu */
