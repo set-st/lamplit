@@ -1310,7 +1310,7 @@ READER_JS = r'''
   }
   function status() {
     var f = PAGED ? (page + 1) / pages : frac(), g = gpct(f);
-    if (PAGED) $('pn').innerHTML = (page + 1) + ' / ' + pages;
+    if (PAGED) $('pn').innerHTML = (page + 1) + ' / ' + pages + (FN ? '&hellip;' : '');
     $('pc').innerHTML = pct(g);
     $('pbf').style.width = (g * 100).toFixed(2) + '%';
     markState();
@@ -1332,18 +1332,24 @@ READER_JS = r'''
     tx.style.webkitColumnGap = gap + 'px'; tx.style.columnGap = gap + 'px';
     var media = tx.querySelectorAll('img,svg'), i;
     for (i = 0; i < media.length; ++i) media[i].style.maxHeight = (ch - 4) + 'px';
-    step = cw + gap;
+    step = cw + gap; COLS = cols; GAP = gap;
     setT(0);
-    if (hasNotes && S.fn === 'page') { placeNotes(ch, colw + gap); setT(0); }
-    pages = Math.max(1, Math.round((tx.scrollWidth + gap) / step));
+    if (hasNotes && S.fn === 'page') fnStart(ch, colw + gap, colw);
     var anchor = anchorId ? document.getElementById(anchorId) : null;
-    if (anchor) {
-      var r = anchor.getBoundingClientRect(), base = tx.getBoundingClientRect();
-      page = Math.floor((r.left - base.left + 1) / step);
-    } else if (f === 'last') page = pages - 1;
-    else page = Math.floor(f * pages + 0.0001);
+    for (;;) {                       /* footnotes: lay out only up to the page that is shown */
+      countPages();
+      if (anchor) {
+        var r = anchor.getBoundingClientRect(), base = tx.getBoundingClientRect();
+        page = Math.floor((r.left - base.left + 1) / step);
+      } else if (f === 'last') page = FN ? 1e9 : pages - 1;
+      else page = Math.floor(f * pages + 0.0001);
+      if (!FN || fnFinalCol() >= (page + 1) * cols - 1) break;
+      fnStep();
+    }
+    countPages();
     page = Math.max(0, Math.min(pages - 1, page));
     show(false);
+    if (FN) fnBackground();
   }
   /* ---------- footnotes: a layer at the bottom, shown on tap ---------- */
   function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
@@ -1391,14 +1397,31 @@ READER_JS = r'''
     }
     return lo < nodes.length ? [nodes[lo], firstChar(nodes[lo])] : null;
   }
-  /* insert node into the text flow before the line at height y of column col (splits the paragraph) */
-  function insertAt(col, y, cstep, node) {
-    var pos = posAt(col, y, cstep);
-    if (!pos) return false;
+  /* character offset of (node, off) in the chapter text, ignoring inserted note boxes, and back */
+  function inBox(n) { for (var p = n.parentNode; p && p !== tx; p = p.parentNode) if (p.className === 'fnbox') return true; return false; }
+  function allText() {
+    var w = document.createTreeWalker(tx, 4, null, false), a = [], n;
+    while ((n = w.nextNode())) if (!inBox(n)) a.push(n);
+    return a;
+  }
+  function offsetOf(node, off) {
+    var a = allText(), g = 0, i;
+    for (i = 0; i < a.length; ++i) { if (a[i] === node) return g + off; g += a[i].data.length; }
+    return -1;
+  }
+  function posOf(g) {
+    var a = allText(), i;
+    for (i = 0; i < a.length; ++i) { if (g < a[i].data.length) return [a[i], g]; g -= a[i].data.length; }
+    return null;
+  }
+  /* insert node into the text flow at a text position (splits the paragraph); returns the
+     position actually used (moved back to the start of the word) as a character offset */
+  function insertAtPos(pos, node) {
+    if (!pos) { tx.appendChild(node); return 1e9; }   /* the text ends earlier: put it at the end */
     var c = pos[0], off = pos[1];
-    while (off > 0 && /\S/.test(c.data.charAt(off - 1))) off--;
-    var blk = blockOf(c.parentNode);
-    if (!blk || blk === tx) return false;
+    while (off > 0 && /\S/.test(c.data.charAt(off - 1))) off--;      /* never split a word */
+    var g = offsetOf(c, off), blk = blockOf(c.parentNode);
+    if (!blk || blk === tx) return -1;
     if ((blk.tagName === 'P' || blk.tagName === 'DIV') && !hasBlockChild(blk)) {
       var pre = document.createRange();
       pre.setStart(blk, 0); pre.setEnd(c, off);
@@ -1410,49 +1433,132 @@ READER_JS = r'''
         nb.appendChild(post.extractContents());
         blk.parentNode.insertBefore(nb, blk.nextSibling);
         blk.parentNode.insertBefore(node, nb);
-        return true;
+        return g;
       }
     }
     blk.parentNode.insertBefore(node, blk);
-    return true;
+    return g;
   }
-  /* footnotes at the bottom of each column: the text is cut where the notes start */
-  function placeNotes(ch, cstep) {
-    var refs = tx.querySelectorAll('a.fn'), i = 0, guard = 0, pm = Math.ceil(+S.ps * +S.fs) + 6;
-    while (i < refs.length && guard++ < 400) {
-      var base = tx.getBoundingClientRect();
-      var col = Math.floor((refs[i].getBoundingClientRect().left - base.left + 1) / cstep), group = [], j;
-      for (j = i; j < refs.length; ++j) {
-        if (Math.floor((refs[j].getBoundingClientRect().left - base.left + 1) / cstep) !== col) break;
-        group.push(refs[j]);
-      }
-      var box = noteBox(group), maxh = Math.floor(ch * 0.5);
-      tx.appendChild(box);
-      if (box.offsetHeight > maxh) box.style.maxHeight = maxh + 'px';
-      var cut = ch - box.offsetHeight - pm, popTop = 1e9;
-      while (group.length > 1 && group[group.length - 1].getBoundingClientRect().bottom - base.top > cut) {
-        popTop = group.pop().getBoundingClientRect().top - base.top;
-        tx.removeChild(box); box = noteBox(group); tx.appendChild(box);
-        box.style.maxHeight = box.offsetHeight > maxh ? maxh + 'px' : '';
-        cut = ch - box.offsetHeight - pm;
-      }
-      tx.removeChild(box);
-      var first = group[0].getBoundingClientRect();
-      if (first.bottom - base.top > cut) {        /* the reference itself does not fit: move it on */
-        var br = document.createElement('div'); br.className = 'fnbr';
-        if (!insertAt(col, first.top - base.top + 2, cstep, br) || guard > 300) i += group.length;
-        continue;
-      }
-      if (insertAt(col, Math.min(cut, popTop + 2), cstep, box)) {
-        var rb = box.getBoundingClientRect(), bottom = base.top + ch;
-        if (Math.floor((rb.left - base.left + 1) / cstep) === col && rb.bottom < bottom - 1)
-          box.style.marginTop = (bottom - rb.bottom - 1) + 'px';
-      }
-      i += group.length;
-    }
+  /* Footnotes at the bottom of each column: the text is cut where the notes start.
+     Each insertion makes the browser lay out the whole chapter again, which is slow on old
+     devices, so: one layout per step (boxes are measured outside the text, all reads come
+     before the writes), only the pages up to the current one are done before showing it,
+     the rest is done in the background, and the finished list of cuts is cached per
+     chapter + screen + settings (replaying it costs a single layout). */
+  var FN = null, fnTimer = null, COLS = 1, GAP = 0;
+  function fnKey(ch, cstep) {
+    var k = ['fs', 'lh', 'mh', 'mv', 'ind', 'ps', 'al', 'hy', 'ff', 'co', 'st'], v = [], i;
+    for (i = 0; i < k.length; ++i) v.push(S[k[i]]);
+    return 'fn2:' + B + ':' + C + ':' + W + 'x' + ch + ':' + cstep + ':' + v.join(',') + ':' + ORIG.length;
+  }
+  function colOf(el, base, cstep) { return Math.floor((el.getBoundingClientRect().left - base.left + 1) / cstep); }
+  function fitBox(box, col, base, ch, cstep) {      /* returns the margin that puts the box on the column bottom */
+    var rb = box.getBoundingClientRect(), bottom = base.top + ch;
+    return Math.floor((rb.left - base.left + 1) / cstep) === col && rb.bottom < bottom - 1 ? bottom - rb.bottom - 1 : 0;
+  }
+  function fnStart(ch, cstep, colw) {
+    var refs = tx.querySelectorAll('a.fn'), key = fnKey(ch, cstep), ops = null, maxh = Math.floor(ch * 0.5), i;
     placed = true;
+    try { ops = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+    if (ops) {                                     /* replay the cached cuts */
+      var boxes = [], base, m = [];
+      for (i = 0; i < ops.length; ++i) {
+        var o = ops[i], el;
+        if (o.k === 'r') { el = document.createElement('div'); el.className = 'fnbr'; }
+        else {
+          el = noteBox(Array.prototype.slice.call(refs, o.f, o.f + o.n));
+          if (o.m) el.style.maxHeight = maxh + 'px';
+          boxes.push([el, o.c]);
+        }
+        insertAtPos(posOf(o.g), el);
+      }
+      base = tx.getBoundingClientRect();
+      for (i = 0; i < boxes.length; ++i) m.push(fitBox(boxes[i][0], boxes[i][1], base, ch, cstep));
+      for (i = 0; i < boxes.length; ++i) if (m[i]) boxes[i][0].style.marginTop = m[i] + 'px';
+      return;
+    }
+    var meas = document.createElement('div');
+    meas.className = 'text';
+    meas.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;width:' + colw + 'px';
+    document.body.appendChild(meas);
+    FN = {refs: refs, i: 0, ops: [], key: key, ch: ch, cstep: cstep, maxh: maxh, meas: meas, guard: 0,
+          pm: Math.ceil(+S.ps * +S.fs) + 6, last: null};
+    if (!refs.length) fnFinish();
+  }
+  function fnMeasure(group) {
+    FN.meas.innerHTML = '';
+    var bx = noteBox(group);
+    FN.meas.appendChild(bx);
+    var h = bx.offsetHeight;
+    return h > FN.maxh ? FN.maxh : h;
+  }
+  function fnFinish() {
+    if (!FN) return;
+    if (FN.last) {
+      var mt = fitBox(FN.last[0], FN.last[1], tx.getBoundingClientRect(), FN.ch, FN.cstep);
+      if (mt) FN.last[0].style.marginTop = mt + 'px';
+    }
+    if (FN.meas.parentNode) FN.meas.parentNode.removeChild(FN.meas);
+    try { localStorage.setItem(FN.key, JSON.stringify(FN.ops)); } catch (e) {}
+    FN = null;
+  }
+  function fnCancel() {
+    if (fnTimer) { clearTimeout(fnTimer); fnTimer = null; }
+    if (FN && FN.meas.parentNode) FN.meas.parentNode.removeChild(FN.meas);
+    FN = null;
+  }
+  /* last column whose layout is final (all columns before the next unplaced reference) */
+  function fnFinalCol() {
+    if (!FN) return 1e9;
+    return colOf(FN.refs[FN.i], tx.getBoundingClientRect(), FN.cstep) - 1;
+  }
+  function fnStep() {
+    var F = FN, refs = F.refs, ch = F.ch, cstep = F.cstep, i = F.i;
+    if (i >= refs.length || F.guard++ > 400) { fnFinish(); return; }
+    /* reads (one full layout) */
+    var base = tx.getBoundingClientRect(), col = colOf(refs[i], base, cstep), group = [], j;
+    var lastMargin = F.last ? fitBox(F.last[0], F.last[1], base, ch, cstep) : 0;
+    for (j = i; j < refs.length; ++j) { if (colOf(refs[j], base, cstep) !== col) break; group.push(refs[j]); }
+    var h = fnMeasure(group), cut = ch - h - F.pm, popTop = 1e9;
+    while (group.length > 1 && group[group.length - 1].getBoundingClientRect().bottom - base.top > cut) {
+      popTop = group.pop().getBoundingClientRect().top - base.top;
+      h = fnMeasure(group); cut = ch - h - F.pm;
+    }
+    var first = group[0].getBoundingClientRect(), pos, el, g;
+    var moveRef = first.bottom - base.top > cut;  /* the reference itself does not fit: move it on */
+    pos = posAt(col, moveRef ? first.top - base.top + 2 : Math.min(cut, popTop + 2), cstep);
+    /* writes */
+    if (lastMargin) F.last[0].style.marginTop = lastMargin + 'px';
+    if (moveRef) {
+      el = document.createElement('div'); el.className = 'fnbr';
+      g = insertAtPos(pos, el);
+      if (g >= 0) F.ops.push({k: 'r', g: g});
+      if (g < 0 || F.guard > 300) F.i += group.length;
+      F.last = null;
+    } else {
+      var big = h >= F.maxh;
+      el = noteBox(group);
+      if (big) el.style.maxHeight = F.maxh + 'px';
+      g = insertAtPos(pos, el);
+      if (g >= 0) { F.ops.push({k: 'b', g: g, f: i, n: group.length, c: col, m: big ? 1 : 0}); F.last = [el, col]; }
+      else F.last = null;
+      F.i += group.length;
+    }
+    if (F.i >= refs.length) fnFinish();
+  }
+  function fnEnsure(col) { while (FN && fnFinalCol() < col) fnStep(); }
+  function countPages() { pages = Math.max(1, Math.round((tx.scrollWidth + GAP) / step)); }
+  function fnBackground() {
+    if (fnTimer) clearTimeout(fnTimer);
+    fnTimer = setTimeout(function () {
+      fnTimer = null;
+      if (!FN) return;
+      fnStep(); countPages(); status();
+      if (FN) fnBackground();
+    }, 40);
   }
   function resetText() {
+    fnCancel();
     if (!placed) return;
     tx.innerHTML = ORIG;
     for (var i = 0; i < MARKS.length; ++i) if (MARKS[i].k === 'q' && MARKS[i].c === C) highlight(MARKS[i].x);
@@ -1472,6 +1578,7 @@ READER_JS = r'''
   function hideNote() { rm(root, 'fnopen'); if (curRef) { rm(curRef, 'cur'); curRef = null; } }
 
   function next() {
+    if (FN) { fnEnsure((page + 2) * COLS - 1); countPages(); }
     if (page < pages - 1) { page++; show(true); }
     else if (C + 1 < N) go('/read/' + B + '/' + (C + 1));
     else toast(L.end_book);
@@ -1499,7 +1606,10 @@ READER_JS = r'''
   function jump(g) {
     var l = locate(g);
     if (l[0] !== C) { go('/read/' + B + '/' + l[0] + '?y=' + l[1].toFixed(4)); return; }
-    if (PAGED) { page = Math.max(0, Math.min(pages - 1, Math.floor(l[1] * pages + 0.0001))); show(false); }
+    if (PAGED) {
+      while (FN && fnFinalCol() < (Math.floor(l[1] * pages + 0.0001) + 1) * COLS - 1) { fnStep(); countPages(); }
+      page = Math.max(0, Math.min(pages - 1, Math.floor(l[1] * pages + 0.0001))); show(false);
+    }
     else { window.scrollTo(0, Math.round(l[1] * scrollMax())); }
   }
 
