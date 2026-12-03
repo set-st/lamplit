@@ -523,7 +523,7 @@ class _NoteParser(HTMLParser):
             self.stack[-1][2].append(t)
 
     def handle_data(self, data):
-        self.text(data)
+        self.text(re.sub(r'\s+', ' ', data))     # source line breaks are not paragraphs
 
 
 _notes_cache = {}
@@ -977,7 +977,7 @@ def card(b, pct, show_author=True):
 def list_row(b, pct, s):
     read = ('/read/%s/' % b['id']) if b['ext'] == 'epub' else file_url(b)
     return ('<div class="row" data-s="%s"><a class="lc" href="%s" data-c="%s" style="%s"></a>'
-            '<span class="t">%s</span> <span class="muted">%s · %s%s%s</span><br>'
+            '<span class="t">%s</span> <span class="muted">%s%s · %s%s</span><br>'
             '<a class="btn" href="%s">%s</a> <a class="btn" href="%s?dl=1">%s</a></div>'
             % (E(norm(b['author'] + ' ' + b['title'])), book_href(b), cover_url(b), placeholder_style(b),
                E(b['title']), E(b['author']) + ' · ' if b['author'] else '', b['ext'].upper(), size_str(b['size'], s),
@@ -1329,6 +1329,7 @@ READER_JS = r'''
     var bot = (st ? 26 : 0) + mv, cw = W - 2 * mh, ch = H - top - bot, gap = Math.max(2 * mh, 20);
     $('hdr').style.display = $('ftr').style.display = $('pb').style.display = st ? 'block' : 'none';
     vp.style.width = W + 'px'; vp.style.height = (top + ch) + 'px';
+    vp.scrollLeft = vp.scrollTop = 0;   /* the browser scrolls it to a #fragment; pages are moved by transform */
     tx.style.marginLeft = mh + 'px'; tx.style.marginTop = top + 'px';
     tx.style.width = cw + 'px'; tx.style.height = ch + 'px';
     var cols = S.co === '2' ? 2 : S.co === '1' ? 1 : (W >= 900 ? 2 : 1);
@@ -1735,7 +1736,8 @@ READER_JS = r'''
   /* ---------- start ---------- */
   window.onload = function () {
     vp = $('vp'); tx = $('tx');
-    if ('ontouchstart' in window) vp.style.cursor = 'pointer';   /* iOS: makes divs clickable */
+    if ('ontouchstart' in window) vp.style.cursor = 'pointer';
+    vp.addEventListener('scroll', function () { if (PAGED && (vp.scrollLeft || vp.scrollTop)) vp.scrollLeft = vp.scrollTop = 0; }, false);   /* iOS: makes divs clickable */
     applyDim();
     ORIG = tx.innerHTML;
     for (var k in NOTES) if (NOTES.hasOwnProperty(k)) { hasNotes = true; break; }

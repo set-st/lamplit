@@ -43,6 +43,28 @@ Everything runs with one command via Docker Compose on a home Linux server.
   a server-side browser that shows pages to old Safari as images; nginx adds touch control,
   an on-screen keyboard button and automatic reconnection.
 
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/library-grid.png" alt="Library: cover grid, continue reading"><br><sub>Library: cover grid and “continue reading”</sub></td>
+<td width="50%"><img src="docs/screenshots/library-list-night-uk.png" alt="Library: list view, night theme, Ukrainian UI"><br><sub>List view, night theme, Ukrainian interface</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/book-page.png" alt="Book page"><br><sub>Book page: cover, actions, table of contents</sub></td>
+<td><img src="docs/screenshots/reader-notes-page.png" alt="Footnotes at the bottom of the page"><br><sub>Reader: footnotes at the bottom of the page</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/reader-menu-green.png" alt="Reader menu with a slider across the book"><br><sub>Menu with a slider across the whole book (green theme)</sub></td>
+<td><img src="docs/screenshots/reader-popup-night.png" width="49%" alt="Footnote pop-up, phone, night theme"> <img src="docs/screenshots/reader-settings-uk.png" width="49%" alt="Appearance settings, Ukrainian"><br><sub>Phone: footnote on tap (night theme) and appearance settings</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/reader-landscape-blue.png" alt="Two-column spread in landscape, blue theme"><br><sub>Landscape: two-column spread (blue night theme)</sub></td>
+</tr>
+</table>
+
+The books in the screenshots are public-domain editions from [Project Gutenberg](https://www.gutenberg.org/).
+
 ## Requirements
 
 - Linux x86_64 with Docker and Docker Compose v2;

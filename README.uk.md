@@ -42,6 +42,28 @@
   браузер на сервері, який показує сторінки старому Safari картинками; nginx додає до нього
   сенсорне керування, кнопку екранної клавіатури та автоматичне перепідключення.
 
+## Знімки екрана
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/library-grid.png" alt="Бібліотека: сітка обкладинок"><br><sub>Бібліотека: сітка обкладинок і «Продовжити читання»</sub></td>
+<td width="50%"><img src="docs/screenshots/library-list-night-uk.png" alt="Бібліотека: список, нічна тема"><br><sub>Список, нічна тема, український інтерфейс</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/book-page.png" alt="Сторінка книги"><br><sub>Сторінка книги: обкладинка, дії, зміст</sub></td>
+<td><img src="docs/screenshots/reader-notes-page.png" alt="Виноски внизу сторінки"><br><sub>Читалка: виноски внизу сторінки</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/reader-menu-green.png" alt="Меню читалки з повзунком"><br><sub>Меню з повзунком по всій книзі (зелена тема)</sub></td>
+<td><img src="docs/screenshots/reader-popup-night.png" width="49%" alt="Виноска за дотиком"> <img src="docs/screenshots/reader-settings-uk.png" width="49%" alt="Налаштування оформлення"><br><sub>Телефон: виноска за дотиком (нічна тема) і налаштування оформлення</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/reader-landscape-blue.png" alt="Розворот у дві колонки"><br><sub>Горизонтально: розворот у дві колонки (синя нічна тема)</sub></td>
+</tr>
+</table>
+
+Книги на знімках — видання з суспільного надбання з [Project Gutenberg](https://www.gutenberg.org/).
+
 ## Вимоги
 
 - Linux x86_64 з Docker і Docker Compose v2;
