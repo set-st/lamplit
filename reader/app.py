@@ -858,6 +858,8 @@ def page(title, body, handler, paged=False, extra_head=''):
             '<meta name="apple-mobile-web-app-title" content="%s">'
             '<meta name="apple-mobile-web-app-status-bar-style" content="default">'
             '<link rel="apple-touch-icon" href="/read/_icon.png">'
+            '<link rel="icon" type="image/png" sizes="32x32" href="/read/_favicon.png">'
+            '<link rel="shortcut icon" href="/favicon.ico">'
             '<title>%s</title><style>%s%s</style><style id="dyn">%s</style>%s%s</head><body>%s</body></html>'
             % (s['lg'], s['nt'] if night else s['dt'], T(s, 'books'), E(title), BASE_CSS, THEME_CSS, dyn_css(s),
                HEAD_JS.substitute(s=js_json(s), paged='true' if paged else 'false'), extra_head, body))
@@ -1784,6 +1786,13 @@ def chapter_page(handler, b, info, n, y, last=False):
 # ----------------------------------------------------------------------------- http
 
 
+STATIC = {
+    '/read/_icon.png': ('book-icon.png', 'image/png'),          # iOS home screen
+    '/read/_favicon.png': ('favicon-32.png', 'image/png'),
+    '/read/_favicon.ico': ('favicon.ico', 'image/x-icon'),    # also served as /favicon.ico by nginx
+}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -1866,9 +1875,10 @@ class Handler(BaseHTTPRequestHandler):
         path, q = unquote(u.path), parse_qs(u.query)
         if path in ('/books', '/books/'):
             return self.html(library(self))
-        if path == '/read/_icon.png':
-            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'book-icon.png'), 'rb') as fh:
-                return self.send(200, fh.read(), 'image/png', {'Cache-Control': 'max-age=604800'})
+        if path in STATIC:
+            name, ctype = STATIC[path]
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), 'rb') as fh:
+                return self.send(200, fh.read(), ctype, {'Cache-Control': 'max-age=604800'})
         if path == '/read/_set':
             back = q.get('r', ['/books/'])[0]
             if not back.startswith('/'):
