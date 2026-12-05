@@ -77,3 +77,21 @@ services:
       - URL=${HA_URL:?set HA_URL in .env}
     volumes:
       - ./vnc-data:/data
+
+  # Ordinary web browser over VNC (tabs, address bar), separate profile in ./web-data.
+  vnc-browser:
+    image: ha-vnc-panel:local
+    container_name: vnc-browser
+    restart: unless-stopped
+    depends_on:
+      - vnc-panel
+    shm_size: 1g
+    ports:
+      - "${BROWSER_VNC_PORT:-5901}:5900"
+    environment:
+      - MODE=browser
+      - GEOMETRY=${BROWSER_GEOMETRY:-768x1024}
+      - SCALE=${BROWSER_SCALE:-1}
+      - URL=${BROWSER_URL:-}
+    volumes:
+      - ./web-data:/data

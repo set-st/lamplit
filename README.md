@@ -39,6 +39,8 @@ Everything runs with one command via Docker Compose on a home Linux server.
 **Home Assistant panel for an old iPad**
 - `vnc-panel`: Chromium in kiosk mode on a virtual screen + a VNC server. The iPad connects with any VNC
   client; only changed screen regions are sent, the mouse cursor is hidden;
+- `vnc-browser`: the same, but an ordinary Chromium with tabs and an address bar on port 5901 — a modern
+  browser for the internet on the old tablet (separate profile, sessions and logins are kept);
 - `browservice` (optional, off by default): [Browservice](https://github.com/ttalvitie/browservice) —
   a server-side browser that shows pages to old Safari as images; nginx adds touch control,
   an on-screen keyboard button and automatic reconnection.
@@ -83,6 +85,7 @@ docker compose up -d --build
 
 - Library: `http://<server>:8080/books/`
 - Panel: VNC at `<server>:5900` (no password)
+- Web browser: VNC at `<server>:5901` (no password)
 
 Books only, without the panel:
 
@@ -110,6 +113,7 @@ scp "Book.fb2" user@server:light-book-reader/books/"Author Name"/
 | `reader` | (8090) | reader and library — `reader/app.py`, Python stdlib + Pillow for covers |
 | `fb2-converter` | — | FB2 → EPUB ([fb2converter](https://github.com/rupor-github/fb2converter)), ZIP builder |
 | `vnc-panel` | 5900 | Chromium kiosk + TigerVNC for the Home Assistant panel |
+| `vnc-browser` | 5901 | ordinary Chromium (tabs, address bar) over VNC, same image |
 | `browservice` | (8080) | optional image-based panel for old Safari, `panel` profile |
 
 Data (not part of the repository):
@@ -120,6 +124,7 @@ Data (not part of the repository):
 | `export/` | `all-books.zip` |
 | `reader-data/` | `progress.json` (reading positions), `marks.json` (bookmarks and quotes), `thumbs/` (cover cache) |
 | `vnc-data/` | browser profile of the panel (Home Assistant login) |
+| `web-data/` | profile of the VNC web browser (tabs, logins, downloads) |
 | `data/` | browser profile of Browservice |
 
 ## Configuration
@@ -132,6 +137,10 @@ Data (not part of the repository):
 | `PANEL_GEOMETRY` | `768x1024` | VNC panel screen: `768x1024` — iPad portrait, `1024x768` — landscape |
 | `HTTP_PORT` | `8080` | library port |
 | `VNC_PORT` | `5900` | VNC port |
+| `BROWSER_VNC_PORT` | `5901` | VNC port of the web browser |
+| `BROWSER_GEOMETRY` | `768x1024` | screen of the web browser |
+| `BROWSER_SCALE` | `1` | zoom of the browser UI and pages (e.g. `1.25` for larger text and buttons) |
+| `BROWSER_URL` | — | start page (empty: restore the previous tabs) |
 
 Reader appearance is configured inside the reader and stored in a cookie on each device.
 Defaults, fonts and themes are at the top of `reader/app.py` (`SPEC`, `FONTS`, `THEMES`).
@@ -175,8 +184,9 @@ use `--force-recreate` rather than `nginx -s reload`.
 
 ## Security
 
-There is no authentication: the services are meant for a home network. Do not expose ports 8080 and 5900
-to the internet; use a VPN for remote access.
+There is no authentication: the services are meant for a home network. Do not expose ports 8080, 5900 and 5901
+to the internet; use a VPN for remote access. Anyone on the network who connects to 5901 gets the web browser
+with all sites you are logged in to.
 
 ## Third-party components
 
