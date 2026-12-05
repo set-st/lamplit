@@ -17,13 +17,14 @@ summary see the [README](../README.md).
 4. [Video playback pipeline](#video-playback-pipeline)
 5. [The player in the browser](#the-player-in-the-browser)
 6. [Live streams and captions](#live-streams-and-captions)
-7. [Download jobs and the cache](#download-jobs-and-the-cache)
-8. [User data and settings](#user-data-and-settings)
-9. [YouTube account (cookies)](#youtube-account-cookies)
-10. [HTTP routes](#http-routes)
-11. [Configuration](#configuration)
-12. [Maintenance and troubleshooting](#maintenance-and-troubleshooting)
-13. [Limitations](#limitations)
+7. [Downloading and saving videos](#downloading-and-saving-videos)
+8. [Download jobs and the cache](#download-jobs-and-the-cache)
+9. [User data and settings](#user-data-and-settings)
+10. [YouTube account (cookies)](#youtube-account-cookies)
+11. [HTTP routes](#http-routes)
+12. [Configuration](#configuration)
+13. [Maintenance and troubleshooting](#maintenance-and-troubleshooting)
+14. [Limitations](#limitations)
 
 ## Why a server-side client
 
@@ -195,6 +196,27 @@ language. Auto-translated captions are not offered because YouTube answers them 
 captions roll word by word (inline timestamps, every line repeated); `clean_vtt()` turns them into
 simple one-line cues.
 
+## Downloading and saving videos
+
+**Download MP4** (`/tube/dl/<id>/<q>.mp4`): once the video is fully downloaded, its HLS segments are remuxed
+(`ffmpeg -c copy -bsf:a aac_adtstoasc -movflags +faststart`) into one MP4 with the index at the front, built once
+and kept next to the segments (`video.mp4`). While the video is still downloading, the link shows a "Preparing
+the file… N%" page that refreshes every 3 s and keeps the job alive; then the browser receives the file with
+`Content-Disposition: attachment` and the video title as the file name. Useful on Android and computers: Safari
+on iOS 8 cannot save files and just opens the video.
+
+**Save on the server** (button on the watch page, list in Library): the finished video directory is
+**hard-linked** into `tube-data/saved/<id>/` (no extra disk space; if links are impossible it is copied). If the
+video is not downloaded yet, it is saved as soon as the download finishes. Saved videos:
+
+- are never touched by the cache cleanup (size and age limits apply to `cache/` only);
+- play from `/tube/saved/<id>/index.m3u8`;
+- open even when YouTube is unreachable or the video was deleted: the watch page then falls back to the title
+  and channel stored in `user.json` (`offline` key);
+- can be downloaded as MP4 as well. Removing one ("×" in Library or the button again) deletes its directory.
+
+Settings show the space used by saved videos next to the cache size.
+
 ## Download jobs and the cache
 
 | Rule | Value |
@@ -221,6 +243,7 @@ All personal data lives in **`tube-data/user.json`** on the server and is shared
 | `hist` | history: `video_id → {title, ch, cid, dur, pos, len, ts}` (position, length, last opened; at most 3,000 entries) |
 | `lists` | `wl` (watch later), `likes`, and own playlists `p<timestamp>` → `{name, items: [videos]}` |
 | `saved` | saved YouTube playlists |
+| `offline` | videos saved on the server: `video_id → {title, ch, cid, q, dur, ts}` |
 
 Writes are atomic (temporary file + rename). Subscriptions can be imported from Google Takeout
 `subscriptions.csv`, OPML or plain channel links/handles (handles are resolved through
@@ -279,13 +302,14 @@ All routes are under `/tube/`.
 **Fragments** (for "More" buttons, `frag=1`): search, channel and playlist continuations, `related?c=`, `comments?c=[&r=1]`
 
 **Media:** `hls/<id>/<q>/index.m3u8`, `hls/<id>/<q>/sNNNNN.ts` · `live/<id>.m3u8`, `live/<id>/v.m3u8`, `live/<id>/a.m3u8`, `seg?u=` ·
+`saved/<id>/index.m3u8`, `saved/<id>/sNNNNN.ts` · `dl/<id>/<q>.mp4` ·
 `subs/<id>/<lang>.vtt` · `vi/<id>/mq|hq` · `img?u=` · `chimg/<UC…>` · `icon.png`, `favicon.png` · `export.csv`
 
 **JSON API (GET):** `api/ready?v=&q=` (wait until playable) · `api/status?v=&q=` (job state) · `api/subs?v=` (caption tracks) ·
 `api/sugg?q=` (suggestions) · `api/ytpl?v=` (account playlists for "add to playlist")
 
 **POST:** `api/pos` · `api/set` · `api/settings` · `api/sub` · `api/list` · `api/newlist` · `api/renlist` · `api/dellist` · `api/savepl` ·
-`api/histrm` · `api/histclear` · `api/clearcache` · `import` · `cookies` · `api/cookies_del`
+`api/offline` · `api/histrm` · `api/histclear` · `api/clearcache` · `import` · `cookies` · `api/cookies_del`
 
 ## Configuration
 
@@ -334,4 +358,5 @@ Testing without the iPad: headless Chromium from the panel image works well, for
 - Age-restricted videos need the account mode.
 - YouTube changes its internal API often. Parsers are written to tolerate this, but a change can still
   break a page or a feature until the code is adjusted.
-- Downloading from YouTube may be against its terms of service. Tube is intended for personal use.
+- Downloading from YouTube may be against its terms of service. Tube is intended for personal use; downloaded
+  videos must not be redistributed unless their licence (e.g. Creative Commons) allows it.

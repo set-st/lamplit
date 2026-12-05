@@ -46,6 +46,8 @@ Everything runs with one command via Docker Compose on a home Linux server.
   (no re-encoding) into HLS with H.264 + AAC, which iOS 8 plays natively with sound and hardware decoding;
   the full-length playlist is ready within seconds, so seeking works while the rest is still downloading;
 - quality 360p–1080p, playback speed, autoplay of the next video, works full-screen from the home screen;
+- "Download MP4" (for phones and computers) and "Save on the server": saved videos survive the cache cleanup
+  and play even after they are deleted from YouTube;
 - optional sign-in to your YouTube account: upload a `cookies.txt` exported from a desktop browser in Settings
   (it can be replaced or deleted there at any time). Then the home page shows YouTube's own recommendations, and
   subscriptions, history, watch later, liked videos, your playlists, subscribe/like/add-to-playlist actions and
@@ -143,7 +145,7 @@ Data (not part of the repository):
 | `reader-data/` | `progress.json` (reading positions), `marks.json` (bookmarks and quotes), `thumbs/` (cover cache) |
 | `vnc-data/` | browser profile of the panel (Home Assistant login) |
 | `web-data/` | profile of the VNC web browser (tabs, logins, downloads) |
-| `tube-data/` | `cookies.txt` (optional YouTube sign-in), `user.json` (subscriptions, history, lists), `cache/` (videos, size-limited), `img/` (thumbnails) |
+| `tube-data/` | `cookies.txt` (optional YouTube sign-in), `user.json` (subscriptions, history, lists), `cache/` (videos, size-limited), `saved/` (videos saved on the server), `img/` (thumbnails) |
 | `data/` | browser profile of Browservice |
 
 ## Configuration
@@ -215,7 +217,8 @@ There is no authentication: the services are meant for a home network. Do not ex
 to the internet; use a VPN for remote access. Anyone on the network who connects to 5901 gets the web browser
 with all sites you are logged in to.
 
-The YouTube client is for personal use; downloading from YouTube may be against its terms of service.
+The YouTube client is for personal use; downloading from YouTube may be against its terms of service, and downloaded
+videos must not be redistributed unless their licence allows it.
 
 ## Third-party components
 

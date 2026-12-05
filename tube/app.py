@@ -110,6 +110,16 @@ TEXT = {
                     'This does not look like YouTube cookies (Netscape cookies.txt or JSON with youtube.com is needed)',
                     'Это не похоже на cookies YouTube (нужен формат Netscape cookies.txt или JSON с youtube.com)'),
     'ytpl': ('Плейлисти YouTube', 'YouTube playlists', 'Плейлисты YouTube'),
+    'download': ('Завантажити MP4', 'Download MP4', 'Скачать MP4'),
+    'offline': ('Зберегти на сервері', 'Save on the server', 'Сохранить на сервере'),
+    'offline_on': ('Збережено на сервері', 'Saved on the server', 'Сохранено на сервере'),
+    'offline_list': ('Збережені на сервері', 'Saved on the server', 'Сохранённые на сервере'),
+    'offline_help': ('Збережені відео не видаляються під час очищення кешу й відтворюються, навіть якщо їх видалили з YouTube.',
+                     'Saved videos are not removed by the cache cleanup and play even if they were deleted from YouTube.',
+                     'Сохранённые видео не удаляются при очистке кеша и воспроизводятся, даже если их удалили с YouTube.'),
+    'dl_prep': ('Готую файл', 'Preparing the file', 'Готовлю файл'),
+    'dl_wait': ('Завантаження почнеться автоматично.', 'The download will start automatically.', 'Загрузка начнётся автоматически.'),
+    'saved_mb': ('Збережені відео', 'Saved videos', 'Сохранённые видео'),
     'local': ('На сервері (локально)', 'On the server (local)', 'На сервере (локально)'),
     'units': ('с|хв|год|дн|тиж|міс|р', 's|min|h|d|w|mo|y', 'с|мин|ч|дн|нед|мес|г'),
 }
@@ -846,9 +856,21 @@ def p_watch(h, s, qs):
         return notfound()
     lst = qs.get('list', '')
     local = lst.startswith('local:')
-    v = yt.video_page(vid, esc, lst if lst and not local else None, *hlg(s))
+    off = db.d.setdefault('offline', {}).get(vid)
+    try:
+        v = yt.video_page(vid, esc, lst if lst and not local else None, *hlg(s))
+        if not v['title'] and off:
+            raise RuntimeError('unavailable')
+    except Exception:
+        if not off:
+            raise
+        # saved on the server: play it even when YouTube is unreachable or the video was deleted
+        v = {'id': vid, 'title': off.get('title', ''), 'ch': off.get('ch', ''), 'cid': off.get('cid', ''), 'views': '',
+             'date': '', 'ago': '', 'likes': '', 'chthumb': '', 'subs': '', 'desc': '', 'live': False, 'chapters': [],
+             'ccount': '', 'ctoken': None, 'related': [], 'rcont': None, 'queue': []}
     q = int(s['q'])
-    if not v['live']:
+    saved = stream.saved_dir(vid)
+    if not v['live'] and not saved:
         pool.submit(_safe, lambda: stream.start(vid, q), None)   # start downloading right away
     e = db.d['hist'].get(vid, {})
     pos = int(qs.get('t', '0') or 0) if re.match(r'^\d+$', qs.get('t', '') or '') else e.get('pos', 0)
@@ -877,11 +899,11 @@ def p_watch(h, s, qs):
         pick = (unseen or cand or [None])[0]
         if pick:
             nxt = '%swatch?v=%s' % (P, pick['id'])
-    src = (P + 'live/%s.m3u8' % vid) if v['live'] else (P + 'hls/%s/%d/index.m3u8' % (vid, q))
+    src = (P + 'live/%s.m3u8' % vid) if v['live'] else (P + 'saved/%s/index.m3u8' % vid if saved else P + 'hls/%s/%d/index.m3u8' % (vid, q))
     poster = P + 'vi/%s/hq' % vid
     ua = h.headers.get('User-Agent', '')
     jb = stream.jobs.get((vid, q))
-    src_now = v['live'] or bool(re.search(r'iP(ad|hone|od)', ua)) or bool(stream.cached(vid, q)) or \
+    src_now = bool(saved) or v['live'] or bool(re.search(r'iP(ad|hone|od)', ua)) or bool(stream.cached(vid, q)) or \
         bool(jb and (jb.planned or jb.state == 'done') and jb.state != 'error')
     # info block
     likes = db.d['lists']['likes']['items']
@@ -930,7 +952,7 @@ def p_watch(h, s, qs):
         esc(v['title']), esc(stats), (' · &#128077; ' + esc(v['likes'])) if v['likes'] else '', ctl,
         P, esc(v['cid']), esc(img(v['chthumb'])), P, esc(v['cid']), esc(v['ch']), esc(v['subs']),
         sub_btn(s, v['cid'], v['ch'], v['chthumb'], v.get('subscribed') if acc() else None),
-        tgl('likes', '&#128077; ' + T(s, 'like')), tgl('wl', '+ ' + T(s, 'wl')), addsel,
+        tgl('likes', '&#128077; ' + T(s, 'like')), tgl('wl', '+ ' + T(s, 'wl')), addsel + dl_buttons(s, vid, v, q, saved),
         v['desc'], chap, comments)
     side = ''
     if queue:
@@ -955,6 +977,48 @@ def p_watch(h, s, qs):
     if acc():
         body += '<script>%s</script>' % YTPL_JS
     return page(s, v['title'] + ' — Tube', body, '', data=data, scripts='<script>%s</script>' % PLAYER_JS)
+
+
+def dl_buttons(s, vid, v, q, saved):
+    if v.get('live'):
+        return ''
+    on = bool(saved) or vid in db.d.get('offline', {})
+    meta = {'v': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid']}
+    return (' <a class="btn" href="%sdl/%s/%d.mp4">&#8595; %s</a>'
+            ' <a href="#" class="btn tg%s" data-a="offline" data-p="%s" data-on="%s" data-off="%s">%s</a>') % (
+        P, vid, q, T(s, 'download'), ' on' if on else '', esc(json.dumps(meta, ensure_ascii=False)),
+        esc('&#10003; ' + T(s, 'offline_on')), esc(T(s, 'offline')), ('&#10003; ' + T(s, 'offline_on')) if on else T(s, 'offline'))
+
+
+def safe_filename(t):
+    t = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', ' ', t or 'video').strip()[:120] or 'video'
+    return t + '.mp4'
+
+
+def p_download(h, s, qs, vid, q):
+    """MP4 for saving on the device: remuxed from the finished HLS segments; waits (auto-refresh) while downloading."""
+    if q not in (360, 480, 720, 1080):
+        return notfound()
+    d = stream.saved_dir(vid) or stream.cached(vid, q)
+    if not d:
+        j = stream.start(vid, q)
+        if isinstance(j, str):
+            d = j
+        else:
+            j.used, j.touched = True, time.time()          # keep the job alive while the page polls
+            if j.state == 'error':
+                return R(502, ('<p style="font:16px sans-serif;padding:20px">%s<br><small>%s</small></p>' % (T(s, 'err'), esc(j.err))).encode())
+            pct = int(100 * j.segments() / j.planned) if j.planned else 0
+            body = ('<div class="pad" style="text-align:center;margin-top:40px"><h2>%s… %s</h2><p class="muted">%s</p>'
+                    '<p><a class="btn" href="%swatch?v=%s">%s</a></p></div><script>setTimeout(function(){location.reload()},3000)</script>') % (
+                T(s, 'dl_prep'), ('%d%%' % pct) if pct else '', T(s, 'dl_wait'), P, vid, esc(db.d['hist'].get(vid, {}).get('title', '')) or '&#8592;')
+            return page(s, T(s, 'dl_prep'), body, '')
+    f = stream.mp4_file(d)
+    title = (db.d.get('offline', {}).get(vid) or db.d['hist'].get(vid) or {}).get('title') or vid
+    fn = safe_filename(title)
+    h.send_file(f, 'video/mp4', {'Content-Disposition': "attachment; filename=\"%s.mp4\"; filename*=UTF-8''%s" % (
+        vid, urllib.parse.quote(fn))})
+    return None
 
 
 def p_related(h, s, qs):
@@ -1042,6 +1106,11 @@ def p_library(h, s, qs):
     body += ''.join('<a class="lrow" href="%slist/%s">%s <small>%d</small></a>' % (P, esc(k), esc(L['name']), len(L['items'])) for k, L in my)
     body += ('<form class="set" method="post" action="%sapi/newlist"><input type="text" name="name" placeholder="%s"> '
              '<button class="btn">+ %s</button></form>') % (P, T(s, 'name'), T(s, 'newl'))
+    offl = [dict(x, id=k, type='video', _rm='<a href="#" class="rm" data-a="offline" data-p="%s">&times;</a>' % esc(
+        urllib.parse.urlencode({'v': k, 'on': 0}))) for k, x in sorted(db.d.get('offline', {}).items(), key=lambda kv: -kv[1].get('ts', 0))]
+    if offl:
+        body += '<h2>%s (%d)</h2><p class="pad muted" style="padding-top:0;margin:0">%s</p>%s' % (
+            T(s, 'offline_list'), len(offl), T(s, 'offline_help'), grid(s, offl))
     sv = [dict(x, type='playlist', id=k) for k, x in db.d['saved'].items()]
     body += '<h2>%s</h2>%s' % (T(s, 'saved'), grid(s, sv))
     return page(s, T(s, 'library'), body, 'library')
@@ -1084,6 +1153,7 @@ def p_settings(h, s, qs, msg=''):
         return '<select class="btn" name="%s">%s</select>' % (k, ''.join(
             '<option value="%s"%s>%s</option>' % (v, ' selected' if s[k] == v else '', esc(lbl)) for v, lbl in opts))
     sz = stream.cache_size()
+    ssz = stream.dir_size(stream.SAVED)
     a = yt.account(*hlg(s))
     if not a:
         st = '<p class="muted">%s</p>' % T(s, 'acc_none')
@@ -1104,7 +1174,7 @@ def p_settings(h, s, qs, msg=''):
             '<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s'
             '<label>%s</label><input type="text" name="gl" value="%s" size="3" maxlength="2"> <small style="display:inline">UA, US, DE, PL…</small>'
             '<p><button class="btn red">%s</button></p></form>'
-            '<form class="set" method="post" action="%sapi/clearcache"><input type="hidden" name="back" value="' + esc(back) + '"><label>%s</label>%.1f GB '
+            '<p class="pad muted" style="padding-bottom:0">' + T(s, 'saved_mb') + ': %.1f GB</p>' % (ssz / 1e9) + '<form class="set" method="post" action="%sapi/clearcache"><input type="hidden" name="back" value="' + esc(back) + '"><label>%s</label>%.1f GB '
             '<button class="btn">%s</button></form>'
             '<form class="set" id="import" method="post" action="%simport" enctype="multipart/form-data"><input type="hidden" name="back" value="' + esc(back) + '"><label>%s</label>'
             '<p class="muted" style="margin:4px 0">%s</p>%s<input type="file" name="file"><p><textarea name="text" placeholder="https://www.youtube.com/@channel"></textarea></p>'
@@ -1473,6 +1543,20 @@ class H(BaseHTTPRequestHandler):
             if re.match(r'^[\w-]{11}$', vid):
                 tr = _safe(lambda: [{'l': t['l'], 'name': t['name'], 'auto': t['auto']} for t in yt.subtitle_tracks(yt.stream_info(vid), s['lg'])], [])
             raise R(200, json.dumps(tr, ensure_ascii=False).encode(), 'application/json')
+        m = re.match(r'^dl/([\w-]{11})/(\d+)\.mp4$', p)
+        if m:
+            return p_download(self, s, qs, m.group(1), int(m.group(2)))
+        m = re.match(r'^saved/([\w-]{11})/(index\.m3u8|s\d{5}\.ts)$', p)
+        if m:
+            d = stream.saved_dir(m.group(1))
+            if not d:
+                raise notfound()
+            fp = os.path.join(d, m.group(2))
+            if m.group(2) == 'index.m3u8':
+                raise R(200, open(fp, 'rb').read(), 'application/vnd.apple.mpegurl')
+            if not os.path.exists(fp):
+                raise notfound()
+            return self.send_file(fp, 'video/mp2t')
         if p == 'api/ytpl':
             vid = qs.get('v', '')
             res = []
@@ -1532,7 +1616,7 @@ class H(BaseHTTPRequestHandler):
             raise notfound()
         return self.send_file(fp, 'video/mp2t')
 
-    def send_file(self, fp, ctype):
+    def send_file(self, fp, ctype, extra=None):
         size = os.path.getsize(fp)
         rng = self.headers.get('Range')
         a, b = 0, size - 1
@@ -1551,6 +1635,8 @@ class H(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(b - a + 1))
         self.send_header('Accept-Ranges', 'bytes')
         self.send_header('Cache-Control', 'max-age=86400')
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         if code == 206:
             self.send_header('Content-Range', 'bytes %d-%d/%d' % (a, b, size))
         self.end_headers()
@@ -1715,6 +1801,31 @@ class H(BaseHTTPRequestHandler):
                     else:
                         db.d['saved'].pop(pid, None)
                     db.save()
+            return ok()
+        if p == 'api/offline':
+            vid = f.get('v', '')
+            if not re.match(r'^[\w-]{11}$', vid):
+                return self.send(400, 'bad id', 'text/plain')
+            with db.lock:
+                off = db.d.setdefault('offline', {})
+                if f.get('on') == '1':
+                    q = int(s['q'])
+                    off[vid] = {'title': f.get('title', ''), 'ch': f.get('ch', ''), 'cid': f.get('cid', ''), 'q': q, 'ts': time.time(),
+                                'dur': db.d['hist'].get(vid, {}).get('dur', '')}
+                    d = stream.cached(vid, q)
+                    if d:
+                        stream.save_copy(vid, d)
+                    else:
+                        j = stream.start(vid, q)
+                        if isinstance(j, str):
+                            stream.save_copy(vid, j)
+                        else:
+                            j.used, j.touched = True, time.time()
+                            threading.Thread(target=stream.save_when_done, args=(j, vid), daemon=True).start()
+                else:
+                    off.pop(vid, None)
+                    stream.remove_saved(vid)
+                db.save()
             return ok()
         if p == 'api/histrm':
             with db.lock:

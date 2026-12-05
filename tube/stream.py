@@ -387,3 +387,72 @@ def cache_size():
             except OSError:
                 pass
     return total
+
+
+# ---------------------------------------------------------------- saved videos and MP4 files
+SAVED = os.path.join(os.path.dirname(CACHE.rstrip('/')), 'saved')
+os.makedirs(SAVED, exist_ok=True)
+
+
+def saved_dir(vid):
+    d = os.path.join(SAVED, vid)
+    return d if os.path.exists(os.path.join(d, 'done')) else None
+
+
+def save_copy(vid, src):
+    """Keep a finished video outside the cache (hard links: no extra space, survives cache cleanup)."""
+    dst = os.path.join(SAVED, vid)
+    tmp = dst + '.tmp'
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    for n in os.listdir(src):
+        if n.endswith(('.ts', '.m3u8')) or n == 'done':
+            try:
+                os.link(os.path.join(src, n), os.path.join(tmp, n))
+            except OSError:
+                shutil.copy2(os.path.join(src, n), os.path.join(tmp, n))
+    shutil.rmtree(dst, ignore_errors=True)
+    os.replace(tmp, dst)
+    return dst
+
+
+def save_when_done(j, vid):
+    j.done_ev.wait()
+    if j.state == 'done':
+        save_copy(vid, j.dir)
+
+
+def remove_saved(vid):
+    shutil.rmtree(os.path.join(SAVED, vid), ignore_errors=True)
+
+
+_mp4_locks = {}
+
+
+def mp4_file(d):
+    """MP4 (moov at the front) remuxed from the HLS segments of a finished video; built once, kept next to them."""
+    out = os.path.join(d, 'video.mp4')
+    if os.path.exists(out):
+        return out
+    with jlock:
+        lk = _mp4_locks.setdefault(d, threading.Lock())
+    with lk:
+        if os.path.exists(out):
+            return out
+        tmp = os.path.join(d, 'video.tmp.mp4')
+        subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-allowed_extensions', 'ALL',
+                        '-i', os.path.join(d, 'index.m3u8'), '-c', 'copy', '-bsf:a', 'aac_adtstoasc',
+                        '-movflags', '+faststart', tmp], check=True, timeout=1800)
+        os.replace(tmp, out)
+    return out
+
+
+def dir_size(d):
+    total = 0
+    for root, _, files in os.walk(d):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return total
