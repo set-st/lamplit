@@ -8,9 +8,11 @@ SCALE=${SCALE:-1}
 if [ "$MODE" = browser ]; then
   URL=${URL:-}
   export HOME=/data   # downloads go to /data/Downloads (web-data/Downloads on the host)
+  CURSOR=yes          # ordinary browser: keep the mouse pointer
   WINDOW="--start-maximized --restore-last-session --test-type"  # test-type: no --no-sandbox warning bar
 else
   URL=${URL:?URL (Home Assistant address) is not set}
+  CURSOR=no
   WINDOW="--kiosk"
 fi
 PROFILE=/data/chromium
@@ -23,10 +25,15 @@ export DISPLAY=:1
 sleep 2
 W=${GEOM%x*}; H=${GEOM#*x}
 # Window manager keeps the browser window full-screen when the client resizes the desktop.
-matchbox-window-manager -use_titlebar no -use_cursor no &
+matchbox-window-manager -use_titlebar no -use_cursor "$CURSOR" &
 # Touch panel: invisible cursor (theme "blank" from the Dockerfile) also on the root window.
-xrdb -merge /etc/X11/Xresources-blank
-xsetroot -cursor_name left_ptr
+if [ "$CURSOR" = no ]; then
+  xrdb -merge /etc/X11/Xresources-blank
+  xsetroot -cursor_name left_ptr
+else
+  unset XCURSOR_THEME XCURSOR_SIZE
+  xsetroot -cursor_name left_ptr
+fi
 
 while true; do
   # Suppress the "Chromium didn't shut down correctly" bar.

@@ -91,7 +91,7 @@ services:
     environment:
       - MODE=browser
       - GEOMETRY=${BROWSER_GEOMETRY:-768x1024}
-      - SCALE=${BROWSER_SCALE:-1}
+      - SCALE=${BROWSER_SCALE:-1.25}
       - URL=${BROWSER_URL:-}
     volumes:
       - ./web-data:/data

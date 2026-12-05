@@ -40,7 +40,7 @@ Everything runs with one command via Docker Compose on a home Linux server.
 - `vnc-panel`: Chromium in kiosk mode on a virtual screen + a VNC server. The iPad connects with any VNC
   client; only changed screen regions are sent, the mouse cursor is hidden;
 - `vnc-browser`: the same, but an ordinary Chromium with tabs and an address bar on port 5901 — a modern
-  browser for the internet on the old tablet (separate profile, sessions and logins are kept);
+  browser for the internet on the old tablet (separate profile, sessions and logins are kept, mouse pointer shown);
 - `browservice` (optional, off by default): [Browservice](https://github.com/ttalvitie/browservice) —
   a server-side browser that shows pages to old Safari as images; nginx adds touch control,
   an on-screen keyboard button and automatic reconnection.
@@ -139,7 +139,7 @@ Data (not part of the repository):
 | `VNC_PORT` | `5900` | VNC port |
 | `BROWSER_VNC_PORT` | `5901` | VNC port of the web browser |
 | `BROWSER_GEOMETRY` | `768x1024` | screen of the web browser |
-| `BROWSER_SCALE` | `1` | zoom of the browser UI and pages (e.g. `1.25` for larger text and buttons) |
+| `BROWSER_SCALE` | `1.25` | zoom of the browser UI and pages (`1` = 100 %, `1.5` = larger) |
 | `BROWSER_URL` | — | start page (empty: restore the previous tabs) |
 
 Reader appearance is configured inside the reader and stored in a cookie on each device.
