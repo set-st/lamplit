@@ -247,7 +247,9 @@ def img(u):
 
 
 # ================================================================ HTML pieces
-ICON = {'home': '&#8962;', 'subs': '&#9776;', 'library': '&#9733;', 'settings': '&#9881;'}
+ICON = {'home': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>', 'subs': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="13" rx="2"/><path d="M10 9l5 2.5-5 2.5z" fill="currentColor"/><path d="M7 21h10"/></svg>', 'library': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><path d="M16 14l5 3-5 3z" fill="currentColor"/></svg>', 'settings': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'}
+SVG_BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M15 4l-8 8 8 8"/></svg>'
+SVG_SEARCH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>'
 
 
 def card(s, v, row=False):
@@ -259,7 +261,7 @@ def card(s, v, row=False):
         href = '%splaylist?list=%s' % (P, esc(v['id']))
         th = img(v.get('thumb')) or (P + 'vi/%s/mq' % v['first'] if v.get('first') else '')
         return ('<div class="card"><a class="th" href="%s"><img src="%s" alt="" loading="lazy">'
-                '<span class="pl">&#9776; %s</span></a><a class="t" href="%s">%s</a><small>%s</small></div>') % (
+                '<span class="pl">&#8801; %s</span></a><a class="t" href="%s">%s</a><small>%s</small></div>') % (
             href, esc(th), esc(v.get('count')), href, esc(v['title']), esc(v.get('ch')))
     href = '%swatch?v=%s' % (P, esc(v['id']))
     if v.get('list'):
@@ -302,6 +304,9 @@ a{color:inherit;text-decoration:none}
 #hd{position:-webkit-sticky;position:sticky;top:0;z-index:10;background:#0f0f0f;border-bottom:1px solid #272727;padding:6px 8px;white-space:nowrap}
 .light #hd{background:#fff;border-color:#e5e5e5}
 html.sa #hd{padding-top:26px}
+#bk{display:inline-block;vertical-align:middle;padding:4px 10px 4px 2px}
+#hd svg{display:inline-block;vertical-align:middle}
+#sf button svg{vertical-align:-3px}
 #hd .logo{display:inline-block;vertical-align:middle;font-weight:bold;font-size:18px;padding:6px 8px 6px 2px}
 #hd .logo b{display:inline-block;background:#f00;color:#fff;border-radius:6px;padding:0 6px;margin-right:3px;font-size:13px;line-height:20px;vertical-align:2px}
 #sf{display:inline-block;vertical-align:middle;position:relative;width:46%}
@@ -314,7 +319,8 @@ html.sa #hd{padding-top:26px}
 #nav{display:inline-block;vertical-align:middle;float:right}
 #nav a{display:inline-block;padding:6px 8px;font-size:13px;border-radius:16px}
 #nav a.on{background:#272727}.light #nav a.on{background:#eee}
-#nav a i{font-style:normal;font-size:18px;display:inline-block;vertical-align:-2px;margin-right:3px}
+#nav a i{font-style:normal;display:inline-block;vertical-align:middle;margin-right:4px;line-height:0}
+#nav a span{vertical-align:middle}
 #hd:after{content:"";display:block;clear:both}
 @media (max-width:880px){#nav a span{display:none}#nav a{padding:6px 7px}#sf{width:50%}}
 @media (max-width:480px){#hd .logo span{display:none}#sf{width:58%}}
@@ -552,11 +558,13 @@ def page(s, title, body, active='', extra_head='', data=None, scripts=''):
             '<meta name="apple-mobile-web-app-title" content="Tube">'
             '<link rel="apple-touch-icon" href="%sicon.png"><link rel="icon" href="%sfavicon.png">'
             '<title>%s</title><style>%s</style>%s</head><body class="%s">'
-            '<div id="hd"><a class="logo" href="%s"><b>&#9654;</b><span>Tube</span></a>'
+            '<div id="hd">%s<a class="logo" href="%s"><b>&#9654;</b><span>Tube</span></a>'
             '<form id="sf" action="%ssearch" autocomplete="off"><input id="q" name="q" type="search" placeholder="%s" value="%s">'
-            '<button>&#9906;</button><div id="sg"></div></form><span id="nav">%s</span></div>'
+            '<button>' + SVG_SEARCH + '</button><div id="sg"></div></form><span id="nav">%s</span></div>'
             '%s<script>window.D=%s;</script><script>%s</script>%s</body></html>') % (
-        s['lg'], P, P, esc(title), CSS, extra_head, 'light' if s['th'] == 'light' else 'dark', P, P,
+        s['lg'], P, P, esc(title), CSS, extra_head, 'light' if s['th'] == 'light' else 'dark',
+        '' if active == 'home' else '<a id="bk" href="%s" onclick="if(history.length>1){history.back();return false}">%s</a>' % (P, SVG_BACK),
+        P, P,
         T(s, 'search'), esc(data.get('sq', '') if data else ''), nav, body, json.dumps(d, ensure_ascii=False).replace('</', '<\\/'),
         JS, scripts)
 
@@ -912,7 +920,7 @@ def p_watch(h, s, qs):
         esc(v['title']), esc(stats), (' · &#128077; ' + esc(v['likes'])) if v['likes'] else '', ctl,
         P, esc(v['cid']), esc(img(v['chthumb'])), P, esc(v['cid']), esc(v['ch']), esc(v['subs']),
         sub_btn(s, v['cid'], v['ch'], v['chthumb'], v.get('subscribed') if acc() else None),
-        tgl('likes', '&#128077; ' + T(s, 'like')), tgl('wl', '&#9719; ' + T(s, 'wl')), addsel,
+        tgl('likes', '&#128077; ' + T(s, 'like')), tgl('wl', '+ ' + T(s, 'wl')), addsel,
         v['desc'], chap, comments)
     side = ''
     if queue:
