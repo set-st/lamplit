@@ -137,6 +137,9 @@ TEXT = {
     'allch': ('Усі канали', 'All channels', 'Все каналы'),
     'filter_ch': ('Знайти канал', 'Find a channel', 'Найти канал'),
     'in_playlist': ('Список відтворення', 'Playlist', 'Плейлист'),
+    'loading': ('Завантаження…', 'Loading…', 'Загрузка…'),
+    'dl_server': ('Відео ще завантажується на сервер', 'The video is still downloading to the server', 'Видео ещё загружается на сервер'),
+    'dl_to': ('до', 'to', 'до'),
     'local': ('На сервері (локально)', 'On the server (local)', 'На сервере (локально)'),
     'units': ('с|хв|год|дн|тиж|міс|р', 's|min|h|d|w|mo|y', 'с|мин|ч|дн|нед|мес|г'),
 }
@@ -552,6 +555,8 @@ select.btn{-webkit-appearance:none;padding-right:14px}
 #pw{position:relative;background:#000;width:100%}
 #pw video{display:block;width:100%;max-height:78vh;background:#000}
 @media (max-width:900px),(orientation:portrait){#pw video{max-height:62vh}}
+#pwait{display:none;position:absolute;left:50%;top:38%;width:300px;margin-left:-150px;text-align:center;color:#fff;padding:10px 12px;background:rgba(0,0,0,.75);border-radius:10px;font-size:14px;pointer-events:none}
+#pwait b{display:block;font-size:16px;margin-bottom:2px}
 #pmsg{display:none;position:absolute;left:50%;top:40%;width:260px;margin-left:-130px;text-align:center;color:#fff;padding:10px;background:rgba(0,0,0,.7);border-radius:10px}
 #info{padding:0 12px}
 @media (min-width:901px) and (orientation:landscape){#info{padding:0}}
@@ -660,6 +665,22 @@ function setSrc(src,t,play){want=t||0;applied=false;errs=0;v.setAttribute('data-
   if(!j.ok){msg.innerHTML=D.t.err+'<br><small>'+(j.err||'').replace(/</g,'&lt;')+'</small>';return}
   msg.style.display='none';v.src=src;v.load();if(wantPlay){var p=v.play();if(p&&p.catch)p.catch(function(){})}})}
 msg.onclick=function(){wantPlay=true};
+/* waiting indicator: seeking into a part the server has not downloaded yet can take a while */
+var pw=document.getElementById('pwait'),wT=null,pT=null,target=0,busy=false;
+function fmt(t){t=Math.floor(t);var h=Math.floor(t/3600),m=Math.floor(t/60)%60,s=t%60;return (h?h+':'+(m<10?'0':''):'')+m+':'+(s<10?'0':'')+s}
+function poll(){clearTimeout(pT);if(!busy)return;
+ X('GET',D.P+'api/status?'+E({v:D.id,q:D.q}),null,function(st,t){if(!busy)return;var j={};try{j=JSON.parse(t)}catch(e){}
+  if(j.state=='running'&&j.dur&&target>j.ready_t+1)
+   pw.innerHTML='<b>'+D.t.dlsrv+'</b>'+fmt(j.ready_t)+' / '+fmt(j.dur)+' &middot; '+D.t.dlto+' '+fmt(target)+' ('+Math.floor(100*j.ready_t/j.dur)+'%)';
+  else pw.innerHTML='<b>'+D.t.loading+'</b>';
+  pT=setTimeout(poll,1500)})}
+function waitOn(){if(D.live)return;target=v.currentTime||target;if(busy)return;busy=true;clearTimeout(wT);
+ wT=setTimeout(function(){if(busy){pw.innerHTML='<b>'+D.t.loading+'</b>';pw.style.display='block';poll()}},700)}
+function waitOff(){busy=false;clearTimeout(wT);clearTimeout(pT);pw.style.display='none'}
+v.addEventListener('seeking',function(){target=v.currentTime;waitOn()},false);
+v.addEventListener('waiting',waitOn,false);
+['playing','seeked','pause','error','ended'].forEach(function(n){v.addEventListener(n,function(){if(n=='seeked'&&v.readyState<3)return;waitOff()},false)});
+v.addEventListener('timeupdate',function(){if(busy&&!v.seeking&&v.readyState>=3)waitOff()},false);
 function seekable(){try{var s=v.seekable;return s&&s.length?s.end(s.length-1):0}catch(e){return 0}}
 function apply(){if(applied)return;var end=seekable();
  if(want<=0){if(end>0&&v.currentTime>8&&!D.live){try{v.currentTime=0}catch(e){}}applied=end>0;return}
@@ -1156,9 +1177,9 @@ def p_watch(h, s, qs):
     side += '<h3>%s</h3>%s%s' % (T(s, 'related'), ''.join(card(s, x, row=True) for x in rel), more_btn(s, rmore) if rmore else '')
     data = {'id': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid'], 'pos': pos, 'len': e.get('len', 0),
             'q': q, 'sp': s['sp'], 'ap': s['ap'], 'next': nxt, 'live': v['live'], 'src': src, 'poster': poster,
-            't': {'err': T(s, 'err'), 'retry': T(s, 'retry'), 'prep': T(s, 'prep'), 'cc': T(s, 'captions') + ': ' + T(s, 'off')}}
+            't': {'err': T(s, 'err'), 'retry': T(s, 'retry'), 'prep': T(s, 'prep'), 'loading': T(s, 'loading'), 'dlsrv': T(s, 'dl_server'), 'dlto': T(s, 'dl_to'), 'cc': T(s, 'captions') + ': ' + T(s, 'off')}}
     body = ('<div id="wt"><div id="main"><div id="pw"><video id="v" controls preload="none" webkit-playsinline playsinline '
-            'poster="%s" data-src="%s"%s></video><div id="pmsg"></div></div><div id="info">%s</div></div><div id="side">%s</div></div>'
+            'poster="%s" data-src="%s"%s></video><div id="pmsg"></div><div id="pwait"></div></div><div id="info">%s</div></div><div id="side">%s</div></div>'
             '<script type="application/json" id="pd">%s</script>') % (
         esc(poster), esc(src), (' src="%s"' % esc(src)) if src_now else '', info_html, side, esc(json.dumps(data, ensure_ascii=False)))
     # page-specific scripts go after the common JS (they use T$ and D)
@@ -1974,7 +1995,8 @@ class H(BaseHTTPRequestHandler):
             raise R(200, json.dumps(res).encode(), 'application/json')
         if p == 'api/status':
             j = stream.jobs.get((qs.get('v', ''), int(qs.get('q', '0') or 0)))
-            st = {'state': j.state, 'err': j.err, 'seg': j.segments()} if j else {'state': 'none'}
+            st = {'state': j.state, 'err': j.err, 'seg': j.segments(), 'ready_t': round(j.ready_time(), 1),
+                  'dur': round(j.total, 1)} if j else {'state': 'none'}
             raise R(200, json.dumps(st).encode(), 'application/json')
         raise notfound()
 
@@ -1993,7 +2015,7 @@ class H(BaseHTTPRequestHandler):
                         raise R(502, j.err.encode(), 'text/plain')
                 else:
                     t0 = time.time()
-                    while not j.ready(name) and j.state in ('starting', 'running') and time.time() - t0 < 50:
+                    while not j.ready(name) and j.state in ('starting', 'running') and time.time() - t0 < 100:
                         time.sleep(0.25)
                 j.touched = time.time()
                 if name != 'index.m3u8':

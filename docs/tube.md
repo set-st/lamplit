@@ -199,7 +199,7 @@ playlist (segments are then "ready" once the next one exists).
 
 - `GET /tube/hls/<id>/<q>/index.m3u8`: starts the job if needed and waits (up to 45 s) until the
   playlist exists, then returns it.
-- `GET /tube/hls/<id>/<q>/sNNNNN.ts`: waits (up to 50 s) until that segment is ready, then sends it
+- `GET /tube/hls/<id>/<q>/sNNNNN.ts`: waits (up to 100 s) until that segment is ready, then sends it
   (Range requests are supported). A seek far ahead waits only until the download reaches that point.
 - Finished videos are served straight from the cache directory.
 
@@ -216,6 +216,7 @@ The watch page contains a native `<video controls>` element and a small script (
 | Speed | `playbackRate`, remembered in the settings |
 | Captions | The list of tracks is loaded from `/tube/api/subs`; choosing one adds a `<track>` with `/tube/subs/<id>/<lang>.vtt` |
 | Chapters, timestamps | Links with `data-t` seek the player |
+| Waiting indicator | When playback stalls (usually a seek into a part not downloaded yet), an overlay appears after 0.7 s and polls `/tube/api/status` every 1.5 s: "The video is still downloading to the server — 14:09 / 2:32:09 · to 1:06:40 (9%)", or just "Loading…". It disappears when playback resumes. A segment request waits up to 100 s on the server |
 | Autoplay | On `ended`, the next video (next in the queue, otherwise the first unwatched related video) is fetched with XHR; the info and side columns are swapped into the current page and the **same `<video>` element** gets the new stream. iOS allows `play()` here because that element was already started by a tap. The address is updated with `history.replaceState` |
 | Home screen mode | `apple-mobile-web-app-capable`; a link handler keeps navigation inside the full-screen web app; the header has a back button |
 
@@ -365,7 +366,7 @@ All routes are under `/tube/`.
 `saved/<id>/index.m3u8`, `saved/<id>/sNNNNN.ts` · `dl/<id>/<q>.mp4` ·
 `subs/<id>/<lang>.vtt` · `vi/<id>/mq|hq` · `img?u=` · `chimg/<UC…>` · `icon.png`, `favicon.png` · `export.csv`
 
-**JSON API (GET):** `api/ready?v=&q=` (wait until playable) · `api/status?v=&q=` (job state) · `api/subs?v=` (caption tracks) ·
+**JSON API (GET):** `api/ready?v=&q=` (wait until playable) · `api/status?v=&q=` (job state, downloaded seconds) · `api/subs?v=` (caption tracks) ·
 `api/sugg?q=` (suggestions) · `api/inpl?v=&c=` (author's playlist box) · `api/ytpl?v=` (account playlists for "add to playlist")
 
 **POST:** `api/profile` · `api/pos` · `api/set` · `api/settings` · `api/sub` · `api/list` · `api/newlist` · `api/renlist` · `api/dellist` · `api/savepl` ·

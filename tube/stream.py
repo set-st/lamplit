@@ -93,6 +93,7 @@ class Job:
         self.done_ev = threading.Event()
         self.planned = 0          # segments in the pre-built VOD playlist (0: growing EVENT playlist)
         self.used = False         # a segment was requested: somebody is watching
+        self.total = 0.0          # full duration (s) when the playlist is pre-built
         threading.Thread(target=self.run, daemon=True).start()
         threading.Thread(target=self.watchdog, daemon=True).start()
 
@@ -185,6 +186,7 @@ class Job:
                     fh.write('\n'.join(lines) + '\n')
                 os.replace(os.path.join(self.dir, 'index.m3u8.tmp'), os.path.join(self.dir, 'index.m3u8'))
                 self.planned = len(segs)
+                self.total = sum(segs)
             fifos = []
             for name in ('v', 'a') if a else ('v',):
                 p = os.path.join(self.dir, name + '.fifo')
@@ -264,6 +266,23 @@ class Job:
             return sum(1 for n in os.listdir(self.dir) if n.endswith('.ts'))
         except OSError:
             return 0
+
+    def ready_time(self):
+        """How many seconds from the start are already downloaded and playable."""
+        if self.state == 'done':
+            return self.total or 0.0
+        if self.planned:
+            end = 0.0
+            try:
+                with open(os.path.join(self.dir, 'list.csv')) as fh:
+                    for line in fh:
+                        parts = line.strip().split(',')
+                        if len(parts) >= 3:
+                            end = max(end, float(parts[2]))
+            except (OSError, ValueError):
+                pass
+            return end
+        return max(0, self.segments() - 1) * 6.0
 
     def ready(self, name):
         """Is segment `name` completely written?"""
