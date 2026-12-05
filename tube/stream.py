@@ -6,6 +6,7 @@ import yt
 
 CACHE = os.environ.get('TUBE_CACHE', '/data/cache')
 CACHE_BYTES = float(os.environ.get('TUBE_CACHE_GB', '20')) * 1e9
+CACHE_DAYS = float(os.environ.get('TUBE_CACHE_DAYS', '30'))
 MAX_ACTIVE = int(os.environ.get('TUBE_MAX_JOBS', '3'))
 CHUNK = 4 << 20
 
@@ -339,14 +340,32 @@ def prune_cache():
             done = os.path.join(p, 'done')
             ds.append((os.path.getmtime(done) if os.path.exists(done) else time.time(), sz, p, os.path.exists(done)))
             total += sz
+        active = {j.dir for j in list(jobs.values()) if j.state in ('starting', 'running')}
         for mt, sz, p, done in sorted(ds):
+            if not done and p not in active:      # leftovers of a restart/crash
+                shutil.rmtree(p, ignore_errors=True)
+                total -= sz
+                continue
+            if done and CACHE_DAYS and time.time() - mt > CACHE_DAYS * 86400:   # not watched for a long time
+                shutil.rmtree(p, ignore_errors=True)
+                total -= sz
+                continue
             if total <= CACHE_BYTES:
-                break
+                continue
             if done:
                 shutil.rmtree(p, ignore_errors=True)
                 total -= sz
     except OSError:
         pass
+
+
+def prune_loop():
+    while True:
+        prune_cache()
+        time.sleep(3600)
+
+
+threading.Thread(target=prune_loop, daemon=True).start()
 
 
 def clear_cache():

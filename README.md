@@ -161,6 +161,7 @@ Data (not part of the repository):
 | `BROWSER_SCALE` | `1.25` | zoom of the browser UI and pages (`1` = 100 %, `1.5` = larger) |
 | `BROWSER_URL` | — | start page (empty: restore the previous tabs) |
 | `TUBE_CACHE_GB` | `20` | video cache of the YouTube client; the oldest videos are deleted first |
+| `TUBE_CACHE_DAYS` | `30` | cached videos not watched for this many days are deleted (`0` — only the size limit) |
 | `TUBE_AUTOUPDATE` | `1` | update yt-dlp on every start of the `tube` container |
 
 Reader appearance is configured inside the reader and stored in a cookie on each device.

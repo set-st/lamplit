@@ -108,6 +108,7 @@ services:
       - "8095"
     environment:
       - TUBE_CACHE_GB=${TUBE_CACHE_GB:-20}
+      - TUBE_CACHE_DAYS=${TUBE_CACHE_DAYS:-30}
       - TUBE_AUTOUPDATE=${TUBE_AUTOUPDATE:-1}
     volumes:
       - ./tube:/app:ro
