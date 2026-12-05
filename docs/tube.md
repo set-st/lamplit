@@ -104,8 +104,9 @@ Without a Google account YouTube returns no personal home feed. Instead the home
 interleave related videos of the 6 most recently watched videos, excluding videos already watched.
 
 **"This video is in a playlist."** YouTube reports the playlist of a video only when the address contains `&list=`.
-So for a video opened without it, the server indexes the author's playlists (the first 30 from the channel's
-Playlists tab, about 100 videos each, loaded in parallel and kept in memory for 6 hours per channel) and, if the
+So for a video opened without it, the server first checks the playlists saved by the current profile, then indexes
+the author's playlists (up to 100 from the channel's Playlists tab, following its pages, about 100 videos each, loaded
+in parallel and kept in memory for 6 hours per channel; the first look at a big channel takes a few seconds) and, if the
 video is in one of them, shows a box above the related videos: the playlist name, the position ("2 / 3") and its
 videos, with the current one highlighted. If it is in several playlists, the shortest one is shown. Tapping a video
 there continues in playlist mode. The box is loaded separately (`/tube/api/inpl`), so the page itself is not slowed down.

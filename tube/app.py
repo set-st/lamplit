@@ -1176,36 +1176,65 @@ def p_who(h, s, qs):
 # ---- "this video is in the author's playlist": YouTube only tells that when the URL has &list=,
 #      so the server indexes the channel's playlists (first 30, first ~100 videos each), kept for 6 hours.
 plpool = ThreadPoolExecutor(6)
-_plidx = {}            # cid -> {'t', 'vids': {vid: [pid…]}, 'pls': {pid: {'title', 'items', 'count'}}}
+_plidx = {}            # cid -> {'t', 'vids': {vid: [pid…]}}
+_plc = {}              # pid -> (time, {'title', 'items'})
 _pllocks = {}
+PL_TTL = 6 * 3600
 
 
-def channel_playlists_index(cid, hl, gl):
+def get_pl(pid, hl, gl, pages=3):
+    """Playlist title and videos (up to `pages` × 100), cached for 6 hours."""
+    c = _plc.get(pid)
+    if c and time.time() - c[0] < PL_TTL:
+        return c[1]
+    head, its, cont = yt.playlist(pid, None, hl, gl)
+    vids = [x for x in its if x['type'] == 'video']
+    n = 1
+    while cont and n < pages:
+        _, more, cont = yt.playlist(pid, cont, hl, gl)
+        vids += [x for x in more if x['type'] == 'video']
+        n += 1
+    pl = {'title': head.get('title', ''), 'items': vids}
+    _plc[pid] = (time.time(), pl)
+    if len(_plc) > 3000:
+        for k in sorted(_plc, key=lambda k: _plc[k][0])[:500]:
+            del _plc[k]
+    return pl
+
+
+def channel_playlists_index(cid, hl, gl, max_pl=100):
     c = _plidx.get(cid)
-    if c and time.time() - c['t'] < 6 * 3600:
+    if c and time.time() - c['t'] < PL_TTL:
         return c
     with db.lock:
         lk = _pllocks.setdefault(cid, threading.Lock())
     with lk:
         c = _plidx.get(cid)
-        if c and time.time() - c['t'] < 6 * 3600:
+        if c and time.time() - c['t'] < PL_TTL:
             return c
-        _, pls, _ = yt.channel(cid, 'playlists', None, hl, gl)
-        pls = [x for x in pls if x['type'] == 'playlist' and x['id'].startswith(('PL', 'OL'))][:30]
+        _, pls, cont = yt.channel(cid, 'playlists', None, hl, gl)
+        while cont and len(pls) < max_pl:              # the Playlists tab comes in pages of ~30
+            _, more, cont = yt.channel(cid, 'playlists', cont, hl, gl)
+            if not more:
+                break
+            pls += more
+        ids = []
+        for x in pls:
+            if x['type'] == 'playlist' and x['id'].startswith(('PL', 'OL')) and x['id'] not in ids:
+                ids.append(x['id'])
+        ids = ids[:max_pl]
 
-        def load(pl):
+        def load(pid):
             try:
-                head, its, _ = yt.playlist(pl['id'], None, hl, gl)
-                vids = [x for x in its if x['type'] == 'video']
-                return pl['id'], {'title': head.get('title') or pl['title'], 'items': vids}
+                return pid, get_pl(pid, hl, gl, pages=1)
             except Exception:
-                return pl['id'], None
-        res = dict(r for r in plpool.map(load, pls) if r[1])
+                return pid, None
         vids = {}
-        for pid, pl in res.items():
-            for x in pl['items']:
-                vids.setdefault(x['id'], []).append(pid)
-        c = {'t': time.time(), 'vids': vids, 'pls': res}
+        for pid, pl in plpool.map(load, ids):
+            if pl:
+                for x in pl['items']:
+                    vids.setdefault(x['id'], []).append(pid)
+        c = {'t': time.time(), 'vids': vids}
         _plidx[cid] = c
         if len(_plidx) > 200:
             del _plidx[min(_plidx, key=lambda k: _plidx[k]['t'])]
@@ -1213,13 +1242,22 @@ def channel_playlists_index(cid, hl, gl):
 
 
 def inpl_html(s, vid, cid):
-    c = channel_playlists_index(cid, *hlg(s))
-    pids = c['vids'].get(vid)
-    if not pids:
+    hl, gl = hlg(s)
+    # 1) playlists saved by this profile, 2) the author's playlists
+    cand = []
+    for pid in list(U()['saved']):
+        try:
+            if any(x['id'] == vid for x in get_pl(pid, hl, gl)['items']):
+                cand.append(pid)
+        except Exception:
+            pass
+    if not cand:
+        cand = channel_playlists_index(cid, hl, gl)['vids'].get(vid, [])
+    if not cand:
         return ''
     # the most specific playlist: the shortest one that contains the video
-    pid = min(pids, key=lambda p: len(c['pls'][p]['items']))
-    pl = c['pls'][pid]
+    pid = min(cand, key=lambda p: len(get_pl(p, hl, gl)['items']))
+    pl = get_pl(pid, hl, gl)
     ids = [x['id'] for x in pl['items']]
     pos = ids.index(vid) + 1
     rows = []
@@ -1229,11 +1267,10 @@ def inpl_html(s, vid, cid):
         if x['id'] == vid:
             h = h.replace('class="card row', 'class="card row cur', 1)
         rows.append(h)
-    total = len(ids)
     return ('<div class="plbox"><h3><small class="muted" style="display:block;font-weight:normal">%s</small>'
             '<a href="%splaylist?list=%s">%s</a> <small class="muted">%d / %d</small></h3>'
             '<div class="qsel" style="max-height:340px;overflow-y:auto;-webkit-overflow-scrolling:touch">%s</div></div>') % (
-        T(s, 'in_playlist'), P, esc(pid), esc(pl['title']), pos, total, ''.join(rows))
+        T(s, 'in_playlist'), P, esc(pid), esc(pl['title']), pos, len(ids), ''.join(rows))
 
 
 INPL_JS = r'''
