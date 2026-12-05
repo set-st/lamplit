@@ -23,8 +23,9 @@ summary see the [README](../README.md).
 10. [YouTube account (cookies)](#youtube-account-cookies)
 11. [HTTP routes](#http-routes)
 12. [Configuration](#configuration)
-13. [Maintenance and troubleshooting](#maintenance-and-troubleshooting)
-14. [Limitations](#limitations)
+13. [Backup](#backup)
+14. [Maintenance and troubleshooting](#maintenance-and-troubleshooting)
+15. [Limitations](#limitations)
 
 ## Why a server-side client
 
@@ -54,7 +55,7 @@ load is negligible.
                                              └──────────┬───────────────────┘──▶ i.ytimg.com, yt3.ggpht.com
                                                         │                          thumbnails, avatars
                                                  tube-data/ (volume)
-                                          user.json · cookies.txt · cache/ · img/
+                                          user.json · cookies/ · saved/ · cache/ · img/
 ```
 
 | File | Role |
@@ -357,6 +358,25 @@ Environment variables (set in `.env`, passed by `docker-compose.yml`):
 
 nginx forwards `/tube/` to `tube:8095` with buffering off, a 120 s read timeout (long-polling) and a
 20 MB upload limit (import, cookies). The upstream is resolved lazily, so nginx starts even when `tube` is down.
+
+## Backup
+
+Everything personal is in `tube-data/` (not part of the git repository). Worth backing up:
+
+| Path | Contents |
+|---|---|
+| `tube-data/user.json` | profiles, subscriptions, history and positions, lists, saved playlists |
+| `tube-data/cookies/` | YouTube sign-in of each profile (secret: keep the copy private) |
+| `tube-data/saved/` | videos saved on the server (can be large) |
+
+`cache/` and `img/` are rebuilt automatically and need no backup. `user.json` is written atomically, so copying
+it while Tube runs is safe:
+
+```sh
+tar czf tube-backup-$(date +%F).tar.gz tube-data/user.json tube-data/cookies tube-data/saved
+```
+
+To restore, stop the service, put the files back and start it again (`docker compose stop tube` / `start tube`).
 
 ## Maintenance and troubleshooting
 
