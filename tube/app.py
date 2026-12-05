@@ -136,7 +136,7 @@ TEXT = {
     'offline_del': ('Видалити з сервера', 'Delete from the server', 'Удалить с сервера'),
     'allch': ('Усі канали', 'All channels', 'Все каналы'),
     'filter_ch': ('Знайти канал', 'Find a channel', 'Найти канал'),
-    'in_playlist': ('Плейлист', 'Playlist', 'Плейлист'),
+    'in_playlist': ('Список відтворення', 'Playlist', 'Плейлист'),
     'local': ('На сервері (локально)', 'On the server (local)', 'На сервере (локально)'),
     'units': ('с|хв|год|дн|тиж|міс|р', 's|min|h|d|w|mo|y', 'с|мин|ч|дн|нед|мес|г'),
 }
@@ -417,6 +417,11 @@ html.sa #hd{padding-top:26px}
 .chl .btn{float:right;font-size:12px;margin-top:4px}
 .plbox{background:#1f1f1f;border-radius:12px;padding:2px 10px 8px;margin:10px 0}.light .plbox{background:#f2f2f2}
 .plbox h3 a{color:inherit}
+.plbox .card.row{padding:3px 4px;font-size:13px;border-radius:8px}
+.plbox .card.row .th{width:34%;padding-top:19.1%;margin-right:8px;border-radius:6px}
+.plbox .card.row .t{font-size:13px;line-height:1.25em;max-height:2.5em;margin:0 0 1px}
+.plbox .card.row small{font-size:11.5px;line-height:1.3;max-height:2.6em}
+.plbox .card.row .dur{font-size:11px;padding:0 3px;right:3px;bottom:3px}
 .plbox .cur{background:#3a3a3a!important}.light .plbox .cur{background:#ddd!important}
 .card.row small,.card.row .t{overflow:hidden}
 .pav{display:inline-block;border-radius:50%;color:#fff;text-align:center;font-weight:bold;vertical-align:middle}
