@@ -78,10 +78,12 @@ services:
     volumes:
       - ./vnc-data:/data
 
-  # Ordinary web browser over VNC (tabs, address bar), separate profile in ./web-data.
+  # Optional: ordinary web browser over VNC (tabs, address bar), separate profile in ./web-data.
+  #   docker compose --profile browser up -d vnc-browser
   vnc-browser:
     image: ha-vnc-panel:local
     container_name: vnc-browser
+    profiles: ["browser"]
     restart: unless-stopped
     depends_on:
       - vnc-panel
@@ -95,3 +97,18 @@ services:
       - URL=${BROWSER_URL:-}
     volumes:
       - ./web-data:/data
+
+  # YouTube client for old browsers: http://<server>:8080/tube/
+  tube:
+    build: ./tube
+    image: yt-tube:local
+    container_name: tube
+    restart: unless-stopped
+    expose:
+      - "8095"
+    environment:
+      - TUBE_CACHE_GB=${TUBE_CACHE_GB:-20}
+      - TUBE_AUTOUPDATE=${TUBE_AUTOUPDATE:-1}
+    volumes:
+      - ./tube:/app:ro
+      - ./tube-data:/data

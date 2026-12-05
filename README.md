@@ -36,11 +36,23 @@ Everything runs with one command via Docker Compose on a home Linux server.
 
 **Converter**: FB2 / FB2.ZIP files dropped into the library are converted to EPUB automatically.
 
+**Tube** (`/tube/`): a YouTube client for the same old browsers
+- search (videos, channels, playlists, sorting, suggestions), channels with tabs, playlists, related videos,
+  comments with replies, chapters and clickable timestamps, captions, live streams;
+- subscriptions with a feed of new videos, history with "continue watching", watch later, liked, your own
+  playlists, saved YouTube playlists, a home page built from subscriptions and videos related to your history —
+  all stored on the server and shared between devices; import/export of subscriptions (Google Takeout CSV, OPML, links);
+- no Google account needed; the server downloads the video with [yt-dlp](https://github.com/yt-dlp/yt-dlp) and remuxes it
+  (no re-encoding) into HLS with H.264 + AAC, which iOS 8 plays natively with sound and hardware decoding;
+  the full-length playlist is ready within seconds, so seeking works while the rest is still downloading;
+- quality 360p–1080p, playback speed, autoplay of the next video, works full-screen from the home screen.
+
 **Home Assistant panel for an old iPad**
 - `vnc-panel`: Chromium in kiosk mode on a virtual screen + a VNC server. The iPad connects with any VNC
   client; only changed screen regions are sent, the mouse cursor is hidden;
 - `vnc-browser`: the same, but an ordinary Chromium with tabs and an address bar on port 5901 — a modern
   browser for the internet on the old tablet (separate profile, sessions and logins are kept, mouse pointer shown);
+- `vnc-browser` (optional, off by default): an ordinary Chromium with tabs and an address bar over VNC on port 5901;
 - `browservice` (optional, off by default): [Browservice](https://github.com/ttalvitie/browservice) —
   a server-side browser that shows pages to old Safari as images; nginx adds touch control,
   an on-screen keyboard button and automatic reconnection.
@@ -84,6 +96,7 @@ docker compose up -d --build
 ```
 
 - Library: `http://<server>:8080/books/`
+- YouTube client: `http://<server>:8080/tube/`
 - Panel: VNC at `<server>:5900` (no password)
 - Web browser: VNC at `<server>:5901` (no password)
 
@@ -113,7 +126,8 @@ scp "Book.fb2" user@server:light-book-reader/books/"Author Name"/
 | `reader` | (8090) | reader and library — `reader/app.py`, Python stdlib + Pillow for covers |
 | `fb2-converter` | — | FB2 → EPUB ([fb2converter](https://github.com/rupor-github/fb2converter)), ZIP builder |
 | `vnc-panel` | 5900 | Chromium kiosk + TigerVNC for the Home Assistant panel |
-| `vnc-browser` | 5901 | ordinary Chromium (tabs, address bar) over VNC, same image |
+| `vnc-browser` | 5901 | optional: ordinary Chromium (tabs, address bar) over VNC, `browser` profile |
+| `tube` | (8095) | YouTube client — `tube/`, Python stdlib + yt-dlp + FFmpeg |
 | `browservice` | (8080) | optional image-based panel for old Safari, `panel` profile |
 
 Data (not part of the repository):
@@ -125,6 +139,7 @@ Data (not part of the repository):
 | `reader-data/` | `progress.json` (reading positions), `marks.json` (bookmarks and quotes), `thumbs/` (cover cache) |
 | `vnc-data/` | browser profile of the panel (Home Assistant login) |
 | `web-data/` | profile of the VNC web browser (tabs, logins, downloads) |
+| `tube-data/` | `user.json` (subscriptions, history, lists), `cache/` (videos, size-limited), `img/` (thumbnails) |
 | `data/` | browser profile of Browservice |
 
 ## Configuration
@@ -141,6 +156,8 @@ Data (not part of the repository):
 | `BROWSER_GEOMETRY` | `768x1024` | screen of the web browser |
 | `BROWSER_SCALE` | `1.25` | zoom of the browser UI and pages (`1` = 100 %, `1.5` = larger) |
 | `BROWSER_URL` | — | start page (empty: restore the previous tabs) |
+| `TUBE_CACHE_GB` | `20` | video cache of the YouTube client; the oldest videos are deleted first |
+| `TUBE_AUTOUPDATE` | `1` | update yt-dlp on every start of the `tube` container |
 
 Reader appearance is configured inside the reader and stored in a cookie on each device.
 Defaults, fonts and themes are at the top of `reader/app.py` (`SPEC`, `FONTS`, `THEMES`).
@@ -153,6 +170,11 @@ Defaults, fonts and themes are at the top of `reader/app.py` (`SPEC`, `FONTS`, `
   remote screen on rotation, so the orientation is fixed by `PANEL_GEOMETRY`.
 - **Keep the screen on:** Settings → General → Auto-Lock → Never; brightness to the minimum.
 - **Lock the tablet to one app:** Accessibility → Guided Access.
+- **YouTube:** open `/tube/` in Safari and add it to the home screen as well. A video starts in about 5–10 seconds
+  (the server prepares it); after that seeking is instant. If YouTube changes something and videos stop playing,
+  `docker compose restart tube` updates yt-dlp.
+- **Web browser over VNC:** `docker compose --profile browser up -d vnc-browser`, then connect to `<server>:5901`.
+  Tap a text field, then open the keyboard with the VNC client's keyboard button.
 - **Browservice** (a panel right in Safari, without VNC):
   `docker compose --profile panel up -d --build browservice`, then open `http://<server>:8080/`
   and add it to the home screen. While Browservice is off, `/` redirects to the library.
@@ -188,10 +210,13 @@ There is no authentication: the services are meant for a home network. Do not ex
 to the internet; use a VPN for remote access. Anyone on the network who connects to 5901 gets the web browser
 with all sites you are logged in to.
 
+The YouTube client is for personal use; downloading from YouTube may be against its terms of service.
+
 ## Third-party components
 
 Not included in the repository; downloaded when the Docker images are built:
 
 - [Browservice](https://github.com/ttalvitie/browservice) — MIT;
 - [fb2converter](https://github.com/rupor-github/fb2converter) — GPL-3.0;
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — Unlicense; [FFmpeg](https://ffmpeg.org/) — LGPL/GPL; [Deno](https://deno.com/) — MIT;
 - Chromium, TigerVNC, nginx, Pillow — from official Debian/Alpine/PyPI images and packages.

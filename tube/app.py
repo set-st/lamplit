@@ -1,0 +1,1472 @@
+#!/usr/bin/env python3
+"""Light Tube: a YouTube client for old browsers (iOS 8 Safari and up).
+Pages are rendered on the server; video is remuxed to HLS (H.264 + AAC) that old iOS plays natively."""
+import base64, hashlib, html, json, os, re, sys, threading, time, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import yt, stream
+
+DATA = os.environ.get('TUBE_DATA', '/data')
+P = '/tube/'
+PORT = int(os.environ.get('PORT', '8095'))
+IMG = os.path.join(DATA, 'img')
+os.makedirs(IMG, exist_ok=True)
+os.makedirs(stream.CACHE, exist_ok=True)
+esc = lambda s: html.escape(str(s or ''), quote=True)
+pool = ThreadPoolExecutor(8)
+
+# ================================================================ i18n
+TEXT = {
+    'home': ('Головна', 'Home', 'Главная'),
+    'subs': ('Підписки', 'Subscriptions', 'Подписки'),
+    'library': ('Бібліотека', 'Library', 'Библиотека'),
+    'settings': ('Налаштування', 'Settings', 'Настройки'),
+    'search': ('Пошук', 'Search', 'Поиск'),
+    'cont': ('Продовжити перегляд', 'Continue watching', 'Продолжить просмотр'),
+    'newsubs': ('Нове на підписках', 'New from subscriptions', 'Новое в подписках'),
+    'rec': ('Рекомендовано', 'Recommended', 'Рекомендации'),
+    'all': ('Усі', 'All', 'Все'),
+    'more': ('Ще', 'More', 'Ещё'),
+    'welcome': ('Почніть з пошуку або підпишіться на канали — тут з’являться нові відео й рекомендації.',
+                'Start with a search or subscribe to channels — new videos and recommendations will appear here.',
+                'Начните с поиска или подпишитесь на каналы — здесь появятся новые видео и рекомендации.'),
+    'videos': ('Відео', 'Videos', 'Видео'), 'shorts': ('Shorts', 'Shorts', 'Shorts'),
+    'streams': ('Трансляції', 'Live', 'Трансляции'), 'playlists': ('Плейлисти', 'Playlists', 'Плейлисты'),
+    'channels': ('Канали', 'Channels', 'Каналы'), 'about': ('Про канал', 'About', 'О канале'),
+    'subscribe': ('Підписатися', 'Subscribe', 'Подписаться'),
+    'subscribed': ('Ви підписані', 'Subscribed', 'Вы подписаны'),
+    'wl': ('Переглянути пізніше', 'Watch later', 'Смотреть позже'),
+    'likes': ('Сподобалися', 'Liked', 'Понравившиеся'),
+    'like': ('Подобається', 'Like', 'Нравится'),
+    'history': ('Історія', 'History', 'История'),
+    'saved': ('Збережені плейлисти', 'Saved playlists', 'Сохранённые плейлисты'),
+    'myl': ('Мої плейлисти', 'My playlists', 'Мои плейлисты'),
+    'newl': ('Новий плейлист', 'New playlist', 'Новый плейлист'),
+    'addto': ('Додати до плейлиста…', 'Add to playlist…', 'Добавить в плейлист…'),
+    'save': ('Зберегти', 'Save', 'Сохранить'), 'savedp': ('Збережено', 'Saved', 'Сохранено'),
+    'playall': ('Відтворити все', 'Play all', 'Воспроизвести всё'),
+    'clear': ('Очистити', 'Clear', 'Очистить'), 'remove': ('Прибрати', 'Remove', 'Убрать'),
+    'delete': ('Видалити', 'Delete', 'Удалить'), 'rename': ('Перейменувати', 'Rename', 'Переименовать'),
+    'comments': ('Коментарі', 'Comments', 'Комментарии'),
+    'replies': ('відповідей', 'replies', 'ответов'),
+    'showc': ('Показати коментарі', 'Show comments', 'Показать комментарии'),
+    'related': ('Схожі відео', 'Related', 'Похожие'),
+    'queue': ('Черга', 'Queue', 'Очередь'),
+    'chapters': ('Розділи', 'Chapters', 'Главы'),
+    'desc': ('Опис', 'Description', 'Описание'),
+    'quality': ('Якість', 'Quality', 'Качество'), 'speed': ('Швидкість', 'Speed', 'Скорость'),
+    'captions': ('Субтитри', 'Captions', 'Субтитры'), 'off': ('Вимк.', 'Off', 'Выкл.'),
+    'autoplay': ('Автовідтворення', 'Autoplay', 'Автовоспроизведение'),
+    'up_next': ('Далі', 'Up next', 'Далее'),
+    'live': ('НАЖИВО', 'LIVE', 'В ЭФИРЕ'),
+    'nores': ('Нічого не знайдено', 'Nothing found', 'Ничего не найдено'),
+    'empty': ('Поки порожньо', 'Nothing here yet', 'Пока пусто'),
+    'err': ('Не вдалося відтворити відео', 'Could not play the video', 'Не удалось воспроизвести видео'),
+    'retry': ('Повторити', 'Retry', 'Повторить'),
+    'prep': ('Готую відео…', 'Preparing video…', 'Готовлю видео…'),
+    'lang': ('Мова', 'Language', 'Язык'), 'theme': ('Тема', 'Theme', 'Тема'),
+    'dark': ('Темна', 'Dark', 'Тёмная'), 'light': ('Світла', 'Light', 'Светлая'),
+    'region': ('Регіон', 'Region', 'Регион'),
+    'feedshorts': ('Shorts у стрічці підписок', 'Shorts in the subscription feed', 'Shorts в ленте подписок'),
+    'on': ('Увімк.', 'On', 'Вкл.'),
+    'cache': ('Кеш відео на сервері', 'Video cache on the server', 'Кеш видео на сервере'),
+    'import': ('Імпорт підписок', 'Import subscriptions', 'Импорт подписок'),
+    'import_help': ('Файл subscriptions.csv з Google Takeout (YouTube → підписки), OPML або просто список посилань на канали — по одному в рядку.',
+                    'subscriptions.csv from Google Takeout (YouTube → subscriptions), an OPML file, or just channel links, one per line.',
+                    'Файл subscriptions.csv из Google Takeout (YouTube → подписки), OPML или просто список ссылок на каналы — по одному в строке.'),
+    'imported': ('Імпортовано каналів', 'Channels imported', 'Импортировано каналов'),
+    'export': ('Експорт підписок (CSV)', 'Export subscriptions (CSV)', 'Экспорт подписок (CSV)'),
+    'filter': ('Фільтр', 'Filter', 'Фильтр'), 'type': ('Тип', 'Type', 'Тип'),
+    'sort': ('Сортування', 'Sort', 'Сортировка'), 'relevance': ('За релевантністю', 'Relevance', 'По релевантности'),
+    'date': ('За датою', 'Upload date', 'По дате'), 'views': ('За переглядами', 'View count', 'По просмотрам'),
+    'ago': ('тому', 'ago', 'назад'),
+    'views_n': ('переглядів', 'views', 'просмотров'),
+    'did_you_mean': ('Можливо, ви мали на увазі', 'Did you mean', 'Возможно, вы имели в виду'),
+    'open_yt': ('Відкрити на YouTube', 'Open on YouTube', 'Открыть на YouTube'),
+    'name': ('Назва', 'Name', 'Название'),
+    'chips': ('Музика|Новини|Ігри|Фільми|Наука|Подкасти|Спорт|Кулінарія|Подорожі|Технології',
+              'Music|News|Gaming|Movies|Science|Podcasts|Sports|Cooking|Travel|Technology',
+              'Музыка|Новости|Игры|Фильмы|Наука|Подкасты|Спорт|Кулинария|Путешествия|Технологии'),
+    'units': ('с|хв|год|дн|тиж|міс|р', 's|min|h|d|w|mo|y', 'с|мин|ч|дн|нед|мес|г'),
+}
+LANGS = ('uk', 'en', 'ru')
+
+
+def T(s, k):
+    return TEXT[k][LANGS.index(s.get('lg', 'uk')) if s.get('lg') in LANGS else 0]
+
+
+# ================================================================ settings (cookie)
+SPEC = {'lg': ('uk', LANGS), 'th': ('dark', ('dark', 'light')), 'q': ('720', ('360', '480', '720', '1080')),
+        'ap': ('1', ('0', '1')), 'sp': ('1', ('0.75', '1', '1.25', '1.5', '1.75', '2')),
+        'fs': ('1', ('0', '1')), 'gl': ('UA', None)}
+
+
+def settings(h):
+    c = {}
+    for part in (h.headers.get('Cookie') or '').split(';'):
+        k, _, v = part.strip().partition('=')
+        if k == 'ts':
+            for kv in urllib.parse.unquote(v).split('&'):
+                a, _, b = kv.partition('=')
+                c[a] = b
+    s = {}
+    for k, (d, allowed) in SPEC.items():
+        v = c.get(k, '')
+        if allowed is None:
+            v = v.upper() if re.match(r'^[A-Za-z]{2}$', v) else d
+        elif v not in allowed:
+            v = d
+        s[k] = v
+    if 'lg' not in c:
+        al = (h.headers.get('Accept-Language') or '').lower()
+        for code in re.findall(r'[a-z]{2}', al):
+            if code in LANGS:
+                s['lg'] = code
+                break
+    return s
+
+
+def cookie(s):
+    v = urllib.parse.quote('&'.join('%s=%s' % (k, s[k]) for k in SPEC))
+    return 'ts=%s; Path=/tube/; Max-Age=315360000' % v
+
+
+def hlg(s):
+    return s['lg'], s['gl']
+
+
+# ================================================================ user data (server side, shared by devices)
+class Store:
+    def __init__(self, path):
+        self.path, self.lock = path, threading.RLock()
+        try:
+            self.d = json.load(open(path))
+        except Exception:
+            self.d = {}
+        for k in ('subs', 'hist', 'lists', 'saved'):
+            self.d.setdefault(k, {})
+        self.d['lists'].setdefault('wl', {'name': '', 'items': []})
+        self.d['lists'].setdefault('likes', {'name': '', 'items': []})
+
+    def save(self):
+        with self.lock:
+            tmp = self.path + '.tmp'
+            with open(tmp, 'w') as f:
+                json.dump(self.d, f, ensure_ascii=False)
+            os.replace(tmp, self.path)
+
+
+db = Store(os.path.join(DATA, 'user.json'))
+
+
+def vmeta(v):
+    return {k: v.get(k, '') for k in ('id', 'title', 'ch', 'cid', 'dur') if v.get(k)}
+
+
+def hist_add(meta, pos=None, dur=None):
+    with db.lock:
+        h = db.d['hist']
+        e = h.get(meta['id'], {})
+        e.update({k: v for k, v in vmeta(meta).items() if v})
+        if pos is not None:
+            e['pos'] = pos
+        if dur:
+            e['len'] = dur
+        e['ts'] = time.time()
+        h[meta['id']] = e
+        if len(h) > 3000:
+            for k in sorted(h, key=lambda x: h[x].get('ts', 0))[:500]:
+                del h[k]
+        db.save()
+
+
+def progress(vid):
+    e = db.d['hist'].get(vid)
+    if e and e.get('len'):
+        return min(100, int(100 * e.get('pos', 0) / max(1, e['len'])))
+    return 0
+
+
+# ================================================================ formatting
+def fmt_dur(sec):
+    sec = int(sec or 0)
+    h, m, s = sec // 3600, sec // 60 % 60, sec % 60
+    return '%d:%02d:%02d' % (h, m, s) if h else '%d:%02d' % (m, s)
+
+
+def ago(s, ts):
+    u = T(s, 'units').split('|')
+    d = max(0, time.time() - ts)
+    for lim, div, i in ((60, 1, 0), (3600, 60, 1), (86400, 3600, 2), (604800, 86400, 3), (2629800, 604800, 4),
+                        (31557600, 2629800, 5), (1e12, 31557600, 6)):
+        if d < lim:
+            n = int(d // div)
+            return '%d %s %s' % (n, u[i], T(s, 'ago')) if s['lg'] != 'en' else '%d %s ago' % (n, u[i])
+    return ''
+
+
+def short_num(n):
+    for lim, suf in ((1e9, 'B'), (1e6, 'M'), (1e3, 'K')):
+        if n >= lim:
+            v = n / lim
+            return ('%.1f' % v).rstrip('0').rstrip('.') + suf
+    return str(n)
+
+
+def img(u):
+    if not u:
+        return ''
+    if u.startswith('//'):
+        u = 'https:' + u
+    return P + 'img?u=' + urllib.parse.quote(u, safe='')
+
+
+# ================================================================ HTML pieces
+ICON = {'home': '&#8962;', 'subs': '&#9776;', 'library': '&#9733;', 'settings': '&#9881;'}
+
+
+def card(s, v, row=False):
+    if v['type'] == 'channel':
+        return ('<a class="card ch" href="%schannel/%s"><span class="av"><img src="%s" alt=""></span>'
+                '<b>%s</b><small>%s<br>%s</small></a>') % (P, esc(v['id']), esc(img(v.get('thumb'))), esc(v['title']),
+                                                          esc(v.get('handle')), esc(v.get('subs')))
+    if v['type'] == 'playlist':
+        href = '%splaylist?list=%s' % (P, esc(v['id']))
+        th = img(v.get('thumb')) or (P + 'vi/%s/mq' % v['first'] if v.get('first') else '')
+        return ('<div class="card"><a class="th" href="%s"><img src="%s" alt="" loading="lazy">'
+                '<span class="pl">&#9776; %s</span></a><a class="t" href="%s">%s</a><small>%s</small></div>') % (
+            href, esc(th), esc(v.get('count')), href, esc(v['title']), esc(v.get('ch')))
+    href = '%swatch?v=%s' % (P, esc(v['id']))
+    if v.get('list'):
+        href += '&amp;list=' + esc(v['list'])
+    pr = progress(v['id'])
+    dur = v.get('dur') or ''
+    badge = '<span class="dur live">%s</span>' % T(s, 'live') if v.get('live') else \
+        ('<span class="dur">%s</span>' % esc(dur) if dur else '')
+    meta = ' · '.join(x for x in (v.get('views'), v.get('when')) if x)
+    chl = ('<a class="c" href="%schannel/%s">%s</a>' % (P, esc(v['cid']), esc(v['ch'])) if v.get('cid') and v.get('ch')
+           else ('<span class="c">%s</span>' % esc(v['ch']) if v.get('ch') else ''))
+    rm = v.get('_rm', '')
+    return ('<div class="card%s%s"><a class="th" href="%s"><img src="%svi/%s/mq" alt="" loading="lazy">%s%s</a>'
+            '<a class="t" href="%s">%s</a><small>%s%s%s</small>%s</div>') % (
+        ' row' if row else '', ' short' if v.get('short') else '', href, P, esc(v['id']), badge,
+        '<i class="pg"><i style="width:%d%%"></i></i>' % pr if pr else '', href, esc(v['title']), chl,
+        '<br>' if chl and meta else '', esc(meta), rm)
+
+
+def grid(s, its, more=None, cls='grid'):
+    if not its and not more:
+        return '<p class="muted pad">%s</p>' % T(s, 'empty')
+    h = ''.join(card(s, v) for v in its)
+    return '<div class="%s">%s%s</div>' % (cls, h, more_btn(s, more) if more else '')
+
+
+def more_btn(s, url):
+    return '<a class="more" href="%s" data-u="%s">%s</a>' % (esc(url), esc(url + ('&' if '?' in url else '?') + 'frag=1'),
+                                                           T(s, 'more'))
+
+
+CSS = r'''
+*{-webkit-box-sizing:border-box;box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:15px/1.35 -apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif;background:#0f0f0f;color:#f1f1f1}
+body.light{background:#fff;color:#0f0f0f}
+a{color:inherit;text-decoration:none}
+.muted,small{color:#aaa}.light .muted,.light small{color:#606060}
+.pad{padding:12px}
+#hd{position:-webkit-sticky;position:sticky;top:0;z-index:10;background:#0f0f0f;border-bottom:1px solid #272727;padding:6px 8px;white-space:nowrap}
+.light #hd{background:#fff;border-color:#e5e5e5}
+html.sa #hd{padding-top:26px}
+#hd .logo{display:inline-block;vertical-align:middle;font-weight:bold;font-size:18px;padding:6px 8px 6px 2px}
+#hd .logo b{display:inline-block;background:#f00;color:#fff;border-radius:6px;padding:0 6px;margin-right:3px;font-size:13px;line-height:20px;vertical-align:2px}
+#sf{display:inline-block;vertical-align:middle;position:relative;width:46%}
+#sf input{width:100%;font-size:16px;padding:7px 36px 7px 12px;border-radius:18px;border:1px solid #303030;background:#121212;color:inherit;-webkit-appearance:none}
+.light #sf input{background:#fff;border-color:#ccc}
+#sf button{position:absolute;right:2px;top:2px;bottom:2px;width:34px;border:0;background:none;color:inherit;font-size:16px}
+#sg{display:none;position:absolute;left:0;right:0;top:100%;background:#212121;border-radius:8px;margin-top:4px;overflow:hidden;z-index:20}
+.light #sg{background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+#sg a{display:block;padding:9px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nav{display:inline-block;vertical-align:middle;float:right}
+#nav a{display:inline-block;padding:6px 8px;font-size:13px;border-radius:16px}
+#nav a.on{background:#272727}.light #nav a.on{background:#eee}
+#nav a i{font-style:normal;font-size:18px;display:inline-block;vertical-align:-2px;margin-right:3px}
+#hd:after{content:"";display:block;clear:both}
+@media (max-width:880px){#nav a span{display:none}#nav a{padding:6px 7px}#sf{width:50%}}
+@media (max-width:480px){#hd .logo span{display:none}#sf{width:58%}}
+h2{font-size:18px;margin:16px 12px 8px}
+h2 a.all{float:right;font-size:14px;font-weight:normal;color:#3ea6ff}
+.grid{padding:0 6px;font-size:0}
+.card{display:inline-block;vertical-align:top;width:25%;padding:6px;font-size:14px;position:relative}
+@media (max-width:1100px){.card{width:33.33%}}
+@media (max-width:760px){.card{width:50%}}
+@media (max-width:420px){.card{width:100%}}
+.card .th{display:block;position:relative;padding-top:56.25%;background:#222;border-radius:10px;overflow:hidden}
+.light .card .th{background:#ddd}
+.card .th img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+.card.short .th{padding-top:56.25%}
+.card .t{display:block;font-weight:600;margin:6px 0 2px;max-height:2.7em;overflow:hidden;line-height:1.35em}
+.card small{display:block;font-size:12.5px;line-height:1.4}
+.card .c:hover{text-decoration:underline}
+.dur,.pl{position:absolute;right:5px;bottom:5px;background:rgba(0,0,0,.8);color:#fff;font-size:12px;padding:1px 4px;border-radius:4px;font-weight:600}
+.dur.live{background:#c00}
+.pg{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.35)}
+.pg i{display:block;height:4px;background:#f00}
+.card.ch{text-align:center}
+.card.ch .av{display:block;width:60%;max-width:140px;margin:6px auto;border-radius:50%;overflow:hidden;background:#222}
+.card.ch .av img{display:block;width:100%}
+.card.ch b{display:block}
+.card .rm{position:absolute;top:10px;right:10px;background:rgba(0,0,0,.75);color:#fff;border:0;border-radius:50%;width:28px;height:28px;font-size:16px;line-height:28px;padding:0;text-align:center}
+.hrow{white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:0 6px;font-size:0}
+.hrow .card{width:260px;white-space:normal}
+.more{display:block;margin:8px auto 16px;width:200px;text-align:center;padding:9px;border-radius:18px;background:#272727;font-size:14px}
+.light .more{background:#eee}
+.btn{display:inline-block;padding:8px 14px;border-radius:18px;background:#272727;border:0;color:inherit;font-size:14px;font-family:inherit;margin:3px 4px 3px 0;vertical-align:middle;cursor:pointer}
+.light .btn{background:#f0f0f0}
+.btn.red{background:#f1f1f1;color:#0f0f0f}.light .btn.red{background:#0f0f0f;color:#fff}
+.btn.on{background:#3a3a3a;color:#aaa}.light .btn.on{background:#e5e5e5;color:#606060}
+select.btn{-webkit-appearance:none;padding-right:14px}
+.chips{padding:8px 12px;white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.chips a{display:inline-block;padding:6px 12px;margin:0 6px 6px 0;border-radius:8px;background:#272727;font-size:14px}
+.light .chips a{background:#f0f0f0}
+.chips a.on{background:#f1f1f1;color:#0f0f0f}.light .chips a.on{background:#0f0f0f;color:#fff}
+/* channel */
+.banner{height:0;padding-top:16%;background-size:cover;background-position:center}
+.chead{padding:12px;overflow:hidden}
+.chead img{float:left;width:88px;height:88px;border-radius:50%;margin-right:14px}
+.chead h1{font-size:22px;margin:4px 0}
+.chead .d{clear:both;padding-top:10px;white-space:pre-wrap;word-wrap:break-word}
+/* watch */
+#wt{overflow:hidden}
+#main{float:left;width:66%;padding:12px}
+#side{float:left;width:34%;padding:12px 12px 12px 0}
+@media (max-width:900px),(orientation:portrait){#main,#side{float:none;width:auto;padding:0}#side{padding:0 6px}}
+#pw{position:relative;background:#000;width:100%}
+#pw video{display:block;width:100%;max-height:78vh;background:#000}
+@media (max-width:900px),(orientation:portrait){#pw video{max-height:62vh}}
+#pmsg{display:none;position:absolute;left:50%;top:40%;width:260px;margin-left:-130px;text-align:center;color:#fff;padding:10px;background:rgba(0,0,0,.7);border-radius:10px}
+#info{padding:0 12px}
+@media (min-width:901px) and (orientation:landscape){#info{padding:0}}
+#info h1{font-size:19px;margin:10px 0 4px}
+.ctl{margin:8px 0}
+.chrow{overflow:hidden;margin:8px 0}
+.chrow img{float:left;width:40px;height:40px;border-radius:50%;margin-right:10px}
+.chrow .n{display:inline-block;vertical-align:middle;margin-right:10px}
+.chrow .n small{display:block}
+.box{background:#272727;border-radius:12px;padding:10px 12px;margin:10px 0;word-wrap:break-word}
+.light .box{background:#f2f2f2}
+.box .d{white-space:pre-wrap;max-height:5.6em;overflow:hidden}
+.box.open .d{max-height:none}
+.box a,.cm a{color:#3ea6ff}
+.chap a{display:block;padding:5px 0;color:inherit}
+.chap a b{color:#3ea6ff;font-weight:normal;display:inline-block;min-width:64px}
+#side .card,#info .card.row{width:100%;padding:4px 0}
+.card.row{overflow:hidden}
+.card.row .th{float:left;width:42%;padding-top:23.6%;margin-right:8px}
+.card.row .t{margin-top:0}
+#side h3,#info h3{font-size:16px;margin:12px 0 6px}
+.qsel .card.row{background:none}
+.qsel .cur{background:#272727;border-radius:10px}.light .qsel .cur{background:#eee}
+.cm{overflow:hidden;margin:12px 0}
+.cm img{float:left;width:36px;height:36px;border-radius:50%;margin-right:10px}
+.cm .b{overflow:hidden}
+.cm .x{white-space:pre-wrap;word-wrap:break-word;margin:2px 0}
+.cm .r{margin-left:46px}
+.cm .rb{color:#3ea6ff;font-size:13px}
+.pin{font-size:12px;color:#aaa}
+form.set{padding:4px 12px}
+form.set label{display:block;margin:12px 0 4px;font-weight:600}
+textarea{width:100%;height:140px;font:13px monospace;background:#121212;color:inherit;border:1px solid #333;border-radius:8px;padding:8px}
+.light textarea{background:#fff;border-color:#ccc}
+input[type=text]{font-size:16px;padding:7px 10px;border-radius:8px;border:1px solid #444;background:#121212;color:inherit}
+.light input[type=text]{background:#fff;border-color:#ccc}
+.lrow{display:block;padding:10px 12px;border-bottom:1px solid #272727}
+.light .lrow{border-color:#eee}
+.lrow small{float:right}
+'''
+
+JS = r'''
+(function(){
+var D=window.D||{};
+function $(id){return document.getElementById(id)}
+function xhr(m,u,data,cb){var x=new XMLHttpRequest();x.open(m,u,true);
+ if(data)x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
+ x.onreadystatechange=function(){if(x.readyState==4&&cb)cb(x.status,x.responseText)};x.send(data||null);return x}
+function enc(o){var a=[];for(var k in o)a.push(k+'='+encodeURIComponent(o[k]));return a.join('&')}
+function closest(el,cls){while(el&&el!==document){if((' '+el.className+' ').indexOf(' '+cls+' ')>=0)return el;el=el.parentNode}return null}
+window.T$={xhr:xhr,enc:enc};
+/* standalone (home screen) mode: keep navigation inside the app */
+if(window.navigator.standalone){document.documentElement.className+=' sa';
+ document.addEventListener('click',function(e){var a=e.target;while(a&&a.nodeName!='A')a=a.parentNode;
+  if(a&&a.href&&!a.getAttribute('target')&&a.getAttribute('href').charAt(0)!='#'&&!a.getAttribute('data-u')&&a.className.indexOf('ts')<0&&!e.defaultPrevented){e.preventDefault();location.href=a.href}},false)}
+/* load more */
+document.addEventListener('click',function(e){var a=e.target;
+ if(a.className=='more'&&a.getAttribute('data-u')){e.preventDefault();var u=a.getAttribute('data-u');a.innerHTML='…';
+  xhr('GET',u,null,function(st,t){if(st!=200){a.innerHTML='!';return}var d=document.createElement('div');d.innerHTML=t;
+   var p=a.parentNode;while(d.firstChild)p.insertBefore(d.firstChild,a);p.removeChild(a)})}
+ /* toggles: subscribe, lists */
+ var b=closest(e.target,'tg');if(b){e.preventDefault();var on=b.className.indexOf(' on')<0;
+  var data=JSON.parse(b.getAttribute('data-p'));data.on=on?1:0;
+  xhr('POST',D.P+'api/'+b.getAttribute('data-a'),enc(data),function(st){if(st==200){
+   if(on){b.className+=' on'}else{b.className=b.className.replace(' on','')}
+   var l=b.getAttribute(on?'data-on':'data-off');if(l)b.innerHTML=l;
+   if(b.getAttribute('data-gone')&&!on){var c=closest(b,'card');if(c)c.parentNode.removeChild(c)}}})}
+ var r=closest(e.target,'rm');if(r){e.preventDefault();xhr('POST',D.P+'api/'+r.getAttribute('data-a'),r.getAttribute('data-p'),function(st){
+   if(st==200){var c=closest(r,'card')||closest(r,'lrow');if(c)c.parentNode.removeChild(c)}})}
+},false);
+/* search suggestions */
+var q=$('q'),sg=$('sg'),st;
+if(q&&sg){q.addEventListener('input',function(){clearTimeout(st);var v=q.value;
+ if(!v){sg.style.display='none';return}
+ st=setTimeout(function(){xhr('GET',D.P+'api/sugg?q='+encodeURIComponent(v),null,function(s,t){
+  var a=[];try{a=JSON.parse(t)}catch(e){}var h='';
+  for(var i=0;i<a.length;i++)h+='<a href="'+D.P+'search?q='+encodeURIComponent(a[i])+'">'+a[i].replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</a>';
+  sg.innerHTML=h;sg.style.display=h?'block':'none'})},250)},false);
+ q.addEventListener('blur',function(){setTimeout(function(){sg.style.display='none'},300)},false)}
+/* description expand */
+document.addEventListener('click',function(e){var b=closest(e.target,'box');
+ if(b&&b.className.indexOf('open')<0&&e.target.nodeName!='A'){b.className+=' open'}},false);
+})();
+'''
+
+PLAYER_JS = r'''
+(function(){
+var D=window.D,v=document.getElementById('v'),msg=document.getElementById('pmsg');
+if(!v)return;
+var X=window.T$.xhr,E=window.T$.enc,want=D.pos>5?D.pos:0,applied=false,lastSave=0,errs=0,wantPlay=false,gen=0;
+var IOS=/iP(ad|hone|od)/.test(navigator.userAgent);
+/* Set the stream. iOS: right away (Safari waits for the playlist, and play() must run inside the tap).
+   Other browsers give up on a slow playlist after ~3 s, so wait until the server says it is ready. */
+function setSrc(src,t,play){want=t||0;applied=false;errs=0;v.setAttribute('data-src',src);
+ if(IOS||D.live){v.src=src;v.load();if(play)v.play();return}
+ var g=++gen;v.removeAttribute('src');try{v.load()}catch(e){}msg.innerHTML=D.t.prep;msg.style.display='block';wantPlay=wantPlay||play;
+ X('GET',D.P+'api/ready?'+E({v:D.id,q:D.q}),null,function(s,txt){if(g!=gen)return;var j={};try{j=JSON.parse(txt)}catch(e){}
+  if(!j.ok){msg.innerHTML=D.t.err+'<br><small>'+(j.err||'').replace(/</g,'&lt;')+'</small>';return}
+  msg.style.display='none';v.src=src;v.load();if(wantPlay){var p=v.play();if(p&&p.catch)p.catch(function(){})}})}
+msg.onclick=function(){wantPlay=true};
+function seekable(){try{var s=v.seekable;return s&&s.length?s.end(s.length-1):0}catch(e){return 0}}
+function apply(){if(applied)return;var end=seekable();
+ if(want<=0){if(end>0&&v.currentTime>8&&!D.live){try{v.currentTime=0}catch(e){}}applied=end>0;return}
+ if(end>=want+1||v.duration&&isFinite(v.duration)&&v.duration>=want){try{v.currentTime=want;applied=true}catch(e){}}}
+['loadedmetadata','durationchange','progress','playing','timeupdate','canplay'].forEach(function(n){v.addEventListener(n,apply,false)});
+function save(force){var t=v.currentTime||0,now=+new Date;if(!force&&now-lastSave<10000)return;lastSave=now;
+ if(t<1||D.live)return;var dur=isFinite(v.duration)?v.duration:(D.len||0);
+ X('POST',D.P+'api/pos',E({v:D.id,pos:Math.floor(t),len:Math.floor(D.len||dur||0),title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||''}))}
+v.addEventListener('timeupdate',function(){save(false)},false);
+v.addEventListener('pause',function(){save(true)},false);
+window.addEventListener('pagehide',function(){save(true)},false);
+v.addEventListener('playing',function(){msg.style.display='none'},false);
+v.addEventListener('waiting',function(){},false);
+v.addEventListener('ratechange',function(){},false);
+v.addEventListener('loadedmetadata',function(){if(D.sp&&D.sp!=1){try{v.playbackRate=+D.sp}catch(e){}}},false);
+v.addEventListener('error',function(){if(++errs>2)return;
+ X('GET',D.P+'api/status?'+E({v:D.id,q:D.q}),null,function(s,t){var j={};try{j=JSON.parse(t)}catch(e){}
+  if(j.state=='running'||j.state=='starting'){setTimeout(function(){reload(v.currentTime||want)},2000);return}
+  msg.innerHTML=D.t.err+'<br><small>'+(j.err||'').replace(/</g,'&lt;')+'</small><br><a class="btn" href="#" id="rt">'+D.t.retry+'</a>';msg.style.display='block';
+  document.getElementById('rt').onclick=function(e){e.preventDefault();msg.style.display='none';errs=0;reload(want)}})},false);
+function reload(t){setSrc(v.getAttribute('data-src').replace(/[?&]r=\d+$/,''),t,true)}
+if(!v.getAttribute('src'))setSrc(v.getAttribute('data-src'),want,false);
+/* captions list arrives once the server has the stream info */
+var cw=document.getElementById('cwrap');
+if(cw)X('GET',D.P+'api/subs?v='+D.id,null,function(s,t){var a=[];try{a=JSON.parse(t)}catch(e){}if(!a.length)return;
+ var h='<select class="btn" id="csel"><option value="">'+D.t.cc+'</option>';
+ for(var i=0;i<a.length;i++)h+='<option value="'+a[i].l+'">'+a[i].name.replace(/</g,'&lt;')+(a[i].auto?' (auto)':'')+'</option>';
+ cw.innerHTML=h+'</select>';cs=document.getElementById('csel');cs.onchange=ccs});
+/* quality / speed / captions */
+var qs=document.getElementById('qsel');if(qs)qs.onchange=function(){D.q=qs.value;
+ X('POST',D.P+'api/set',E({q:qs.value}));var src=D.P+'hls/'+D.id+'/'+qs.value+'/index.m3u8';setSrc(src,v.currentTime||want,true)};
+var ss=document.getElementById('ssel');if(ss)ss.onchange=function(){try{v.playbackRate=+ss.value}catch(e){}D.sp=ss.value;X('POST',D.P+'api/set',E({sp:ss.value}))};
+var cs=document.getElementById('csel');function ccs(){var tr=v.textTracks||[];
+ for(var i=0;i<tr.length;i++)tr[i].mode=(tr[i].language==cs.value)?'showing':'disabled';
+ if(cs.value&&!document.getElementById('tr-'+cs.value)){var t=document.createElement('track');t.kind='subtitles';t.srclang=cs.value;t.id='tr-'+cs.value;
+  t.src=D.P+'subs/'+D.id+'/'+cs.value+'.vtt';t.label=cs.options[cs.selectedIndex].text;v.appendChild(t);
+  setTimeout(function(){var tr=v.textTracks;for(var i=0;i<tr.length;i++)tr[i].mode=(tr[i].language==cs.value)?'showing':'disabled'},300)}}
+if(cs)cs.onchange=ccs;
+/* timestamps and chapters */
+document.addEventListener('click',function(e){var a=e.target;while(a&&a.nodeName!='A')a=a.parentNode;
+ if(a&&a.getAttribute('data-t')!==null){e.preventDefault();var t=+a.getAttribute('data-t');
+  try{v.currentTime=t}catch(x){want=t;applied=false}v.play();window.scrollTo(0,0)}},false);
+/* autoplay: next video in the same <video> element (iOS allows play() after the first user tap) */
+var ap=document.getElementById('ap');if(ap)ap.onchange=function(){D.ap=ap.checked?'1':'0';X('POST',D.P+'api/set',E({ap:D.ap}))};
+v.addEventListener('ended',function(){save(true);X('POST',D.P+'api/pos',E({v:D.id,pos:Math.floor(D.len||v.duration||0),len:Math.floor(D.len||v.duration||0),title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||''}));
+ if(D.ap!='1'||!D.next)return;
+ X('GET',D.next,null,function(s,t){if(s!=200){location.href=D.next;return}
+  var d=document.createElement('div');d.innerHTML=t.replace(/^[\s\S]*?<body[^>]*>/,'').replace(/<\/body>[\s\S]*$/,'');
+  var nd=d.querySelector('#pd');if(!nd){location.href=D.next;return}
+  var nD=JSON.parse(nd.textContent||nd.innerHTML);
+  ['info','side'].forEach(function(id){var a=document.getElementById(id),b=d.querySelector('#'+id);if(a&&b)a.innerHTML=b.innerHTML});
+  var url=D.next;for(var k in nD)D[k]=nD[k];document.title=D.title;
+  try{history.replaceState(null,'',url)}catch(x){}
+  v.poster=D.poster;while(v.firstChild)v.removeChild(v.firstChild);
+  setSrc(D.src,D.pos>5?D.pos:0,true);window.scrollTo(0,0);
+  var q2=document.getElementById('qsel'),s2=document.getElementById('ssel'),c2=document.getElementById('csel'),a2=document.getElementById('ap');
+  if(q2)q2.onchange=qs.onchange,qs=q2;if(s2)s2.onchange=ss.onchange,ss=s2;if(c2&&cs)c2.onchange=cs.onchange,cs=c2;if(a2&&ap)a2.onchange=ap.onchange,ap=a2;
+  })},false);
+})();
+'''
+
+
+def page(s, title, body, active='', extra_head='', data=None, scripts=''):
+    d = {'P': P}
+    if data:
+        d.update(data)
+    nav = ''.join('<a href="%s%s" class="%s"><i>%s</i><span>%s</span></a>' % (
+        P, '' if k == 'home' else k, 'on' if k == active else '', ICON[k], T(s, k))
+        for k in ('home', 'subs', 'library', 'settings'))
+    return ('<!DOCTYPE html><html lang="%s"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<meta name="apple-mobile-web-app-capable" content="yes">'
+            '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
+            '<meta name="apple-mobile-web-app-title" content="Tube">'
+            '<link rel="apple-touch-icon" href="%sicon.png"><link rel="icon" href="%sfavicon.png">'
+            '<title>%s</title><style>%s</style>%s</head><body class="%s">'
+            '<div id="hd"><a class="logo" href="%s"><b>&#9654;</b><span>Tube</span></a>'
+            '<form id="sf" action="%ssearch" autocomplete="off"><input id="q" name="q" type="search" placeholder="%s" value="%s">'
+            '<button>&#9906;</button><div id="sg"></div></form><span id="nav">%s</span></div>'
+            '%s<script>window.D=%s;</script><script>%s</script>%s</body></html>') % (
+        s['lg'], P, P, esc(title), CSS, extra_head, 'light' if s['th'] == 'light' else 'dark', P, P,
+        T(s, 'search'), esc(data.get('sq', '') if data else ''), nav, body, json.dumps(d, ensure_ascii=False).replace('</', '<\\/'),
+        JS, scripts)
+
+
+# ================================================================ pages
+def recommended(s, limit=36):
+    hist = sorted(db.d['hist'].values(), key=lambda e: -e.get('ts', 0))[:6]
+    seeds = [e['id'] for e in hist]
+    watched = set(db.d['hist'])
+    res = list(pool.map(lambda vid: _safe(lambda: yt.video_page(vid, esc, None, *hlg(s))['related'], []), seeds))
+    out, seen = [], set()
+    i = 0
+    while len(out) < limit and any(i < len(r) for r in res):
+        for r in res:
+            if i < len(r):
+                v = r[i]
+                if v['type'] == 'video' and v['id'] not in seen and v['id'] not in watched:
+                    seen.add(v['id'])
+                    out.append(v)
+        i += 1
+    return out[:limit]
+
+
+def _safe(f, default):
+    try:
+        return f()
+    except Exception as e:
+        print('error:', e, file=sys.stderr)
+        return default
+
+
+def sub_feed(s, limit=60, offset=0):
+    cids = list(db.d['subs'])
+    lists = list(pool.map(yt.rss, cids))
+    allv = [v for l in lists for v in l]
+    if s['fs'] != '1':
+        allv = [v for v in allv if not v.get('short')]
+    allv.sort(key=lambda v: -v.get('ts', 0))
+    out = []
+    for v in allv[offset:offset + limit]:
+        v = dict(v)
+        v['when'] = ago(s, v['ts']) if v.get('ts') else ''
+        v['views'] = '%s %s' % (short_num(v['nviews']), T(s, 'views_n')) if v.get('nviews') else ''
+        out.append(v)
+    return out, len(allv) > offset + limit
+
+
+def p_home(h, s, qs):
+    body = []
+    hist = sorted(db.d['hist'].values(), key=lambda e: -e.get('ts', 0))
+    cont = [dict(e, type='video') for e in hist if e.get('len') and 20 < e.get('pos', 0) < e['len'] - 30][:12]
+    if cont:
+        body.append('<h2>%s</h2><div class="hrow">%s</div>' % (T(s, 'cont'), ''.join(card(s, v) for v in cont)))
+    if db.d['subs']:
+        fv, _ = sub_feed(s, 12)
+        body.append('<h2>%s <a class="all" href="%sfeed">%s</a></h2>%s' % (T(s, 'newsubs'), P, T(s, 'all'), grid(s, fv)))
+    rec = recommended(s) if hist else []
+    if rec:
+        body.append('<h2>%s</h2>%s' % (T(s, 'rec'), grid(s, rec)))
+    chips = ''.join('<a href="%ssearch?q=%s">%s</a>' % (P, urllib.parse.quote(c), esc(c)) for c in T(s, 'chips').split('|'))
+    if not body:
+        body.append('<p class="pad muted">%s</p>' % T(s, 'welcome'))
+    return page(s, 'Tube', '<div class="chips">%s</div>' % chips + ''.join(body), 'home')
+
+
+def p_search(h, s, qs):
+    q = qs.get('q', '').strip()
+    if not q:
+        return redirect(P)
+    m = re.search(r'(?:youtube\.com/(?:watch\?v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{11})', q)
+    if m:
+        return redirect(P + 'watch?v=' + m.group(1))
+    m = re.search(r'youtube\.com/(?:playlist\?list=|watch\?.*list=)([\w-]+)', q)
+    if m:
+        return redirect(P + 'playlist?list=' + m.group(1))
+    m = re.search(r'youtube\.com/(channel/UC[\w-]{22}|@[\w.-]+|c/[\w.-]+|user/[\w.-]+)', q) or re.match(r'^(@[\w.-]+)$', q)
+    if m:
+        r = yt.resolve('https://www.youtube.com/' + m.group(1), *hlg(s))
+        if r and r[0] == 'channel':
+            return redirect(P + 'channel/' + r[1])
+    typ, sort, c = qs.get('type', ''), qs.get('sort', ''), qs.get('c')
+    its, cont, sugg = yt.search(q, typ, sort, c, *hlg(s))
+    base = '%ssearch?%s' % (P, urllib.parse.urlencode({'q': q, 'type': typ, 'sort': sort}))
+    more = base + '&c=' + urllib.parse.quote(cont) if cont else None
+    if qs.get('frag'):
+        return frag(''.join(card(s, v) for v in its) + (more_btn(s, more) if more else ''))
+    chips = []
+    for t, k in (('', 'all'), ('video', 'videos'), ('channel', 'channels'), ('playlist', 'playlists')):
+        chips.append('<a class="%s" href="%ssearch?%s">%s</a>' % ('on' if typ == t else '', P,
+                     esc(urllib.parse.urlencode({'q': q, 'type': t, 'sort': sort})), T(s, k)))
+    chips.append(' ')
+    for t, k in (('', 'relevance'), ('date', 'date'), ('views', 'views')):
+        chips.append('<a class="%s" href="%ssearch?%s">%s</a>' % ('on' if sort == t else '', P,
+                     esc(urllib.parse.urlencode({'q': q, 'type': typ, 'sort': t})), T(s, k)))
+    sg = ('<p class="pad muted">%s: <a href="%ssearch?q=%s" style="color:#3ea6ff">%s</a></p>' % (
+        T(s, 'did_you_mean'), P, urllib.parse.quote(sugg), esc(sugg))) if sugg else ''
+    body = '<div class="chips">%s</div>%s%s' % (''.join(chips), sg,
+                                               grid(s, its, more) if its else '<p class="pad muted">%s</p>' % T(s, 'nores'))
+    return page(s, q + ' — Tube', body, '', data={'sq': q})
+
+
+def sub_btn(s, cid, title, thumb):
+    on = cid in db.d['subs']
+    return '<a href="#" class="btn red tg%s" data-a="sub" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
+        ' on' if on else '', esc(json.dumps({'cid': cid, 'title': title, 'thumb': thumb})),
+        esc(T(s, 'subscribed')), esc(T(s, 'subscribe')), T(s, 'subscribed' if on else 'subscribe'))
+
+
+def p_channel(h, s, qs, cid):
+    if not re.match(r'^UC[\w-]{22}$', cid):
+        r = yt.resolve('https://www.youtube.com/' + cid, *hlg(s))
+        if r and r[0] == 'channel':
+            return redirect(P + 'channel/' + r[1])
+        return notfound()
+    tab = qs.get('tab', 'videos')
+    if tab not in yt.CHANNEL_TABS and tab != 'about':
+        tab = 'videos'
+    c = qs.get('c')
+    base = '%schannel/%s?tab=%s' % (P, cid, tab)
+    if c:
+        _, its, cont = yt.channel(cid, tab, c, *hlg(s))
+        for v in its:
+            v.setdefault('cid', cid)
+        more = base + '&c=' + urllib.parse.quote(cont) if cont else None
+        return frag(''.join(card(s, v) for v in its) + (more_btn(s, more) if more else ''))
+    head, its, cont = yt.channel(cid, 'videos' if tab == 'about' else tab, None, *hlg(s))
+    for v in its:
+        if v['type'] == 'video':
+            v['ch'] = v.get('ch') or ''
+        if v['type'] == 'playlist' and tab == 'playlists':
+            v['ch'] = ''
+    if cid in db.d['subs'] and head.get('thumb') and not db.d['subs'][cid].get('thumb'):
+        db.d['subs'][cid]['thumb'] = head['thumb']
+        db.save()
+    more = base + '&c=' + urllib.parse.quote(cont) if cont else None
+    tabs = ''.join('<a class="%s" href="%schannel/%s?tab=%s">%s</a>' % ('on' if tab == t else '', P, cid, t, T(s, t if t != 'about' else 'about'))
+                   for t in ('videos', 'shorts', 'streams', 'playlists', 'about'))
+    banner = '<div class="banner" style="background-image:url(%s)"></div>' % esc(img(head['banner'])) if head.get('banner') else ''
+    meta = ' · '.join(x for x in (head.get('handle'), head.get('subs'), head.get('videos')) if x)
+    hd = ('%s<div class="chead"><img src="%s" alt=""><h1>%s</h1><div class="muted">%s</div><div style="margin-top:6px">%s</div>%s</div>') % (
+        banner, esc(img(head['thumb'])), esc(head['title']), esc(meta), sub_btn(s, cid, head['title'], head.get('thumb', '')),
+        '<div class="d">%s</div>' % linkify(head.get('desc', '')) if tab == 'about' else '')
+    content = '' if tab == 'about' else grid(s, its, more)
+    return page(s, head['title'] + ' — Tube', hd + '<div class="chips">%s</div>' % tabs + content, '')
+
+
+def linkify(t):
+    out, pos = [], 0
+    for m in re.finditer(r'https?://[^\s<>"]+', t):
+        out.append(esc(t[pos:m.start()]))
+        out.append('<a href="%s" target="_blank" rel="noreferrer" style="color:#3ea6ff">%s</a>' % (esc(m.group(0)), esc(m.group(0))))
+        pos = m.end()
+    out.append(esc(t[pos:]))
+    return ''.join(out)
+
+
+def p_playlist(h, s, qs):
+    pid = qs.get('list', '')
+    if not re.match(r'^[\w-]+$', pid):
+        return notfound()
+    c = qs.get('c')
+    base = '%splaylist?list=%s' % (P, pid)
+    if c:
+        _, its, cont = yt.playlist(pid, c, *hlg(s))
+        for v in its:
+            v['list'] = pid
+        more = base + '&c=' + urllib.parse.quote(cont) if cont else None
+        return frag(''.join(card(s, v) for v in its) + (more_btn(s, more) if more else ''))
+    head, its, cont = yt.playlist(pid, None, *hlg(s))
+    for v in its:
+        v['list'] = pid
+    more = base + '&c=' + urllib.parse.quote(cont) if cont else None
+    saved = pid in db.d['saved']
+    first = its[0]['id'] if its else ''
+    sv = '<a href="#" class="btn tg%s" data-a="savepl" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
+        ' on' if saved else '', esc(json.dumps({'id': pid, 'title': head['title'], 'first': first, 'count': ' · '.join(head.get('meta') or [])})),
+        esc(T(s, 'savedp')), esc(T(s, 'save')), T(s, 'savedp' if saved else 'save'))
+    hd = '<div class="pad"><h1 style="font-size:22px;margin:4px 0">%s</h1><div class="muted">%s</div>%s<div style="margin-top:8px">%s%s</div></div>' % (
+        esc(head['title']), esc(' · '.join(head.get('meta') or [])),
+        '<div class="box" style="margin:8px 0"><div class="d">%s</div></div>' % linkify(head['desc']) if head.get('desc') else '',
+        '<a class="btn red" href="%swatch?v=%s&amp;list=%s">&#9654; %s</a>' % (P, first, pid, T(s, 'playall')) if first else '', sv)
+    return page(s, head['title'] + ' — Tube', hd + grid(s, its, more), '')
+
+
+def p_watch(h, s, qs):
+    vid = qs.get('v', '')
+    if not re.match(r'^[\w-]{11}$', vid):
+        return notfound()
+    lst = qs.get('list', '')
+    local = lst.startswith('local:')
+    v = yt.video_page(vid, esc, lst if lst and not local else None, *hlg(s))
+    q = int(s['q'])
+    if not v['live']:
+        pool.submit(_safe, lambda: stream.start(vid, q), None)   # start downloading right away
+    e = db.d['hist'].get(vid, {})
+    pos = int(qs.get('t', '0') or 0) if re.match(r'^\d+$', qs.get('t', '') or '') else e.get('pos', 0)
+    if e.get('len') and pos > e['len'] - 15:
+        pos = 0
+    hist_add({'id': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid']})
+    # queue: YouTube playlist or a local list
+    queue, qtitle = [], ''
+    if local:
+        key = lst[6:]
+        L = db.d['lists'].get(key)
+        if L:
+            queue = [dict(x, type='video', list=lst) for x in L['items']]
+            qtitle = L['name'] or T(s, key if key in ('wl', 'likes') else 'myl')
+    elif v['queue']:
+        queue = [dict(x, list=lst) for x in v['queue']]
+        qtitle = v.get('qtitle', '')
+    nxt = None
+    if queue:
+        ids = [x['id'] for x in queue]
+        if vid in ids and ids.index(vid) + 1 < len(ids):
+            nxt = '%swatch?v=%s&list=%s' % (P, ids[ids.index(vid) + 1], urllib.parse.quote(lst))
+    if not nxt:
+        cand = [x for x in v['related'] if x['type'] == 'video' and not x.get('live')]
+        unseen = [x for x in cand if x['id'] not in db.d['hist']]
+        pick = (unseen or cand or [None])[0]
+        if pick:
+            nxt = '%swatch?v=%s' % (P, pick['id'])
+    src = (P + 'live/%s.m3u8' % vid) if v['live'] else (P + 'hls/%s/%d/index.m3u8' % (vid, q))
+    poster = P + 'vi/%s/hq' % vid
+    ua = h.headers.get('User-Agent', '')
+    jb = stream.jobs.get((vid, q))
+    src_now = v['live'] or bool(re.search(r'iP(ad|hone|od)', ua)) or bool(stream.cached(vid, q)) or \
+        bool(jb and (jb.planned or jb.state == 'done') and jb.state != 'error')
+    # info block
+    likes = db.d['lists']['likes']['items']
+    wl = db.d['lists']['wl']['items']
+    meta = vmeta({'id': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid']})
+    in_l = lambda items: any(x['id'] == vid for x in items)
+
+    def tgl(key, label, on_label=None):
+        on = in_l(db.d['lists'][key]['items'])
+        return '<a href="#" class="btn tg%s" data-a="list" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
+            ' on' if on else '', esc(json.dumps(dict(meta, key=key))), esc(on_label or label), esc(label), on_label if on and on_label else label)
+    my = [(k, L) for k, L in db.d['lists'].items() if k not in ('wl', 'likes')]
+    addsel = '<select class="btn" id="addl" onchange="var o=this,n=\'\';if(!o.value)return;if(o.value==\'_new\'){n=prompt(\'%s\');if(!n){o.value=\'\';return}}T$.xhr(\'POST\',D.P+\'api/list\',T$.enc({key:o.value,name:n,on:1,id:D.id,title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||\'\'}),function(st){if(st==200){o.options[o.selectedIndex].text=\'&#10003; \'+o.options[o.selectedIndex].text}o.value=\'\'})"><option value="">%s</option>%s<option value="_new">+ %s</option></select>' % (
+        T(s, 'name'), T(s, 'addto'), ''.join('<option value="%s">%s</option>' % (esc(k), esc(L['name'])) for k, L in my), T(s, 'newl'))
+    try:
+        info = yt._info_cache.get(vid)
+    except Exception:
+        info = None
+    qopts = ''.join('<option value="%s"%s>%sp</option>' % (x, ' selected' if int(x) == q else '', x) for x in SPEC['q'][1])
+    sopts = ''.join('<option value="%s"%s>%s×</option>' % (x, ' selected' if x == s['sp'] else '', x) for x in SPEC['sp'][1])
+    copts = ''
+    if info:
+        for t in yt.subtitle_tracks(info, s['lg']):
+            copts += '<option value="%s">%s%s</option>' % (esc(t['l']), esc(t['name']), ' (auto)' if t['auto'] else '')
+    ctl = ('<div class="ctl"><select class="btn" id="qsel" title="%s">%s</select> <select class="btn" id="ssel" title="%s">%s</select> '
+           '%s <label class="btn"><input type="checkbox" id="ap"%s> %s</label></div>') % (
+        T(s, 'quality'), qopts, T(s, 'speed'), sopts,
+        '<select class="btn" id="csel"><option value="">%s: %s</option>%s</select>' % (T(s, 'captions'), T(s, 'off'), copts) if copts else
+        '<span id="cwrap"></span>', ' checked' if s['ap'] == '1' else '', T(s, 'autoplay'))
+    stats = ' · '.join(x for x in (v['views'], v['date'] or v['ago']) if x)
+    chap = ''
+    if v['chapters']:
+        chap = '<div class="box chap open"><b>%s</b>%s</div>' % (T(s, 'chapters'), ''.join(
+            '<a href="#" class="ts" data-t="%d"><b>%s</b>%s</a>' % (c['t'], esc(c['time']), esc(c['title'])) for c in v['chapters']))
+    comments = ''
+    if v['ctoken']:
+        cu = '%scomments?c=%s' % (P, urllib.parse.quote(v['ctoken']))
+        comments = '<h3>%s %s</h3><div id="cms"><a class="more" href="%s" data-u="%s">%s</a></div>' % (
+            T(s, 'comments'), esc(v['ccount']), esc(cu), esc(cu + '&frag=1'), T(s, 'showc'))
+    info_html = ('<h1>%s</h1><div class="muted">%s%s</div>%s'
+                 '<div class="chrow"><a href="%schannel/%s"><img src="%s" alt=""></a><a class="n" href="%schannel/%s"><b>%s</b><small>%s</small></a>%s</div>'
+                 '<div>%s%s%s</div>'
+                 '<div class="box"><div class="d">%s</div></div>%s%s') % (
+        esc(v['title']), esc(stats), (' · &#128077; ' + esc(v['likes'])) if v['likes'] else '', ctl,
+        P, esc(v['cid']), esc(img(v['chthumb'])), P, esc(v['cid']), esc(v['ch']), esc(v['subs']),
+        sub_btn(s, v['cid'], v['ch'], v['chthumb']),
+        tgl('likes', '&#128077; ' + T(s, 'like')), tgl('wl', '&#9719; ' + T(s, 'wl')), addsel,
+        v['desc'], chap, comments)
+    side = ''
+    if queue:
+        rows = []
+        for x in queue:
+            c = card(s, x, row=True)
+            if x['id'] == vid:
+                c = c.replace('class="card row', 'class="card row cur', 1)
+            rows.append(c)
+        side += '<h3>%s: %s</h3><div class="qsel" style="max-height:420px;overflow-y:auto;-webkit-overflow-scrolling:touch">%s</div>' % (
+            T(s, 'queue'), esc(qtitle), ''.join(rows))
+    rel = v['related']
+    rmore = '%srelated?c=%s' % (P, urllib.parse.quote(v['rcont'])) if v.get('rcont') else None
+    side += '<h3>%s</h3>%s%s' % (T(s, 'related'), ''.join(card(s, x, row=True) for x in rel), more_btn(s, rmore) if rmore else '')
+    data = {'id': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid'], 'pos': pos, 'len': e.get('len', 0),
+            'q': q, 'sp': s['sp'], 'ap': s['ap'], 'next': nxt, 'live': v['live'], 'src': src, 'poster': poster,
+            't': {'err': T(s, 'err'), 'retry': T(s, 'retry'), 'prep': T(s, 'prep'), 'cc': T(s, 'captions') + ': ' + T(s, 'off')}}
+    body = ('<div id="wt"><div id="main"><div id="pw"><video id="v" controls preload="none" webkit-playsinline playsinline '
+            'poster="%s" data-src="%s"%s></video><div id="pmsg"></div></div><div id="info">%s</div></div><div id="side">%s</div></div>'
+            '<script type="application/json" id="pd">%s</script>') % (
+        esc(poster), esc(src), (' src="%s"' % esc(src)) if src_now else '', info_html, side, esc(json.dumps(data, ensure_ascii=False)))
+    return page(s, v['title'] + ' — Tube', body, '', data=data, scripts='<script>%s</script>' % PLAYER_JS)
+
+
+def p_related(h, s, qs):
+    its, cont = yt.related_more(qs.get('c', ''), *hlg(s))
+    more = '%srelated?c=%s' % (P, urllib.parse.quote(cont)) if cont else None
+    return frag(''.join(card(s, x, row=True) for x in its) + (more_btn(s, more) if more else ''))
+
+
+def p_comments(h, s, qs):
+    cms, cont = yt.comments(qs.get('c', ''), *hlg(s))
+    out = []
+    for c in cms:
+        rep = ''
+        if c.get('rtok'):
+            u = '%scomments?c=%s&r=1' % (P, urllib.parse.quote(c['rtok']))
+            rep = '<div class="r"><a class="more rb" style="width:auto;margin:4px 0;background:none;text-align:left;padding:2px 0" href="%s" data-u="%s">&#9662; %s %s</a></div>' % (
+                esc(u), esc(u + '&frag=1'), esc(c['replies']), T(s, 'replies'))
+        out.append('<div class="cm%s"><img src="%s" alt="" loading="lazy"><div class="b">%s<b>%s</b> <small style="display:inline">%s</small>'
+                   '<div class="x">%s</div><small>&#128077; %s</small></div>%s</div>' % (
+                       ' r' if qs.get('r') else '', esc(img(c['thumb'])), '<div class="pin">&#128204;</div>' if c.get('pinned') else '',
+                       esc(c['author']), esc(c['when']), linkify(c['text']), esc(c['likes']), rep))
+    if cont:
+        u = '%scomments?c=%s%s' % (P, urllib.parse.quote(cont), '&r=1' if qs.get('r') else '')
+        out.append(more_btn(s, u))
+    return frag(''.join(out))
+
+
+def p_feed(h, s, qs):
+    off = int(qs.get('o', '0') or 0)
+    its, more = sub_feed(s, 60, off)
+    murl = '%sfeed?o=%d' % (P, off + 60) if more else None
+    if qs.get('frag'):
+        return frag(''.join(card(s, v) for v in its) + (more_btn(s, murl) if murl else ''))
+    return page(s, T(s, 'newsubs'), '<h2>%s</h2>%s' % (T(s, 'newsubs'), grid(s, its, murl)), 'subs')
+
+
+def p_subs(h, s, qs):
+    subs = sorted(db.d['subs'].items(), key=lambda kv: kv[1].get('title', '').lower())
+    chans = ''.join(
+        '<div class="card ch"><a href="%schannel/%s"><span class="av"><img src="%s" alt="" loading="lazy"></span><b>%s</b></a>'
+        '<a href="#" class="btn tg on" style="font-size:12px;margin-top:4px" data-a="sub" data-p="%s" data-on="%s" data-off="%s">%s</a></div>' % (
+            P, esc(cid), esc(img(x.get('thumb')) or P + 'chimg/' + cid), esc(x.get('title')),
+            esc(json.dumps({'cid': cid, 'title': x.get('title', ''), 'thumb': x.get('thumb', '')})),
+            esc(T(s, 'subscribed')), esc(T(s, 'subscribe')), T(s, 'subscribed'))
+        for cid, x in subs)
+    fv, _ = sub_feed(s, 24) if subs else ([], False)
+    body = ''
+    if subs:
+        body += '<h2>%s <a class="all" href="%sfeed">%s</a></h2>%s' % (T(s, 'newsubs'), P, T(s, 'all'), grid(s, fv))
+    body += '<h2>%s (%d) <a class="all" href="%ssettings#import">%s</a></h2><div class="grid">%s</div>' % (
+        T(s, 'channels'), len(subs), P, T(s, 'import'), chans or '<p class="pad muted">%s</p>' % T(s, 'empty'))
+    return page(s, T(s, 'subs'), body, 'subs')
+
+
+def list_items(key):
+    return [dict(x, type='video', list='local:' + key) for x in db.d['lists'][key]['items']]
+
+
+def p_library(h, s, qs):
+    hist = sorted(db.d['hist'].values(), key=lambda e: -e.get('ts', 0))[:24]
+    body = '<h2>%s <a class="all" href="%slist/hist">%s</a></h2><div class="hrow">%s</div>' % (
+        T(s, 'history'), P, T(s, 'all'), ''.join(card(s, dict(e, type='video')) for e in hist) or '<p class="pad muted">%s</p>' % T(s, 'empty'))
+    for key in ('wl', 'likes'):
+        its = list_items(key)[::-1][:24]
+        body += '<h2>%s (%d) <a class="all" href="%slist/%s">%s</a></h2><div class="hrow">%s</div>' % (
+            T(s, key), len(db.d['lists'][key]['items']), P, key, T(s, 'all'),
+            ''.join(card(s, v) for v in its) or '<p class="pad muted" style="font-size:14px">%s</p>' % T(s, 'empty'))
+    my = [(k, L) for k, L in db.d['lists'].items() if k not in ('wl', 'likes')]
+    body += '<h2>%s</h2>' % T(s, 'myl')
+    body += ''.join('<a class="lrow" href="%slist/%s">%s <small>%d</small></a>' % (P, esc(k), esc(L['name']), len(L['items'])) for k, L in my)
+    body += ('<form class="set" method="post" action="%sapi/newlist"><input type="text" name="name" placeholder="%s"> '
+             '<button class="btn">+ %s</button></form>') % (P, T(s, 'name'), T(s, 'newl'))
+    sv = [dict(x, type='playlist', id=k) for k, x in db.d['saved'].items()]
+    body += '<h2>%s</h2>%s' % (T(s, 'saved'), grid(s, sv))
+    return page(s, T(s, 'library'), body, 'library')
+
+
+def p_list(h, s, qs, key):
+    if key == 'hist':
+        its = [dict(e, type='video', _rm='<a href="#" class="rm" data-a="histrm" data-p="v=%s">&times;</a>' % esc(e['id']))
+               for e in sorted(db.d['hist'].values(), key=lambda e: -e.get('ts', 0))[:300]]
+        hd = '<h2>%s <a class="all" href="#" onclick="if(confirm(\'%s?\'))T$.xhr(\'POST\',D.P+\'api/histclear\',\'x=1\',function(){location.reload()});return false">%s</a></h2>' % (
+            T(s, 'history'), T(s, 'clear'), T(s, 'clear'))
+        return page(s, T(s, 'history'), hd + grid(s, its), 'library')
+    L = db.d['lists'].get(key)
+    if not L:
+        return notfound()
+    name = L['name'] or T(s, key)
+    its = []
+    for x in L['items'][::-1] if key in ('wl', 'likes') else L['items']:
+        v = dict(x, type='video', list='local:' + key)
+        v['_rm'] = '<a href="#" class="rm" data-a="list" data-p="%s">&times;</a>' % esc(urllib.parse.urlencode({'key': key, 'id': x['id'], 'on': 0}))
+        its.append(v)
+    first = its[0]['id'] if its else ''
+    tools = ''
+    if key not in ('wl', 'likes'):
+        tools = (' <a class="btn" href="#" onclick="var n=prompt(\'%s\',%s);if(n)T$.xhr(\'POST\',D.P+\'api/renlist\',T$.enc({key:\'%s\',name:n}),function(){location.reload()});return false">%s</a>'
+                 '<a class="btn" href="#" onclick="if(confirm(\'%s?\'))T$.xhr(\'POST\',D.P+\'api/dellist\',T$.enc({key:\'%s\'}),function(){location.href=D.P+\'library\'});return false">%s</a>') % (
+            T(s, 'name'), esc(json.dumps(name)), esc(key), T(s, 'rename'), T(s, 'delete'), esc(key), T(s, 'delete'))
+    hd = '<div class="pad"><h1 style="font-size:22px;margin:4px 0">%s</h1><span class="muted">%d</span><div style="margin-top:8px">%s%s</div></div>' % (
+        esc(name), len(its), '<a class="btn red" href="%swatch?v=%s&amp;list=local:%s">&#9654; %s</a>' % (P, first, esc(key), T(s, 'playall')) if first else '', tools)
+    return page(s, name, hd + grid(s, its), 'library')
+
+
+def p_settings(h, s, qs, msg=''):
+    def sel(k, opts):
+        return '<select class="btn" name="%s">%s</select>' % (k, ''.join(
+            '<option value="%s"%s>%s</option>' % (v, ' selected' if s[k] == v else '', esc(lbl)) for v, lbl in opts))
+    sz = stream.cache_size()
+    body = ('<form class="set" method="post" action="%sapi/settings">'
+            '<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s'
+            '<label>%s</label><input type="text" name="gl" value="%s" size="3" maxlength="2"> <small style="display:inline">UA, US, DE, PL…</small>'
+            '<p><button class="btn red">%s</button></p></form>'
+            '<form class="set" method="post" action="%sapi/clearcache"><label>%s</label>%.1f GB '
+            '<button class="btn">%s</button></form>'
+            '<form class="set" id="import" method="post" action="%simport" enctype="multipart/form-data"><label>%s</label>'
+            '<p class="muted" style="margin:4px 0">%s</p>%s<input type="file" name="file"><p><textarea name="text" placeholder="https://www.youtube.com/@channel"></textarea></p>'
+            '<button class="btn red">%s</button> <a class="btn" href="%sexport.csv">%s</a></form>') % (
+        P, T(s, 'lang'), sel('lg', (('uk', 'Українська'), ('en', 'English'), ('ru', 'Русский'))),
+        T(s, 'theme'), sel('th', (('dark', T(s, 'dark')), ('light', T(s, 'light')))),
+        T(s, 'quality'), sel('q', [(x, x + 'p') for x in SPEC['q'][1]]),
+        T(s, 'autoplay'), sel('ap', (('1', T(s, 'on')), ('0', T(s, 'off')))),
+        T(s, 'feedshorts'), sel('fs', (('1', T(s, 'on')), ('0', T(s, 'off')))),
+        T(s, 'region'), esc(s['gl']), T(s, 'save'),
+        P, T(s, 'cache'), sz / 1e9, T(s, 'clear'),
+        P, T(s, 'import'), T(s, 'import_help'),
+        '<p style="color:#3ea6ff">%s</p>' % esc(msg) if msg else '', T(s, 'import'), P, T(s, 'export'))
+    return page(s, T(s, 'settings'), '<h2>%s</h2>' % T(s, 'settings') + body, 'settings')
+
+
+# ================================================================ import / export
+def do_import(s, text):
+    found = {}
+    for line in text.splitlines():
+        for m in re.finditer(r'(UC[\w-]{22})', line):
+            cid = m.group(1)
+            title = ''
+            cols = [c.strip().strip('"') for c in line.split(',')]
+            if len(cols) >= 3 and cols[0] == cid:
+                title = ','.join(cols[2:]).strip().strip('"')
+            m2 = re.search(r'(?:title|text)="([^"]+)"', line)
+            if m2:
+                title = html.unescape(m2.group(1))
+            found[cid] = title
+        if not re.search(r'UC[\w-]{22}', line):
+            m = re.search(r'(?:youtube\.com/)?(@[\w.-]+|c/[\w.-]+|user/[\w.-]+)', line.strip())
+            if m:
+                r = yt.resolve('https://www.youtube.com/' + m.group(1), *hlg(s))
+                if r and r[0] == 'channel':
+                    found[r[1]] = ''
+    with db.lock:
+        for cid, title in found.items():
+            if cid not in db.d['subs']:
+                db.d['subs'][cid] = {'title': title, 'thumb': '', 'ts': time.time()}
+        db.save()
+    pool.submit(fill_channels)
+    return len(found)
+
+
+def fill_channels():
+    for cid, x in list(db.d['subs'].items()):
+        if x.get('thumb') and x.get('title'):
+            continue
+        try:
+            head, _, _ = yt.channel(cid, 'videos')
+            with db.lock:
+                if cid in db.d['subs']:
+                    db.d['subs'][cid].update({'title': x.get('title') or head['title'], 'thumb': head['thumb']})
+                    db.save()
+        except Exception as e:
+            print('fill', cid, e, file=sys.stderr)
+        time.sleep(0.5)
+
+
+def parse_multipart(h, body):
+    ct = h.headers.get('Content-Type', '')
+    m = re.search(r'boundary=("?)([^";]+)\1', ct)
+    out = {}
+    if not m:
+        return out
+    b = ('--' + m.group(2)).encode()
+    for part in body.split(b):
+        if b'\r\n\r\n' not in part:
+            continue
+        head, _, val = part.partition(b'\r\n\r\n')
+        nm = re.search(rb'name="([^"]*)"', head)
+        if nm:
+            out[nm.group(1).decode()] = val[:-2] if val.endswith(b'\r\n') else val
+    return out
+
+
+# ================================================================ media endpoints
+IMG_HOSTS = ('i.ytimg.com', 'i9.ytimg.com', 'yt3.ggpht.com', 'yt3.googleusercontent.com', 'lh3.googleusercontent.com',
+             'i1.ytimg.com', 'i2.ytimg.com', 'i3.ytimg.com', 'i4.ytimg.com')
+
+
+def fetch_img(url):
+    host = urllib.parse.urlparse(url).hostname or ''
+    if host not in IMG_HOSTS:
+        return None, None
+    key = hashlib.sha1(url.encode()).hexdigest()
+    p = os.path.join(IMG, key[:2], key)
+    if os.path.exists(p):
+        return open(p, 'rb').read(), 'image/jpeg'
+    try:
+        data = yt.http(url, timeout=15)
+    except urllib.error.HTTPError as e:
+        if e.code == 404 and '/maxresdefault' not in url:
+            return None, None
+        return None, None
+    except Exception:
+        return None, None
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + '.tmp', 'wb') as f:
+        f.write(data)
+    os.replace(p + '.tmp', p)
+    return data, 'image/jpeg'
+
+
+def prune_img():
+    while True:
+        time.sleep(3600)
+        try:
+            fs = []
+            for root, _, files in os.walk(IMG):
+                for f in files:
+                    fp = os.path.join(root, f)
+                    fs.append((os.path.getatime(fp), fp))
+            if len(fs) > 20000:
+                for _, fp in sorted(fs)[:len(fs) - 15000]:
+                    os.unlink(fp)
+        except Exception:
+            pass
+
+
+def live_master(vid, q):
+    info = yt.stream_info(vid)
+    v, a = yt.live_hls(info, q)
+    if not v:
+        raise RuntimeError('no live HLS stream')
+    out = ['#EXTM3U']
+    codecs = (v.get('vcodec') or 'avc1.4D401F') + ',mp4a.40.2'
+    res = ',RESOLUTION=%dx%d' % (v['width'], v['height']) if v.get('width') and v.get('height') else ''
+    bw = int((v.get('tbr') or 2500) * 1000 + 130000)
+    if a:
+        out.append('#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Audio",DEFAULT=YES,AUTOSELECT=YES,URI="%slive/%s/a.m3u8"' % (P, vid))
+        out.append('#EXT-X-STREAM-INF:BANDWIDTH=%d,CODECS="%s"%s,AUDIO="aud"' % (bw, codecs, res))
+    else:
+        out.append('#EXT-X-STREAM-INF:BANDWIDTH=%d,CODECS="%s"%s' % (bw, codecs, res))
+    out.append('%slive/%s/v.m3u8' % (P, vid))
+    return '\n'.join(out) + '\n'
+
+
+def live_media(vid, q, kind):
+    info = yt.stream_info(vid)
+    v, a = yt.live_hls(info, q)
+    f = v if kind == 'v' else a
+    if not f:
+        raise RuntimeError('no live HLS stream')
+    text = yt.http(f['url'], timeout=15).decode('utf-8', 'replace')
+    out = []
+    for line in text.splitlines():
+        if line and not line.startswith('#'):
+            u = urllib.parse.urljoin(f['url'], line)
+            line = P + 'seg?u=' + base64.urlsafe_b64encode(u.encode()).decode()
+        out.append(line)
+    return '\n'.join(out) + '\n'
+
+
+# ================================================================ HTTP
+class R(Exception):
+    def __init__(self, code, body=b'', ctype='text/html; charset=utf-8', headers=None):
+        self.code, self.body, self.ctype, self.headers = code, body, ctype, headers or {}
+
+
+def redirect(u, headers=None):
+    h = {'Location': u}
+    h.update(headers or {})
+    return R(302, b'', headers=h)
+
+
+def notfound():
+    return R(404, b'not found', 'text/plain')
+
+
+def frag(s):
+    return R(200, s.encode())
+
+
+STATIC = {}
+for _n in ('icon.png', 'favicon.png'):
+    try:
+        STATIC[_n] = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), _n), 'rb').read()
+    except OSError:
+        pass
+
+
+class H(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, fmt, *a):
+        pass
+
+    def send(self, code, body, ctype='text/html; charset=utf-8', headers=None):
+        if isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(body)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        if 'Cache-Control' not in (headers or {}):
+            self.send_header('Cache-Control', 'no-cache')
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(body)
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        path = u.path
+        qs = {k: v[-1] for k, v in urllib.parse.parse_qs(u.query, keep_blank_values=True).items()}
+        s = settings(self)
+        try:
+            out = self.route(path, qs, s)
+        except R as r:
+            out = r
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            out = R(500, ('<p style="font:16px sans-serif;padding:20px">Error: %s<br><a href="%s">Tube</a></p>' % (esc(e), P)).encode())
+        if out is None:
+            return
+        if isinstance(out, R):
+            self.send(out.code, out.body, out.ctype, out.headers)
+        else:
+            self.send(200, out)
+
+    def route(self, path, qs, s):
+        if not path.startswith(P):
+            raise redirect(P)
+        p = path[len(P):]
+        if p == '':
+            return p_home(self, s, qs)
+        if p == 'search':
+            return p_search(self, s, qs)
+        if p == 'watch':
+            return p_watch(self, s, qs)
+        if p.startswith('shorts/'):
+            raise redirect(P + 'watch?v=' + p[7:])
+        if p.startswith('channel/'):
+            return p_channel(self, s, qs, p[8:])
+        if p.startswith('@'):
+            return p_channel(self, s, qs, p)
+        if p == 'playlist':
+            return p_playlist(self, s, qs)
+        if p == 'related':
+            return p_related(self, s, qs)
+        if p == 'comments':
+            return p_comments(self, s, qs)
+        if p == 'feed':
+            return p_feed(self, s, qs)
+        if p == 'subs':
+            return p_subs(self, s, qs)
+        if p == 'library':
+            return p_library(self, s, qs)
+        if p.startswith('list/'):
+            return p_list(self, s, qs, p[5:])
+        if p == 'settings':
+            return p_settings(self, s, qs)
+        if p == 'export.csv':
+            rows = ['Channel Id,Channel Url,Channel Title'] + ['%s,http://www.youtube.com/channel/%s,%s' % (
+                c, c, x.get('title', '').replace(',', ' ')) for c, x in db.d['subs'].items()]
+            raise R(200, '\n'.join(rows).encode(), 'text/csv; charset=utf-8',
+                    {'Content-Disposition': 'attachment; filename="subscriptions.csv"'})
+        if p in STATIC:
+            raise R(200, STATIC[p], 'image/png', {'Cache-Control': 'max-age=604800'})
+        m = re.match(r'^vi/([\w-]{11})/(mq|hq)$', p)
+        if m:
+            data, ct = fetch_img('https://i.ytimg.com/vi/%s/%sdefault.jpg' % m.groups())
+            if not data:
+                raise R(404, b'', 'image/jpeg')
+            raise R(200, data, ct, {'Cache-Control': 'max-age=86400'})
+        if p == 'img':
+            data, ct = fetch_img(qs.get('u', ''))
+            if not data:
+                raise R(404, b'', 'image/jpeg')
+            raise R(200, data, ct, {'Cache-Control': 'max-age=86400'})
+        m = re.match(r'^chimg/(UC[\w-]{22})$', p)
+        if m:
+            x = db.d['subs'].get(m.group(1), {})
+            if x.get('thumb'):
+                raise redirect(img(x['thumb']))
+            raise R(404, b'', 'image/jpeg')
+        m = re.match(r'^hls/([\w-]{11})/(\d+)/(index\.m3u8|s\d{5}\.ts)$', p)
+        if m:
+            return self.hls(m.group(1), int(m.group(2)), m.group(3))
+        m = re.match(r'^live/([\w-]{11})(\.m3u8|/v\.m3u8|/a\.m3u8)$', p)
+        if m:
+            try:
+                txt_ = live_master(m.group(1), int(s['q'])) if m.group(2) == '.m3u8' else \
+                    live_media(m.group(1), int(s['q']), m.group(2)[1])
+            except Exception as e:
+                yt.forget_info(m.group(1))
+                raise R(502, str(e).encode(), 'text/plain')
+            raise R(200, txt_.encode(), 'application/vnd.apple.mpegurl')
+        if p == 'seg':
+            return self.proxy_seg(qs.get('u', ''))
+        m = re.match(r'^subs/([\w-]{11})/([\w-]+)\.vtt$', p)
+        if m:
+            info = yt.stream_info(m.group(1))
+            for t in yt.subtitle_tracks(info, m.group(2)):
+                if t['l'] == m.group(2):
+                    data = yt.http(t['url'])
+                    if t['auto']:
+                        data = clean_vtt(data.decode('utf-8', 'replace')).encode()
+                    raise R(200, data, 'text/vtt; charset=utf-8', {'Cache-Control': 'max-age=3600'})
+            raise notfound()
+        if p == 'api/subs':
+            vid = qs.get('v', '')
+            tr = []
+            if re.match(r'^[\w-]{11}$', vid):
+                tr = _safe(lambda: [{'l': t['l'], 'name': t['name'], 'auto': t['auto']} for t in yt.subtitle_tracks(yt.stream_info(vid), s['lg'])], [])
+            raise R(200, json.dumps(tr, ensure_ascii=False).encode(), 'application/json')
+        if p == 'api/sugg':
+            raise R(200, json.dumps(yt.suggest(qs.get('q', ''), s['lg']), ensure_ascii=False).encode(), 'application/json')
+        if p == 'api/ready':
+            vid, q = qs.get('v', ''), int(qs.get('q', '0') or 0)
+            if not re.match(r'^[\w-]{11}$', vid) or q not in (360, 480, 720, 1080):
+                raise notfound()
+            j = stream.start(vid, q)
+            res = {'ok': True}
+            if not isinstance(j, str):
+                stream.wait_ready(j, 60)
+                if j.state == 'error':
+                    res = {'ok': False, 'err': j.err}
+                elif not (j.planned or j.state == 'done' or os.path.exists(os.path.join(j.dir, 'index.m3u8'))):
+                    res = {'ok': False, 'err': 'timeout'}
+            raise R(200, json.dumps(res).encode(), 'application/json')
+        if p == 'api/status':
+            j = stream.jobs.get((qs.get('v', ''), int(qs.get('q', '0') or 0)))
+            st = {'state': j.state, 'err': j.err, 'seg': j.segments()} if j else {'state': 'none'}
+            raise R(200, json.dumps(st).encode(), 'application/json')
+        raise notfound()
+
+    def hls(self, vid, q, name):
+        if q not in (360, 480, 720, 1080):
+            raise notfound()
+        d = stream.cached(vid, q)
+        if not d:
+            j = stream.start(vid, q)
+            if isinstance(j, str):
+                d = j
+            else:
+                if name == 'index.m3u8':
+                    stream.wait_ready(j)
+                    if j.state == 'error':
+                        raise R(502, j.err.encode(), 'text/plain')
+                else:
+                    t0 = time.time()
+                    while not j.ready(name) and j.state in ('starting', 'running') and time.time() - t0 < 50:
+                        time.sleep(0.25)
+                j.touched = time.time()
+                if name != 'index.m3u8':
+                    j.used = True
+                d = j.dir
+        fp = os.path.join(d, name)
+        if name == 'index.m3u8':
+            try:
+                t = open(fp).read()
+            except OSError:
+                raise R(503, b'not ready', 'text/plain')
+            raise R(200, t.encode(), 'application/vnd.apple.mpegurl', {'Cache-Control': 'no-cache'})
+        if not os.path.exists(fp):
+            raise notfound()
+        return self.send_file(fp, 'video/mp2t')
+
+    def send_file(self, fp, ctype):
+        size = os.path.getsize(fp)
+        rng = self.headers.get('Range')
+        a, b = 0, size - 1
+        code = 200
+        m = re.match(r'bytes=(\d*)-(\d*)', rng or '')
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                a = int(m.group(1))
+                b = int(m.group(2)) if m.group(2) else size - 1
+            else:
+                a = size - int(m.group(2))
+            b = min(b, size - 1)
+            code = 206
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(b - a + 1))
+        self.send_header('Accept-Ranges', 'bytes')
+        self.send_header('Cache-Control', 'max-age=86400')
+        if code == 206:
+            self.send_header('Content-Range', 'bytes %d-%d/%d' % (a, b, size))
+        self.end_headers()
+        if self.command == 'HEAD':
+            return None
+        with open(fp, 'rb') as f:
+            f.seek(a)
+            left = b - a + 1
+            while left > 0:
+                chunk = f.read(min(65536, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
+        return None
+
+    def proxy_seg(self, enc_url):
+        try:
+            u = base64.urlsafe_b64decode(enc_url.encode()).decode()
+        except Exception:
+            raise notfound()
+        if not (urllib.parse.urlparse(u).hostname or '').endswith(('.googlevideo.com', '.youtube.com')):
+            raise notfound()
+        data = yt.http(u, timeout=30)
+        raise R(200, data, 'video/mp2t', {'Cache-Control': 'max-age=60'})
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        p = u.path[len(P):] if u.path.startswith(P) else ''
+        n = int(self.headers.get('Content-Length') or 0)
+        if n > 20 << 20:
+            return self.send(413, 'too large', 'text/plain')
+        raw = self.rfile.read(n) if n else b''
+        s = settings(self)
+        if p == 'import':
+            parts = parse_multipart(self, raw)
+            text = (parts.get('file') or b'').decode('utf-8', 'replace') + '\n' + (parts.get('text') or b'').decode('utf-8', 'replace')
+            cnt = do_import(s, text)
+            return self.send(200, p_settings(self, s, {}, '%s: %d' % (T(s, 'imported'), cnt)))
+        f = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode('utf-8', 'replace'), keep_blank_values=True).items()}
+        ok = lambda: self.send(200, 'ok', 'text/plain')
+        if p == 'api/settings' or p == 'api/set':
+            for k in SPEC:
+                if k in f:
+                    s[k] = f[k]
+            s = {k: (s[k] if (SPEC[k][1] is None or s[k] in SPEC[k][1]) else SPEC[k][0]) for k in SPEC}
+            s['gl'] = s['gl'].upper() if re.match(r'^[A-Za-z]{2}$', s['gl']) else 'UA'
+            if p == 'api/set':
+                return self.send(200, 'ok', 'text/plain', {'Set-Cookie': cookie(s)})
+            return self.send(303, '', headers={'Location': P + 'settings', 'Set-Cookie': cookie(s)})
+        if p == 'api/pos':
+            vid = f.get('v', '')
+            if re.match(r'^[\w-]{11}$', vid):
+                hist_add({'id': vid, 'title': f.get('title', ''), 'ch': f.get('ch', ''), 'cid': f.get('cid', ''),
+                          'dur': f.get('dur', '')}, int(float(f.get('pos', 0) or 0)), int(float(f.get('len', 0) or 0)))
+                e = db.d['hist'][vid]
+                if e.get('len') and not e.get('dur'):
+                    e['dur'] = fmt_dur(e['len'])
+            return ok()
+        if p == 'api/prep':
+            vid = f.get('v', '')
+            if re.match(r'^[\w-]{11}$', vid):
+                pool.submit(_safe, lambda: stream.start(vid, int(s['q'])), None)
+            return ok()
+        if p == 'api/sub':
+            cid = f.get('cid', '')
+            if re.match(r'^UC[\w-]{22}$', cid):
+                with db.lock:
+                    if f.get('on') == '1':
+                        db.d['subs'][cid] = {'title': f.get('title', ''), 'thumb': f.get('thumb', ''), 'ts': time.time()}
+                    else:
+                        db.d['subs'].pop(cid, None)
+                    db.save()
+            return ok()
+        if p == 'api/list':
+            key, vid = f.get('key', ''), f.get('id', '')
+            if key == '_new':
+                name = f.get('name', '').strip()[:100]
+                key = 'p%d' % int(time.time() * 1000)
+                with db.lock:
+                    db.d['lists'][key] = {'name': name or time.strftime('%Y-%m-%d'), 'items': []}
+            if key in db.d['lists'] and re.match(r'^[\w-]{11}$', vid):
+                with db.lock:
+                    items = [x for x in db.d['lists'][key]['items'] if x['id'] != vid]
+                    if f.get('on') == '1':
+                        items.append(vmeta({'id': vid, 'title': f.get('title', ''), 'ch': f.get('ch', ''),
+                                            'cid': f.get('cid', ''), 'dur': f.get('dur', '')}))
+                    db.d['lists'][key]['items'] = items
+                    db.save()
+            return ok()
+        if p == 'api/newlist':
+            name = f.get('name', '').strip()[:100]
+            if name:
+                with db.lock:
+                    db.d['lists']['p%d' % int(time.time() * 1000)] = {'name': name, 'items': []}
+                    db.save()
+            return self.send(303, '', headers={'Location': P + 'library'})
+        if p == 'api/renlist':
+            k = f.get('key', '')
+            if k in db.d['lists'] and k not in ('wl', 'likes') and f.get('name', '').strip():
+                with db.lock:
+                    db.d['lists'][k]['name'] = f['name'].strip()[:100]
+                    db.save()
+            return ok()
+        if p == 'api/dellist':
+            k = f.get('key', '')
+            if k in db.d['lists'] and k not in ('wl', 'likes'):
+                with db.lock:
+                    del db.d['lists'][k]
+                    db.save()
+            return ok()
+        if p == 'api/savepl':
+            pid = f.get('id', '')
+            if re.match(r'^[\w-]+$', pid):
+                with db.lock:
+                    if f.get('on') == '1':
+                        db.d['saved'][pid] = {'title': f.get('title', ''), 'first': f.get('first', ''), 'count': f.get('count', '')}
+                    else:
+                        db.d['saved'].pop(pid, None)
+                    db.save()
+            return ok()
+        if p == 'api/histrm':
+            with db.lock:
+                db.d['hist'].pop(f.get('v', ''), None)
+                db.save()
+            return ok()
+        if p == 'api/histclear':
+            with db.lock:
+                db.d['hist'] = {}
+                db.save()
+            return ok()
+        if p == 'api/clearcache':
+            stream.clear_cache()
+            return self.send(303, '', headers={'Location': P + 'settings'})
+        return self.send(404, 'not found', 'text/plain')
+
+
+def main():
+    threading.Thread(target=prune_img, daemon=True).start()
+    pool.submit(fill_channels)
+    # warm up yt-dlp (player JS download, JS runtime start) so the first real video starts faster
+    pool.submit(_safe, lambda: yt.stream_info('jNQXAC9IVRw'), None)
+    srv = ThreadingHTTPServer(('0.0.0.0', PORT), H)
+    srv.daemon_threads = True
+    print('Tube on :%d' % PORT, flush=True)
+    srv.serve_forever()
+
+
+if __name__ == '__main__':
+    main()
