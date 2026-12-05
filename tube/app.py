@@ -417,6 +417,8 @@ html.sa #hd{padding-top:26px}
 .chl .btn{float:right;font-size:12px;margin-top:4px}
 .plbox{background:#1f1f1f;border-radius:12px;padding:2px 10px 8px;margin:10px 0}.light .plbox{background:#f2f2f2}
 .plbox h3 a{color:inherit}
+.plbox .cur{background:#3a3a3a!important}.light .plbox .cur{background:#ddd!important}
+.card.row small,.card.row .t{overflow:hidden}
 .pav{display:inline-block;border-radius:50%;color:#fff;text-align:center;font-weight:bold;vertical-align:middle}
 #who{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px;line-height:0}
 .whos{text-align:center;padding:30px 10px}
@@ -1091,10 +1093,11 @@ def p_watch(h, s, qs):
             'poster="%s" data-src="%s"%s></video><div id="pmsg"></div></div><div id="info">%s</div></div><div id="side">%s</div></div>'
             '<script type="application/json" id="pd">%s</script>') % (
         esc(poster), esc(src), (' src="%s"' % esc(src)) if src_now else '', info_html, side, esc(json.dumps(data, ensure_ascii=False)))
-    body += '<script>%s</script>' % INPL_JS
+    # page-specific scripts go after the common JS (they use T$ and D)
+    scripts = '<script>%s</script><script>%s</script>' % (PLAYER_JS, INPL_JS)
     if acc():
-        body += '<script>%s</script>' % YTPL_JS
-    return page(s, v['title'] + ' — Tube', body, '', data=data, scripts='<script>%s</script>' % PLAYER_JS)
+        scripts += '<script>%s</script>' % YTPL_JS
+    return page(s, v['title'] + ' — Tube', body, '', data=data, scripts=scripts)
 
 
 def dl_buttons(s, vid, v, q, saved):
