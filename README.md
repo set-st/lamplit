@@ -83,6 +83,10 @@ Everything runs with one command via Docker Compose on a home Linux server.
 <tr>
 <td colspan="2"><img src="docs/screenshots/reader-landscape-blue.png" alt="Two-column spread in landscape, blue theme"><br><sub>Landscape: two-column spread (blue night theme)</sub></td>
 </tr>
+<tr>
+<td><img src="docs/screenshots/tube-watch.png" alt="Tube: watch page"><br><sub>Tube: watch page with the author's playlist</sub></td>
+<td><img src="docs/screenshots/tube-home.png" alt="Tube: home"><br><sub>Tube: home page (<a href="docs/tube.md#screenshots">more</a>)</sub></td>
+</tr>
 </table>
 
 The books in the screenshots are public-domain editions from [Project Gutenberg](https://www.gutenberg.org/).
@@ -147,7 +151,7 @@ Data (not part of the repository):
 | `reader-data/` | `progress.json` (reading positions), `marks.json` (bookmarks and quotes), `thumbs/` (cover cache) |
 | `vnc-data/` | browser profile of the panel (Home Assistant login) |
 | `web-data/` | profile of the VNC web browser (tabs, logins, downloads) |
-| `tube-data/` | `user.json` (profiles: subscriptions, history, lists), `cookies/` (optional YouTube sign-in per profile), `cache/` (videos, size-limited), `saved/` (videos saved on the server), `img/` (thumbnails) |
+| `tube-data/` | `profiles.json` + `users/` (profiles: subscriptions, history, lists), `cookies/` (optional YouTube sign-in per profile), `cache/` (videos, size-limited), `saved/` (videos saved on the server), `img/` (thumbnails) |
 | `data/` | browser profile of Browservice |
 
 ## Configuration

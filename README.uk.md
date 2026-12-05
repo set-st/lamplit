@@ -82,6 +82,10 @@
 <tr>
 <td colspan="2"><img src="docs/screenshots/reader-landscape-blue.png" alt="Розворот у дві колонки"><br><sub>Горизонтально: розворот у дві колонки (синя нічна тема)</sub></td>
 </tr>
+<tr>
+<td><img src="docs/screenshots/tube-watch.png" alt="Tube: сторінка відео"><br><sub>Tube: сторінка відео з плейлистом автора</sub></td>
+<td><img src="docs/screenshots/tube-home.png" alt="Tube: головна"><br><sub>Tube: головна (<a href="docs/tube.uk.md#знімки-екрана">більше</a>)</sub></td>
+</tr>
 </table>
 
 Книги на знімках — видання з суспільного надбання з [Project Gutenberg](https://www.gutenberg.org/).
@@ -146,7 +150,7 @@ scp "Книга.fb2" user@server:light-book-reader/books/"Ім'я Автора"/
 | `reader-data/` | `progress.json` (місця читання), `marks.json` (закладки та цитати), `thumbs/` (кеш обкладинок) |
 | `vnc-data/` | профіль браузера панелі (вхід у Home Assistant) |
 | `web-data/` | профіль VNC-браузера (вкладки, входи на сайти, завантаження) |
-| `tube-data/` | `user.json` (профілі: підписки, історія, списки), `cookies/` (необов'язковий вхід у YouTube для кожного профілю), `cache/` (відео, з обмеженням розміру), `saved/` (відео, збережені на сервері), `img/` (мініатюри) |
+| `tube-data/` | `profiles.json` + `users/` (профілі: підписки, історія, списки), `cookies/` (необов'язковий вхід у YouTube для кожного профілю), `cache/` (відео, з обмеженням розміру), `saved/` (відео, збережені на сервері), `img/` (мініатюри) |
 | `data/` | профіль браузера Browservice |
 
 ## Налаштування

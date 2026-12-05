@@ -9,6 +9,29 @@ This document covers the design: where the data comes from, how a video gets fro
 old iPad, what is stored and where, and how to troubleshoot. For installation and the configuration
 summary see the [README](../README.md).
 
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="screenshots/tube-watch.png" alt="Watch page"><br><sub>Watch page: player, actions, the author's playlist with the position, related videos</sub></td>
+<td width="50%"><img src="screenshots/tube-search.png" alt="Search"><br><sub>Search with type and sort filters</sub></td>
+</tr>
+<tr>
+<td><img src="screenshots/tube-home.png" alt="Home"><br><sub>Home (iPad portrait, Ukrainian): continue watching, subscribed channels, new videos</sub></td>
+<td><img src="screenshots/tube-channel.png" alt="Channel"><br><sub>Channel page with tabs</sub></td>
+</tr>
+<tr>
+<td><img src="screenshots/tube-subs.png" alt="Subscriptions"><br><sub>Subscriptions: channel row and the feed of new videos</sub></td>
+<td><img src="screenshots/tube-library.png" alt="Library"><br><sub>Library: history with progress, watch later, liked</sub></td>
+</tr>
+<tr>
+<td><img src="screenshots/tube-who.png" alt="Profiles"><br><sub>Local profiles: "Who is watching?"</sub></td>
+<td><img src="screenshots/tube-phone-watch.png" width="60%" alt="Phone"><br><sub>Phone: a video saved on the server</sub></td>
+</tr>
+</table>
+
+The screenshots come from a demo profile subscribed to Blender, NASA and ESA (the Blender open movies are CC BY).
+
 ## Contents
 
 1. [Why a server-side client](#why-a-server-side-client)
@@ -55,7 +78,7 @@ load is negligible.
                                              └──────────┬───────────────────┘──▶ i.ytimg.com, yt3.ggpht.com
                                                         │                          thumbnails, avatars
                                                  tube-data/ (volume)
-                                          user.json · cookies/ · saved/ · cache/ · img/
+                                          profiles.json · users/ · cookies/ · saved/ · cache/ · img/
 ```
 
 | File | Role |
@@ -224,7 +247,7 @@ video is not downloaded yet, it is saved as soon as the download finishes. Saved
 - are never touched by the cache cleanup (size and age limits apply to `cache/` only);
 - play from `/tube/saved/<id>/index.m3u8`;
 - open even when YouTube is unreachable or the video was deleted: the watch page then falls back to the title
-  and channel stored in `user.json` (`offline` key);
+  and channel stored in the profile (`offline` key);
 - can be downloaded as MP4 as well. Removing one ("×" in Library or the button again) deletes its directory.
 
 The watch page shows "Save on the server", or "✓ Saved on the server" with a separate "Delete from the server" button.
@@ -267,8 +290,9 @@ InnerTube responses are cached per profile.
 
 ### Storage
 
-All personal data lives in **`tube-data/user.json`** on the server, shared by all devices:
-`{"users": {"<id>": {name, color, subs, hist, lists, saved, offline}}, "order": [ids]}`. Per profile:
+Personal data is stored on the server, shared by all devices, **one file per profile**: `tube-data/users/<id>.json`
+(`{name, color, subs, hist, lists, saved, offline}`), plus `tube-data/profiles.json` with the order of profiles.
+A change writes only the file of that profile. Per profile:
 
 | Key | Contents |
 |---|---|
@@ -278,7 +302,10 @@ All personal data lives in **`tube-data/user.json`** on the server, shared by al
 | `saved` | saved YouTube playlists |
 | `offline` | videos saved on the server: `video_id → {title, ch, cid, q, dur, ts}` |
 
-Writes are atomic (temporary file + rename). Subscriptions can be imported from Google Takeout
+Writes are atomic (temporary file + rename), so a power cut never leaves a broken file. Subscriptions, lists and
+likes are written at once; **playback positions** (sent every 10 s while playing) are kept in memory and written at
+most once a minute, and immediately on pause, when leaving the page, at the end of a video and when the service stops.
+The older single-file `user.json` is converted automatically on start and kept as `user.json.migrated`. Subscriptions can be imported from Google Takeout
 `subscriptions.csv`, OPML or plain channel links/handles (handles are resolved through
 `navigation/resolve_url`), and exported as CSV.
 
@@ -365,15 +392,15 @@ Everything personal is in `tube-data/` (not part of the git repository). Worth b
 
 | Path | Contents |
 |---|---|
-| `tube-data/user.json` | profiles, subscriptions, history and positions, lists, saved playlists |
+| `tube-data/profiles.json`, `tube-data/users/` | profiles: subscriptions, history and positions, lists, saved playlists |
 | `tube-data/cookies/` | YouTube sign-in of each profile (secret: keep the copy private) |
 | `tube-data/saved/` | videos saved on the server (can be large) |
 
-`cache/` and `img/` are rebuilt automatically and need no backup. `user.json` is written atomically, so copying
-it while Tube runs is safe:
+`cache/` and `img/` are rebuilt automatically and need no backup. Profile files are written atomically, so copying
+them while Tube runs is safe:
 
 ```sh
-tar czf tube-backup-$(date +%F).tar.gz tube-data/user.json tube-data/cookies tube-data/saved
+tar czf tube-backup-$(date +%F).tar.gz tube-data/profiles.json tube-data/users tube-data/cookies tube-data/saved
 ```
 
 To restore, stop the service, put the files back and start it again (`docker compose stop tube` / `start tube`).
