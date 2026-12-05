@@ -136,6 +136,7 @@ TEXT = {
     'offline_del': ('Видалити з сервера', 'Delete from the server', 'Удалить с сервера'),
     'allch': ('Усі канали', 'All channels', 'Все каналы'),
     'filter_ch': ('Знайти канал', 'Find a channel', 'Найти канал'),
+    'in_playlist': ('Плейлист', 'Playlist', 'Плейлист'),
     'local': ('На сервері (локально)', 'On the server (local)', 'На сервере (локально)'),
     'units': ('с|хв|год|дн|тиж|міс|р', 's|min|h|d|w|mo|y', 'с|мин|ч|дн|нед|мес|г'),
 }
@@ -414,6 +415,8 @@ html.sa #hd{padding-top:26px}
 .chstrip span{display:block;max-height:2.6em;overflow:hidden;line-height:1.3em}
 .chl{overflow:hidden}.chl img{width:40px;height:40px;border-radius:50%;vertical-align:middle;margin-right:8px}
 .chl .btn{float:right;font-size:12px;margin-top:4px}
+.plbox{background:#1f1f1f;border-radius:12px;padding:2px 10px 8px;margin:10px 0}.light .plbox{background:#f2f2f2}
+.plbox h3 a{color:inherit}
 .pav{display:inline-block;border-radius:50%;color:#fff;text-align:center;font-weight:bold;vertical-align:middle}
 #who{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px;line-height:0}
 .whos{text-align:center;padding:30px 10px}
@@ -641,7 +644,7 @@ v.addEventListener('ended',function(){save(true);X('POST',D.P+'api/pos',E({v:D.i
   var url=D.next;for(var k in nD)D[k]=nD[k];document.title=D.title;
   try{history.replaceState(null,'',url)}catch(x){}
   v.poster=D.poster;while(v.firstChild)v.removeChild(v.firstChild);
-  setSrc(D.src,D.pos>5?D.pos:0,true);window.scrollTo(0,0);
+  setSrc(D.src,D.pos>5?D.pos:0,true);window.scrollTo(0,0);if(window.loadInpl)loadInpl();
   var q2=document.getElementById('qsel'),s2=document.getElementById('ssel'),c2=document.getElementById('csel'),a2=document.getElementById('ap');
   if(q2)q2.onchange=qs.onchange,qs=q2;if(s2)s2.onchange=ss.onchange,ss=s2;if(c2&&cs)c2.onchange=cs.onchange,cs=c2;if(a2&&ap)a2.onchange=ap.onchange,ap=a2;
   })},false);
@@ -1075,6 +1078,9 @@ def p_watch(h, s, qs):
             rows.append(c)
         side += '<h3>%s: %s</h3><div class="qsel" style="max-height:420px;overflow-y:auto;-webkit-overflow-scrolling:touch">%s</div>' % (
             T(s, 'queue'), esc(qtitle), ''.join(rows))
+    if not queue and v.get('cid') and not v.get('live'):
+        side += '<div id="inpl"></div>'
+        plpool.submit(bind(lambda: _safe(lambda: channel_playlists_index(v['cid'], *hlg(s)), None)))
     rel = v['related']
     rmore = '%srelated?c=%s' % (P, urllib.parse.quote(v['rcont'])) if v.get('rcont') else None
     side += '<h3>%s</h3>%s%s' % (T(s, 'related'), ''.join(card(s, x, row=True) for x in rel), more_btn(s, rmore) if rmore else '')
@@ -1085,6 +1091,7 @@ def p_watch(h, s, qs):
             'poster="%s" data-src="%s"%s></video><div id="pmsg"></div></div><div id="info">%s</div></div><div id="side">%s</div></div>'
             '<script type="application/json" id="pd">%s</script>') % (
         esc(poster), esc(src), (' src="%s"' % esc(src)) if src_now else '', info_html, side, esc(json.dumps(data, ensure_ascii=False)))
+    body += '<script>%s</script>' % INPL_JS
     if acc():
         body += '<script>%s</script>' % YTPL_JS
     return page(s, v['title'] + ' — Tube', body, '', data=data, scripts='<script>%s</script>' % PLAYER_JS)
@@ -1164,6 +1171,77 @@ def p_who(h, s, qs):
             '<p class="muted">%s</p><p><a class="btn" href="%swho">%s</a></p></div></div>') % (
         T(s, 'profiles'), rows, P, T(s, 'name'), T(s, 'add_profile'), T(s, 'profile_help'), P, T(s, 'done'))
     return page(s, T(s, 'profiles'), body, '')
+
+
+# ---- "this video is in the author's playlist": YouTube only tells that when the URL has &list=,
+#      so the server indexes the channel's playlists (first 30, first ~100 videos each), kept for 6 hours.
+plpool = ThreadPoolExecutor(6)
+_plidx = {}            # cid -> {'t', 'vids': {vid: [pid…]}, 'pls': {pid: {'title', 'items', 'count'}}}
+_pllocks = {}
+
+
+def channel_playlists_index(cid, hl, gl):
+    c = _plidx.get(cid)
+    if c and time.time() - c['t'] < 6 * 3600:
+        return c
+    with db.lock:
+        lk = _pllocks.setdefault(cid, threading.Lock())
+    with lk:
+        c = _plidx.get(cid)
+        if c and time.time() - c['t'] < 6 * 3600:
+            return c
+        _, pls, _ = yt.channel(cid, 'playlists', None, hl, gl)
+        pls = [x for x in pls if x['type'] == 'playlist' and x['id'].startswith(('PL', 'OL'))][:30]
+
+        def load(pl):
+            try:
+                head, its, _ = yt.playlist(pl['id'], None, hl, gl)
+                vids = [x for x in its if x['type'] == 'video']
+                return pl['id'], {'title': head.get('title') or pl['title'], 'items': vids}
+            except Exception:
+                return pl['id'], None
+        res = dict(r for r in plpool.map(load, pls) if r[1])
+        vids = {}
+        for pid, pl in res.items():
+            for x in pl['items']:
+                vids.setdefault(x['id'], []).append(pid)
+        c = {'t': time.time(), 'vids': vids, 'pls': res}
+        _plidx[cid] = c
+        if len(_plidx) > 200:
+            del _plidx[min(_plidx, key=lambda k: _plidx[k]['t'])]
+        return c
+
+
+def inpl_html(s, vid, cid):
+    c = channel_playlists_index(cid, *hlg(s))
+    pids = c['vids'].get(vid)
+    if not pids:
+        return ''
+    # the most specific playlist: the shortest one that contains the video
+    pid = min(pids, key=lambda p: len(c['pls'][p]['items']))
+    pl = c['pls'][pid]
+    ids = [x['id'] for x in pl['items']]
+    pos = ids.index(vid) + 1
+    rows = []
+    for x in pl['items']:
+        x = dict(x, list=pid)
+        h = card(s, x, row=True)
+        if x['id'] == vid:
+            h = h.replace('class="card row', 'class="card row cur', 1)
+        rows.append(h)
+    total = len(ids)
+    return ('<div class="plbox"><h3><small class="muted" style="display:block;font-weight:normal">%s</small>'
+            '<a href="%splaylist?list=%s">%s</a> <small class="muted">%d / %d</small></h3>'
+            '<div class="qsel" style="max-height:340px;overflow-y:auto;-webkit-overflow-scrolling:touch">%s</div></div>') % (
+        T(s, 'in_playlist'), P, esc(pid), esc(pl['title']), pos, total, ''.join(rows))
+
+
+INPL_JS = r'''
+window.loadInpl=function(){var b=document.getElementById('inpl');if(!b||!D.cid)return;
+ T$.xhr('GET',D.P+'api/inpl?'+T$.enc({v:D.id,c:D.cid}),null,function(s,t){if(s!=200||!t)return;b.innerHTML=t;
+  var q=b.querySelector('.qsel'),c=b.querySelector('.cur');if(q&&c)q.scrollTop=Math.max(0,c.offsetTop-q.offsetTop-60)})};
+loadInpl();
+'''
 
 
 def p_related(h, s, qs):
@@ -1759,6 +1837,12 @@ class H(BaseHTTPRequestHandler):
             if not os.path.exists(fp):
                 raise notfound()
             return self.send_file(fp, 'video/mp2t')
+        if p == 'api/inpl':
+            vid, cid = qs.get('v', ''), qs.get('c', '')
+            out = ''
+            if re.match(r'^[\w-]{11}$', vid) and re.match(r'^UC[\w-]{22}$', cid):
+                out = _safe(lambda: inpl_html(s, vid, cid), '')
+            raise R(200, out.encode())
         if p == 'api/ytpl':
             vid = qs.get('v', '')
             res = []
