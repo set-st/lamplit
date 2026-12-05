@@ -9,6 +9,7 @@ CACHE_BYTES = float(os.environ.get('TUBE_CACHE_GB', '20')) * 1e9
 CACHE_DAYS = float(os.environ.get('TUBE_CACHE_DAYS', '30'))
 MAX_ACTIVE = int(os.environ.get('TUBE_MAX_JOBS', '3'))
 CHUNK = 4 << 20
+JUMP_AHEAD = 100        # a jump download stays at most ~10 minutes (100 segments) ahead of playback
 
 jobs = {}
 jlock = threading.Lock()
@@ -27,9 +28,11 @@ def get_range(f, a, b):
             time.sleep(2 + attempt)
 
 
-def keyframe_times(f):
-    """Read the DASH index (sidx box) at the start of a YouTube stream: subsegment durations, each starting
-    with a keyframe. Returns the list of segment boundary times or None."""
+def dash_index(f):
+    """Read the DASH index (sidx box) at the start of a YouTube stream.
+    Returns {'init': bytes before sidx (ftyp+moov), 'anchor': byte offset of the first fragment,
+    'sizes': [fragment sizes], 'durs': [fragment durations, s], 'starts': [fragment start times, s]} or None.
+    Every video fragment starts with a keyframe."""
     head = get_range(f, 0, 65535)
     pos = 0
     while pos + 8 <= len(head):
@@ -46,16 +49,26 @@ def keyframe_times(f):
             b = head[pos + hdr:pos + size]
             ver = b[0]
             timescale = struct.unpack('>I', b[8:12])[0]
-            o = 12 + (8 if ver == 0 else 16)
+            if ver == 0:
+                ept, first = struct.unpack('>II', b[12:20])
+                o = 20
+            else:
+                ept, first = struct.unpack('>QQ', b[12:28])
+                o = 28
             count = struct.unpack('>H', b[o + 2:o + 4])[0]
             o += 4
-            durs = []
+            sizes, durs = [], []
             for i in range(count):
-                _, dur, sap = struct.unpack('>III', b[o + i * 12:o + i * 12 + 12])
+                ref, dur, sap = struct.unpack('>III', b[o + i * 12:o + i * 12 + 12])
+                sizes.append(ref & 0x7fffffff)
                 durs.append(dur / timescale)
             if not durs or not timescale:
                 return None
-            return durs
+            starts, t = [], ept / timescale
+            for d in durs:
+                starts.append(t)
+                t += d
+            return {'init': head[:pos], 'anchor': pos + size + first, 'sizes': sizes, 'durs': durs, 'starts': starts}
         if typ in (b'moof', b'mdat'):
             return None
         pos += size
@@ -63,19 +76,94 @@ def keyframe_times(f):
 
 
 def group(durs, target=6.0):
-    """Merge DASH subsegments into HLS segments of about `target` seconds."""
-    segs, cur = [], 0.0
-    for d in durs:
+    """Merge DASH fragments into HLS segments of about `target` seconds.
+    Returns (segment durations, index of the first fragment of every segment)."""
+    segs, first, cur, start = [], [], 0.0, 0
+    for i, d in enumerate(durs):
         cur += d
         if cur >= target:
             segs.append(cur)
-            cur = 0.0
+            first.append(start)
+            cur, start = 0.0, i + 1
     if cur > 0:
         if segs and cur < 1.0:
             segs[-1] += cur
         else:
             segs.append(cur)
-    return segs
+            first.append(start)
+    return segs, first
+
+
+def pump(ctl, f, path, start=0, prefix=b''):
+    """Download one stream in byte-range chunks into a FIFO: `prefix` first, then the file from offset `start`.
+    `ctl` has .stop, .err and .kill() (a Job or a Jump)."""
+    url, size = f['url'], f.get('filesize') or 0
+    hdr = dict(f.get('http_headers') or {})
+    pos = start
+    # Some stream URLs only become valid a few seconds after extraction ("sleep as required by the site").
+    wait = (f.get('available_at') or 0) - time.time()
+    if 0 < wait < 30:
+        time.sleep(wait + 0.5)
+    try:
+        with open(path, 'wb', buffering=0) as out:
+            if prefix:
+                out.write(prefix)
+            while not ctl.stop:
+                while getattr(ctl, 'hold', None) and ctl.hold() and not ctl.stop:
+                    time.sleep(0.5)               # a Jump waits until playback gets closer
+                end = pos + CHUNK - 1
+                if size:
+                    end = min(end, size - 1)
+                    if pos >= size:
+                        break
+                for attempt in range(4):
+                    try:
+                        h = dict(hdr)
+                        h['Range'] = 'bytes=%d-%d' % (pos, end)
+                        req = urllib.request.Request(url, headers=h)
+                        with urllib.request.urlopen(req, timeout=30) as r:
+                            data = r.read()
+                        break
+                    except urllib.error.HTTPError as e:
+                        if e.code == 416:
+                            data = b''
+                            break
+                        if attempt == 3:
+                            raise
+                        if e.code == 403:
+                            time.sleep(3)
+                    except Exception:
+                        if attempt == 3:
+                            raise
+                    time.sleep(1 + attempt)
+                if not data:
+                    break
+                out.write(data)
+                pos += len(data)
+                if not size and len(data) < end - (pos - len(data)) + 1:
+                    break
+    except BrokenPipeError:
+        pass
+    except Exception as e:
+        if not ctl.stop:
+            ctl.err = ctl.err or 'download: %s' % e
+            ctl.kill()
+
+
+def csv_names(path):
+    try:
+        with open(path) as fh:
+            return {line.split(',', 1)[0] for line in fh if line.strip()}
+    except OSError:
+        return set()
+
+
+def close_fifos(fifos):
+    for p in fifos:   # unblock a writer still waiting in open() if ffmpeg never opened its input
+        try:
+            os.close(os.open(p, os.O_RDONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
 
 
 def jdir(vid, q):
@@ -94,6 +182,9 @@ class Job:
         self.planned = 0          # segments in the pre-built VOD playlist (0: growing EVENT playlist)
         self.used = False         # a segment was requested: somebody is watching
         self.total = 0.0          # full duration (s) when the playlist is pre-built
+        self.fmt = None           # (video format, audio format, video index, audio index, segments, first fragments)
+        self.jump = None          # a second download that started at a seek position far ahead
+        self.jlock = threading.Lock()
         threading.Thread(target=self.run, daemon=True).start()
         threading.Thread(target=self.watchdog, daemon=True).start()
 
@@ -108,56 +199,6 @@ class Job:
                 self.kill()
                 return
 
-    # -- download one stream into a FIFO, chunk by chunk
-    def pump(self, f, path):
-        url, size = f['url'], f.get('filesize') or 0
-        hdr = dict(f.get('http_headers') or {})
-        pos = 0
-        # Some stream URLs only become valid a few seconds after extraction ("sleep as required by the site").
-        wait = (f.get('available_at') or 0) - time.time()
-        if 0 < wait < 30:
-            time.sleep(wait + 0.5)
-        try:
-            with open(path, 'wb', buffering=0) as out:
-                while not self.stop:
-                    end = pos + CHUNK - 1
-                    if size:
-                        end = min(end, size - 1)
-                        if pos >= size:
-                            break
-                    for attempt in range(4):
-                        try:
-                            h = dict(hdr)
-                            h['Range'] = 'bytes=%d-%d' % (pos, end)
-                            req = urllib.request.Request(url, headers=h)
-                            with urllib.request.urlopen(req, timeout=30) as r:
-                                data = r.read()
-                            break
-                        except urllib.error.HTTPError as e:
-                            if e.code == 416:
-                                data = b''
-                                break
-                            if attempt == 3:
-                                raise
-                            if e.code == 403:
-                                time.sleep(3)
-                        except Exception:
-                            if attempt == 3:
-                                raise
-                        time.sleep(1 + attempt)
-                    if not data:
-                        break
-                    out.write(data)
-                    pos += len(data)
-                    if not size and len(data) < end - (pos - len(data)) + 1:
-                        break
-        except BrokenPipeError:
-            pass
-        except Exception as e:
-            if not self.stop:
-                self.err = self.err or 'download: %s' % e
-                self.kill()
-
     def run(self):
         try:
             info = yt.stream_info(self.vid)
@@ -171,8 +212,14 @@ class Job:
             segs = None
             if a:
                 try:
-                    durs = keyframe_times(v)
-                    segs = group(durs) if durs else None
+                    vix = dash_index(v)
+                    if vix:
+                        segs, first = group(vix['durs'])
+                        try:
+                            aix = dash_index(a)
+                        except Exception:
+                            aix = None
+                        self.fmt = (v, a, vix, aix, segs, first)
                 except Exception as e:
                     print('sidx', self.vid, e, flush=True)
             if segs:
@@ -192,7 +239,8 @@ class Job:
                 p = os.path.join(self.dir, name + '.fifo')
                 os.mkfifo(p)
                 fifos.append(p)
-            cmd = ['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', fifos[0]]
+            # -copyts: keep the original timestamps, so segments made by a Jump download match these exactly
+            cmd = ['ffmpeg', '-nostdin', '-loglevel', 'error', '-copyts', '-i', fifos[0]]
             if a:
                 cmd += ['-i', fifos[1], '-map', '0:v:0', '-map', '1:a:0']
             if segs:
@@ -209,20 +257,16 @@ class Job:
                         os.path.join(self.dir, 'index.m3u8')]
             self.proc = subprocess.Popen(cmd, stderr=subprocess.PIPE)
             self.state = 'running'
-            ts = [threading.Thread(target=self.pump, args=(v, fifos[0]), daemon=True)]
+            ts = [threading.Thread(target=pump, args=(self, v, fifos[0]), daemon=True)]
             if a:
-                ts.append(threading.Thread(target=self.pump, args=(a, fifos[1]), daemon=True))
+                ts.append(threading.Thread(target=pump, args=(self, a, fifos[1]), daemon=True))
             for t in ts:
                 t.start()
             if self.stop:          # stopped while starting
                 self.kill()
             err = self.proc.stderr.read().decode('utf-8', 'replace')
             rc = self.proc.wait()
-            for p in fifos:  # unblock a writer still waiting in open() if ffmpeg never opened its input
-                try:
-                    os.close(os.open(p, os.O_RDONLY | os.O_NONBLOCK))
-                except OSError:
-                    pass
+            close_fifos(fifos)
             for t in ts:
                 t.join(5)
             for p in fifos:
@@ -248,6 +292,8 @@ class Job:
             self.state, self.err = 'error', str(e)[:300]
             yt.forget_info(self.vid)
         finally:
+            self.stop_jump()
+            shutil.rmtree(os.path.join(self.dir, 'jump'), ignore_errors=True)
             self.done_ev.set()
             if self.state in ('stopped', 'error'):
                 shutil.rmtree(self.dir, ignore_errors=True)
@@ -284,6 +330,43 @@ class Job:
             return end
         return max(0, self.segments() - 1) * 6.0
 
+    # -- seeking far ahead: a second download from that point
+    def main_next(self):
+        """Index of the first segment the sequential download has not finished yet."""
+        return len(csv_names(os.path.join(self.dir, 'list.csv'))) if self.planned else self.segments()
+
+    def seg_path(self, name):
+        """Path of a finished segment (sequential download or jump download), else None."""
+        if self.ready(name):
+            return os.path.join(self.dir, name)
+        jp = self.jump
+        if jp and name in csv_names(os.path.join(jp.dir, 'list.csv')):
+            jp.limit = max(jp.limit, int(name[1:6]) + JUMP_AHEAD)   # playback continues there: keep ahead of it
+            return os.path.join(jp.dir, name)
+        return None
+
+    def want(self, name):
+        """A segment was requested and is not ready: if it is far ahead of the download, start a jump there."""
+        if not self.fmt or self.state != 'running' or not self.fmt[3]:
+            return
+        k = int(name[1:6])
+        if k - self.main_next() < 6:            # less than ~40 s ahead: the sequential download is close
+            return
+        with self.jlock:
+            jp = self.jump
+            if jp and not jp.stop and jp.start <= k <= jp.next() + 6:
+                jp.limit = max(jp.limit, k + JUMP_AHEAD)
+                return                          # the current jump covers it
+            self.stop_jump()
+            self.jump = Jump(self, k)
+
+    def stop_jump(self):
+        jp = self.jump
+        if jp:
+            jp.stop = True
+            jp.kill()
+            self.jump = None
+
     def ready(self, name):
         """Is segment `name` completely written?"""
         if self.state == 'done':
@@ -296,6 +379,88 @@ class Job:
                 return False
         n = int(name[1:6])
         return os.path.exists(os.path.join(self.dir, 's%05d.ts' % (n + 1)))
+
+
+class Jump:
+    """Download from segment `start` onwards (video and audio from the fragments covering it, after the init
+    header), remux into the same numbered segments in <job>/jump/. Ends when the sequential download catches up."""
+    def __init__(self, job, start):
+        self.job, self.start = job, start
+        self.dir = os.path.join(job.dir, 'jump')
+        self.stop, self.err, self.proc = False, '', None
+        self.limit = start + JUMP_AHEAD      # make segments up to here; requests move it forward
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def kill(self):
+        p = self.proc
+        if p and p.poll() is None:
+            try:
+                p.kill()
+            except Exception:
+                pass
+
+    def hold(self):
+        return self.next() > self.limit
+
+    def next(self):
+        names = csv_names(os.path.join(self.dir, 'list.csv'))
+        return max([int(n[1:6]) for n in names] or [self.start - 1]) + 1
+
+    def run(self):
+        job = self.job
+        v, a, vix, aix, segs, first = job.fmt
+        k = self.start
+        shutil.rmtree(self.dir, ignore_errors=True)
+        os.makedirs(self.dir)
+        fifos = [os.path.join(self.dir, 'v.fifo'), os.path.join(self.dir, 'a.fifo')]
+        for p in fifos:
+            os.mkfifo(p)
+        try:
+            fv = first[k]
+            t0 = vix['starts'][fv]
+            voff = vix['anchor'] + sum(vix['sizes'][:fv])
+            fa = max([i for i, st in enumerate(aix['starts']) if st <= t0 + 0.001] or [0])
+            aoff = aix['anchor'] + sum(aix['sizes'][:fa])
+            cuts, t = [], 0.0
+            for d in segs[:-1]:
+                t += d
+                cuts.append(t - 0.05)
+            cmd = ['ffmpeg', '-nostdin', '-loglevel', 'error', '-copyts', '-i', fifos[0], '-copyts', '-i', fifos[1],
+                   # -ss drops the audio before the jump point; output -ss also shifts timestamps, -output_ts_offset undoes it
+                   '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', '-ss', '%.3f' % max(0, t0 - 0.05),
+                   '-output_ts_offset', '%.3f' % max(0, t0 - 0.05),
+                   '-f', 'segment', '-segment_format', 'mpegts', '-segment_start_number', str(k),
+                   # segment_times is indexed by the absolute segment number (segment_start_number counts too)
+                   '-segment_times', ','.join('%.3f' % c for c in cuts) or '999999',
+                   '-segment_list', os.path.join(self.dir, 'list.csv'), '-segment_list_type', 'csv',
+                   os.path.join(self.dir, 's%05d.ts')]
+            self.proc = subprocess.Popen(cmd, stderr=subprocess.PIPE)
+            ts = [threading.Thread(target=pump, args=(self, v, fifos[0], voff, vix['init']), daemon=True),
+                  threading.Thread(target=pump, args=(self, a, fifos[1], aoff, aix['init']), daemon=True)]
+            for t_ in ts:
+                t_.start()
+            threading.Thread(target=self.watch, daemon=True).start()
+            err = self.proc.stderr.read().decode('utf-8', 'replace')
+            self.proc.wait()
+            if err.strip() and not self.stop:
+                print('jump', job.vid, k, err.strip()[-200:], flush=True)
+        except Exception as e:
+            print('jump', job.vid, k, e, flush=True)
+        finally:
+            close_fifos(fifos)
+            for p in fifos:
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+
+    def watch(self):
+        """Stop when the sequential download has reached what this one has made (it then serves the rest)."""
+        while not self.stop and self.proc and self.proc.poll() is None:
+            time.sleep(2)
+            if self.job.state != 'running' or self.job.main_next() >= self.next():
+                self.stop = True
+                self.kill()
 
 
 def cached(vid, q):

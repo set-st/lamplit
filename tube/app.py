@@ -140,6 +140,7 @@ TEXT = {
     'loading': ('Завантаження…', 'Loading…', 'Загрузка…'),
     'dl_server': ('Відео ще завантажується на сервер', 'The video is still downloading to the server', 'Видео ещё загружается на сервер'),
     'dl_to': ('до', 'to', 'до'),
+    'jump': ('Завантажую з місця перемотки…', 'Downloading from the seek position…', 'Загружаю с места перемотки…'),
     'local': ('На сервері (локально)', 'On the server (local)', 'На сервере (локально)'),
     'units': ('с|хв|год|дн|тиж|міс|р', 's|min|h|d|w|mo|y', 'с|мин|ч|дн|нед|мес|г'),
 }
@@ -670,7 +671,9 @@ var pw=document.getElementById('pwait'),wT=null,pT=null,target=0,busy=false;
 function fmt(t){t=Math.floor(t);var h=Math.floor(t/3600),m=Math.floor(t/60)%60,s=t%60;return (h?h+':'+(m<10?'0':''):'')+m+':'+(s<10?'0':'')+s}
 function poll(){clearTimeout(pT);if(!busy)return;
  X('GET',D.P+'api/status?'+E({v:D.id,q:D.q}),null,function(st,t){if(!busy)return;var j={};try{j=JSON.parse(t)}catch(e){}
-  if(j.state=='running'&&j.dur&&target>j.ready_t+1)
+  if(j.jump_from!=null&&target>=j.jump_from-1)
+   pw.innerHTML='<b>'+(target>j.jump_t+1?D.t.jump:D.t.loading)+'</b>';
+  else if(j.state=='running'&&j.dur&&target>j.ready_t+1)
    pw.innerHTML='<b>'+D.t.dlsrv+'</b>'+fmt(j.ready_t)+' / '+fmt(j.dur)+' &middot; '+D.t.dlto+' '+fmt(target)+' ('+Math.floor(100*j.ready_t/j.dur)+'%)';
   else pw.innerHTML='<b>'+D.t.loading+'</b>';
   pT=setTimeout(poll,1500)})}
@@ -1177,7 +1180,7 @@ def p_watch(h, s, qs):
     side += '<h3>%s</h3>%s%s' % (T(s, 'related'), ''.join(card(s, x, row=True) for x in rel), more_btn(s, rmore) if rmore else '')
     data = {'id': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid'], 'pos': pos, 'len': e.get('len', 0),
             'q': q, 'sp': s['sp'], 'ap': s['ap'], 'next': nxt, 'live': v['live'], 'src': src, 'poster': poster,
-            't': {'err': T(s, 'err'), 'retry': T(s, 'retry'), 'prep': T(s, 'prep'), 'loading': T(s, 'loading'), 'dlsrv': T(s, 'dl_server'), 'dlto': T(s, 'dl_to'), 'cc': T(s, 'captions') + ': ' + T(s, 'off')}}
+            't': {'err': T(s, 'err'), 'retry': T(s, 'retry'), 'prep': T(s, 'prep'), 'loading': T(s, 'loading'), 'dlsrv': T(s, 'dl_server'), 'dlto': T(s, 'dl_to'), 'jump': T(s, 'jump'), 'cc': T(s, 'captions') + ': ' + T(s, 'off')}}
     body = ('<div id="wt"><div id="main"><div id="pw"><video id="v" controls preload="none" webkit-playsinline playsinline '
             'poster="%s" data-src="%s"%s></video><div id="pmsg"></div><div id="pwait"></div></div><div id="info">%s</div></div><div id="side">%s</div></div>'
             '<script type="application/json" id="pd">%s</script>') % (
@@ -1997,6 +2000,11 @@ class H(BaseHTTPRequestHandler):
             j = stream.jobs.get((qs.get('v', ''), int(qs.get('q', '0') or 0)))
             st = {'state': j.state, 'err': j.err, 'seg': j.segments(), 'ready_t': round(j.ready_time(), 1),
                   'dur': round(j.total, 1)} if j else {'state': 'none'}
+            jp = j.jump if j else None
+            if jp and j.fmt:                    # a download from the seek position is running
+                segs = j.fmt[4]
+                st['jump_from'] = round(sum(segs[:jp.start]), 1)
+                st['jump_t'] = round(sum(segs[:jp.next()]), 1)
             raise R(200, json.dumps(st).encode(), 'application/json')
         raise notfound()
 
@@ -2014,12 +2022,17 @@ class H(BaseHTTPRequestHandler):
                     if j.state == 'error':
                         raise R(502, j.err.encode(), 'text/plain')
                 else:
+                    j.touched, j.used = time.time(), True
                     t0 = time.time()
-                    while not j.ready(name) and j.state in ('starting', 'running') and time.time() - t0 < 100:
+                    fp = j.seg_path(name)
+                    if not fp:
+                        j.want(name)                  # far ahead of the download: start downloading from there
+                    while not fp and j.state in ('starting', 'running') and time.time() - t0 < 100:
                         time.sleep(0.25)
+                        fp = j.seg_path(name)
+                    if fp:
+                        return self.send_file(fp, 'video/mp2t')
                 j.touched = time.time()
-                if name != 'index.m3u8':
-                    j.used = True
                 d = j.dir
         fp = os.path.join(d, name)
         if name == 'index.m3u8':

@@ -195,12 +195,29 @@ When ffmpeg finishes successfully, a `done` file marks the directory as a comple
 If the `sidx` index cannot be read, the server falls back to ffmpeg's HLS muxer with a growing EVENT
 playlist (segments are then "ready" once the next one exists).
 
-### 5. Serving
+### 5. Seeking far ahead: a second download
+
+The main download goes from the beginning. When the player asks for a segment more than ~40 s beyond it (a seek
+or a chapter link), a **jump download** starts right at that point, in parallel (`stream.Jump`):
+
+- the `sidx` indexes of the video and audio streams give the byte offset of the fragment where that segment starts
+  (`dash_index()`); the jump feeds ffmpeg the stream's init header (`ftyp` + `moov`) followed by the bytes from that
+  offset, so ffmpeg sees a valid fragmented MP4 whose fragments keep their original timestamps (`tfdt`);
+- ffmpeg remuxes it with the same cut list, `-segment_start_number` and `-copyts` (output `-ss` drops the audio that
+  starts before the point, `-output_ts_offset` keeps the timestamps absolute), into `<cache dir>/jump/`; the segments
+  are numbered and timed like the ones the main download will make later, so the player cannot tell them apart;
+- the jump stays at most ~10 minutes (100 segments) ahead of what is being played and pauses otherwise; it stops
+  when the main download catches up, and a new far seek replaces it. When the video is complete the `jump/`
+  directory is removed.
+
+A seek to two hours into a three-hour video that was opened seconds earlier resumes in about 2 s.
+
+### 6. Serving
 
 - `GET /tube/hls/<id>/<q>/index.m3u8`: starts the job if needed and waits (up to 45 s) until the
   playlist exists, then returns it.
-- `GET /tube/hls/<id>/<q>/sNNNNN.ts`: waits (up to 100 s) until that segment is ready, then sends it
-  (Range requests are supported). A seek far ahead waits only until the download reaches that point.
+- `GET /tube/hls/<id>/<q>/sNNNNN.ts`: sends the segment from the main download or the jump download, starting
+  a jump if it is far ahead; waits up to 100 s (Range requests are supported).
 - Finished videos are served straight from the cache directory.
 
 ## The player in the browser
@@ -423,7 +440,6 @@ du -sh tube-data/cache tube-data/img         # cache sizes
 | Captions in another language are missing | Only original-language automatic captions are offered (auto-translation → HTTP 429) |
 | Settings show "Cookies do not work" | Cookies expired or the account was signed out: export and upload them again |
 | A video takes long to start | Extraction 3–5 s, plus up to ~6 s of `available_at` wait, plus the first segment |
-| Seeking far ahead in a long new video waits | The download has not reached that point yet (about 6 MB/s) |
 
 Testing without the iPad: headless Chromium from the panel image works well, for example
 `docker run --rm --network browservice_default --entrypoint chromium ha-vnc-panel:local --headless --no-sandbox --screenshot=/o/x.png --window-size=768,1024 http://proxy:8080/tube/`
@@ -432,7 +448,6 @@ Testing without the iPad: headless Chromium from the panel image works well, for
 ## Limitations
 
 - Personal recommendations need the account mode; without it the home page is built locally.
-- The download is sequential: seeking far ahead in a long video that is not cached waits for the download.
 - Auto-translated captions are unavailable; live chat, community posts and members-only videos
   are not supported.
 - Age-restricted videos need the account mode.
