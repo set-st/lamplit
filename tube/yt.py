@@ -1,5 +1,5 @@
 """YouTube data: InnerTube (search, channels, playlists, video page, comments), RSS feeds, yt-dlp streams."""
-import gzip, json, re, threading, time, urllib.parse, urllib.request
+import gzip, hashlib, json, os, re, shutil, tempfile, threading, time, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
 UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -41,19 +41,88 @@ class Cache:
 _it_cache = Cache(600, 400)
 
 
-def innertube(ep, body, hl='uk', gl='UA', cache=True):
+# ---------------------------------------------------------------- Google account via cookies.txt
+COOKIES = os.environ.get('TUBE_COOKIES', '/data/cookies.txt')
+_ck = {'mtime': None, 'jar': {}}
+
+
+def cookie_jar():
+    """name -> value for youtube.com cookies from a Netscape cookies.txt (re-read when the file changes)."""
+    try:
+        mt = os.path.getmtime(COOKIES)
+    except OSError:
+        _ck.update(mtime=None, jar={})
+        return {}
+    if mt != _ck['mtime']:
+        jar = {}
+        now = time.time()
+        with open(COOKIES, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                if line.startswith('#HttpOnly_'):
+                    line = line[10:]
+                elif line.startswith('#') or not line.strip():
+                    continue
+                parts = line.rstrip('\r\n').split('\t')
+                if len(parts) < 7:
+                    continue
+                dom, _, _, _, exp, name, value = parts[:7]
+                if not dom.lstrip('.').endswith('youtube.com'):
+                    continue
+                try:
+                    if int(exp or 0) and int(exp) < now:
+                        continue
+                except ValueError:
+                    pass
+                jar[name] = value
+        _ck.update(mtime=mt, jar=jar)
+    return _ck['jar']
+
+
+AUTH = {'ok': False}   # set by the app once the cookies are confirmed to work
+
+
+def logged_in():
+    j = cookie_jar()
+    return bool(j.get('SAPISID') or j.get('__Secure-3PAPISID'))
+
+
+def auth_headers(force=False):
+    if not (AUTH['ok'] or force):
+        return {}
+    j = cookie_jar()
+    if not (j.get('SAPISID') or j.get('__Secure-3PAPISID')):
+        return {}
+    ts = str(int(time.time()))
+    origin = 'https://www.youtube.com'
+    parts = []
+    for name, scheme in (('SAPISID', 'SAPISIDHASH'), ('__Secure-1PAPISID', 'SAPISID1PHASH'),
+                         ('__Secure-3PAPISID', 'SAPISID3PHASH')):
+        val = j.get(name) or (j.get('__Secure-3PAPISID') if name == 'SAPISID' else None)
+        if val:
+            parts.append('%s %s_%s' % (scheme, ts, hashlib.sha1(('%s %s %s' % (ts, val, origin)).encode()).hexdigest()))
+    return {'Cookie': '; '.join('%s=%s' % kv for kv in j.items()), 'Authorization': ' '.join(parts),
+            'X-Origin': origin, 'X-Goog-AuthUser': '0'}
+
+
+def clear_cache():
+    with _it_cache.lock:
+        _it_cache.d.clear()
+
+
+def innertube(ep, body, hl='uk', gl='UA', cache=True, force_auth=False):
     body = dict(body)
     body['context'] = {'client': {'clientName': 'WEB', 'clientVersion': WEB_VERSION, 'hl': hl, 'gl': gl}}
-    key = ep + json.dumps(body, sort_keys=True)
+    auth = auth_headers(force_auth)
+    key = ('A' if auth else '') + ep + json.dumps(body, sort_keys=True)
     if cache:
         v = _it_cache.get(key)
         if v is not None:
             return v
     d = json.loads(http('https://www.youtube.com/youtubei/v1/' + ep + '?prettyPrint=false',
                         json.dumps(body).encode(),
-                        {'Content-Type': 'application/json', 'X-Youtube-Client-Name': '1',
-                         'X-Youtube-Client-Version': WEB_VERSION,
-                         'Origin': 'https://www.youtube.com'}))
+                        dict({'Content-Type': 'application/json', 'X-Youtube-Client-Name': '1',
+                              'X-Youtube-Client-Version': WEB_VERSION,
+                              'Origin': 'https://www.youtube.com'}, **auth)))
     return _it_cache.put(key, d) if cache else d
 
 
@@ -424,6 +493,9 @@ def video_page(vid, esc, plist=None, hl='uk', gl='UA'):
          'subs': txt(own.get('subscriberCountText')),
          'desc': _desc_html(sec.get('attributedDescription'), vid, esc),
          'live': bool(find1(pri, 'isLive') or 'videoViewCountRenderer' in pri and find1(pri, 'isLive', False))}
+    sb = find1(sec, 'subscribeButtonRenderer', {}) or {}
+    v['subscribed'] = sb.get('subscribed') if 'subscribed' in sb else find1(d.get('frameworkUpdates', {}), 'subscribed')
+    v['liked'] = find1(pri, 'likeStatus') == 'LIKE' 
     # chapters
     ch = []
     for m in find(d.get('engagementPanels', []), 'macroMarkersListItemRenderer'):
@@ -546,8 +618,22 @@ def stream_info(vid):
         import yt_dlp
         opts = {'quiet': True, 'no_warnings': True, 'skip_download': True, 'noplaylist': True,
                 'socket_timeout': 20}
-        with yt_dlp.YoutubeDL(opts) as y:
-            info = y.extract_info('https://www.youtube.com/watch?v=' + vid, download=False)
+        tmp = None
+        if logged_in() and AUTH['ok']:
+            # a private copy: yt-dlp writes cookies back on exit, parallel extractions must not clash
+            fd, tmp = tempfile.mkstemp(suffix='.txt')
+            os.close(fd)
+            shutil.copyfile(COOKIES, tmp)
+            opts.update(cookiefile=tmp, mark_watched=True)   # also adds the video to the YouTube history
+        try:
+            with yt_dlp.YoutubeDL(opts) as y:
+                info = y.extract_info('https://www.youtube.com/watch?v=' + vid, download=False)
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
         keep = {k: info.get(k) for k in ('id', 'title', 'duration', 'is_live', 'live_status', 'formats',
                                          'subtitles', 'automatic_captions', 'language', 'channel', 'channel_id')}
         return _info_cache.put(vid, keep)
@@ -613,4 +699,74 @@ def subtitle_tracks(info, ui_lang):
                 if lang != (orig + '-orig' if has_orig else orig):
                     continue
             out.append({'l': lang, 'auto': kind == 'auto', 'name': vtt.get('name') or lang, 'url': vtt['url']})
+    return out
+
+
+# ---------------------------------------------------------------- account features (need cookies)
+def account(hl='uk', gl='UA'):
+    """{'name', 'handle', 'thumb'} of the signed-in account or None."""
+    if not logged_in():
+        return None
+    try:
+        d = innertube('account/account_menu', {}, hl, gl, cache=False, force_auth=True)
+    except Exception as e:
+        return {'error': str(e)}
+    h = find1(d, 'activeAccountHeaderRenderer')
+    if not h:
+        return {'error': 'not signed in (cookies expired?)'}
+    return {'name': txt(h.get('accountName')), 'handle': txt(h.get('channelHandle')),
+            'thumb': thumb_url(h.get('accountPhoto'))}
+
+
+def feed(browse_id, cont=None, hl='uk', gl='UA'):
+    """Personal feeds: FEwhat_to_watch (home), FEsubscriptions, FEhistory, VLWL, VLLL, FEchannels, FEplaylist_aggregation."""
+    if cont:
+        d = innertube('browse', {'continuation': cont}, hl, gl, cache=False)
+        return items(d.get('onResponseReceivedActions') or d)
+    d = innertube('browse', {'browseId': browse_id}, hl, gl, cache=False)
+    return items(d.get('contents'))
+
+
+def subscribed_channels(hl='uk', gl='UA'):
+    out, cont, n = [], None, 0
+    while n < 20:
+        its, cont = feed('FEchannels', cont, hl, gl)
+        out += [x for x in its if x['type'] == 'channel']
+        n += 1
+        if not cont:
+            break
+    return out
+
+
+def act(ep, body):
+    d = innertube(ep, body, cache=False)
+    clear_cache()
+    return d
+
+
+def subscribe(cid, on):
+    return act('subscription/subscribe' if on else 'subscription/unsubscribe', {'channelIds': [cid]})
+
+
+def like(vid, on):
+    return act('like/like' if on else 'like/removelike', {'target': {'videoId': vid}})
+
+
+def playlist_edit(pid, vid, on):
+    a = {'action': 'ACTION_ADD_VIDEO', 'addedVideoId': vid} if on else \
+        {'action': 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', 'removedVideoId': vid}
+    return act('browse/edit_playlist', {'playlistId': pid, 'actions': [a]})
+
+
+def my_playlists(vid, hl='uk', gl='UA'):
+    """Own playlists for the "add to playlist" menu: [(id, title, contains_video)]."""
+    d = innertube('playlist/get_add_to_playlist', {'videoIds': [vid]}, hl, gl, cache=False)
+    out = []
+    for r in find(d, 'playlistAddToOptionRenderer'):
+        out.append((r.get('playlistId'), txt(r.get('title')), r.get('containsSelectedVideos') == 'ALL'))
+    if not out:
+        for r in find(d, 'listItemViewModel'):
+            pid = find1(r, 'playlistId')
+            if pid:
+                out.append((pid, txt(r.get('title')), bool(find1(r, 'isSelected', False))))
     return out

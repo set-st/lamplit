@@ -45,7 +45,11 @@ Everything runs with one command via Docker Compose on a home Linux server.
 - no Google account needed; the server downloads the video with [yt-dlp](https://github.com/yt-dlp/yt-dlp) and remuxes it
   (no re-encoding) into HLS with H.264 + AAC, which iOS 8 plays natively with sound and hardware decoding;
   the full-length playlist is ready within seconds, so seeking works while the rest is still downloading;
-- quality 360p–1080p, playback speed, autoplay of the next video, works full-screen from the home screen.
+- quality 360p–1080p, playback speed, autoplay of the next video, works full-screen from the home screen;
+- optional sign-in to your YouTube account: upload a `cookies.txt` exported from a desktop browser in Settings
+  (it can be replaced or deleted there at any time). Then the home page shows YouTube's own recommendations, and
+  subscriptions, history, watch later, liked videos, your playlists, subscribe/like/add-to-playlist actions and
+  the watch history go through your account. Without cookies, or when they expire, everything works locally as before.
 
 **Home Assistant panel for an old iPad**
 - `vnc-panel`: Chromium in kiosk mode on a virtual screen + a VNC server. The iPad connects with any VNC
@@ -139,7 +143,7 @@ Data (not part of the repository):
 | `reader-data/` | `progress.json` (reading positions), `marks.json` (bookmarks and quotes), `thumbs/` (cover cache) |
 | `vnc-data/` | browser profile of the panel (Home Assistant login) |
 | `web-data/` | profile of the VNC web browser (tabs, logins, downloads) |
-| `tube-data/` | `user.json` (subscriptions, history, lists), `cache/` (videos, size-limited), `img/` (thumbnails) |
+| `tube-data/` | `cookies.txt` (optional YouTube sign-in), `user.json` (subscriptions, history, lists), `cache/` (videos, size-limited), `img/` (thumbnails) |
 | `data/` | browser profile of Browservice |
 
 ## Configuration

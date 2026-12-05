@@ -89,6 +89,28 @@ TEXT = {
     'chips': ('Музика|Новини|Ігри|Фільми|Наука|Подкасти|Спорт|Кулінарія|Подорожі|Технології',
               'Music|News|Gaming|Movies|Science|Podcasts|Sports|Cooking|Travel|Technology',
               'Музыка|Новости|Игры|Фильмы|Наука|Подкасты|Спорт|Кулинария|Путешествия|Технологии'),
+    'account': ('Обліковий запис YouTube', 'YouTube account', 'Аккаунт YouTube'),
+    'acc_help': ('Вхід через cookies: на комп’ютері увійдіть у YouTube у браузері, експортуйте cookies у файл cookies.txt '
+                 '(розширення «Get cookies.txt LOCALLY» для Chrome/Firefox) і завантажте його сюди. Краще окремий обліковий запис: '
+                 'Google іноді обмежує акаунти, що користуються такими програмами. Файл зберігається лише на вашому сервері.',
+                 'Sign-in via cookies: sign in to YouTube in a desktop browser, export cookies to cookies.txt '
+                 '(e.g. the “Get cookies.txt LOCALLY” extension for Chrome/Firefox) and upload it here. A separate account is safer: '
+                 'Google sometimes restricts accounts used with such tools. The file stays on your server only.',
+                 'Вход через cookies: на компьютере войдите в YouTube в браузере, выгрузите cookies в файл cookies.txt '
+                 '(расширение «Get cookies.txt LOCALLY» для Chrome/Firefox) и загрузите его сюда. Лучше отдельный аккаунт: '
+                 'Google иногда ограничивает аккаунты, которые пользуются такими программами. Файл хранится только на вашем сервере.'),
+    'acc_in': ('Ви увійшли як', 'Signed in as', 'Вы вошли как'),
+    'acc_none': ('Вхід не виконано', 'Not signed in', 'Вход не выполнен'),
+    'acc_bad': ('Cookies не підходять', 'Cookies do not work', 'Cookies не подходят'),
+    'acc_upload': ('Завантажити cookies', 'Upload cookies', 'Загрузить cookies'),
+    'acc_replace': ('Замінити cookies', 'Replace cookies', 'Заменить cookies'),
+    'acc_remove': ('Вийти (видалити cookies)', 'Sign out (delete cookies)', 'Выйти (удалить cookies)'),
+    'acc_saved': ('Cookies збережено', 'Cookies saved', 'Cookies сохранены'),
+    'acc_invalid': ('Це не схоже на cookies YouTube (потрібен формат Netscape cookies.txt або JSON з youtube.com)',
+                    'This does not look like YouTube cookies (Netscape cookies.txt or JSON with youtube.com is needed)',
+                    'Это не похоже на cookies YouTube (нужен формат Netscape cookies.txt или JSON с youtube.com)'),
+    'ytpl': ('Плейлисти YouTube', 'YouTube playlists', 'Плейлисты YouTube'),
+    'local': ('На сервері (локально)', 'On the server (local)', 'На сервере (локально)'),
     'units': ('с|хв|год|дн|тиж|міс|р', 's|min|h|d|w|mo|y', 'с|мин|ч|дн|нед|мес|г'),
 }
 LANGS = ('uk', 'en', 'ru')
@@ -431,6 +453,14 @@ document.addEventListener('click',function(e){var b=closest(e.target,'box');
 })();
 '''
 
+YTPL_JS = r'''
+(function(){var X=window.T$.xhr;X('GET',D.P+'api/ytpl?v='+D.id,null,function(s,t){var a=[];try{a=JSON.parse(t)}catch(e){}
+ var sel=document.getElementById('addl'),nw=sel&&sel.querySelector('option[value=_new]');
+ for(var i=0;i<a.length;i++){var p=a[i];
+  if(p.id=='WL'){var b=document.querySelector('.tg[data-p*="\\"wl\\""]');if(b&&p.on&&b.className.indexOf(' on')<0){b.className+=' on';b.innerHTML=b.getAttribute('data-on')}continue}
+  if(!sel)continue;var o=document.createElement('option');o.value='yt:'+p.id;o.text=(p.on?'\u2713 ':'')+p.title;o.setAttribute('data-on',p.on?'1':'0');sel.insertBefore(o,nw)}})})();
+'''
+
 PLAYER_JS = r'''
 (function(){
 var D=window.D,v=document.getElementById('v'),msg=document.getElementById('pmsg');
@@ -574,16 +604,91 @@ def sub_feed(s, limit=60, offset=0):
     return out, len(allv) > offset + limit
 
 
+_subc = {'t': 0, 'list': [], 'ids': set()}
+
+
+def yt_subs(s, force=False):
+    """Channels the YouTube account is subscribed to (cached 10 min)."""
+    if force or time.time() - _subc['t'] > 600:
+        lst = _safe(lambda: yt.subscribed_channels(*hlg(s)), None)
+        if lst is not None:
+            _subc.update(t=time.time(), list=lst, ids={x['id'] for x in lst})
+    return _subc['list']
+
+
+_accc = {'t': 0, 'ok': False, 'mt': None}
+
+
+def acc():
+    """Signed in with working cookies? (checked against YouTube, cached for 10 minutes)"""
+    if not yt.logged_in():
+        yt.AUTH['ok'] = False
+        return False
+    mt = os.path.getmtime(yt.COOKIES)
+    if mt != _accc['mt'] or time.time() - _accc['t'] > 600:
+        a = _safe(lambda: yt.account(), None)
+        _accc.update(t=time.time(), mt=mt, ok=bool(a and not a.get('error')))
+        if yt.AUTH['ok'] != _accc['ok']:
+            yt.AUTH['ok'] = _accc['ok']
+            yt.clear_cache()
+    return _accc['ok']
+
+
+YT_FEEDS = {'FEwhat_to_watch': 'rec', 'FEsubscriptions': 'newsubs', 'FEhistory': 'history', 'VLWL': 'wl', 'VLLL': 'likes',
+            'FEplaylist_aggregation': 'ytpl', 'FElibrary': 'library'}
+
+
+def p_ytfeed(h, s, qs, bid):
+    if bid not in YT_FEEDS:
+        return notfound()
+    its, cont = yt.feed(bid, qs.get('c'), *hlg(s))
+    if bid in ('VLWL', 'VLLL'):
+        for v in its:
+            v['list'] = bid[2:]
+    more = '%syt/%s?c=%s' % (P, bid, urllib.parse.quote(cont)) if cont else None
+    if qs.get('frag') or qs.get('c'):
+        return frag(''.join(card(s, v) for v in its) + (more_btn(s, more) if more else ''))
+    extra = ''
+    if bid in ('VLWL', 'VLLL') and its:
+        extra = '<div class="pad"><a class="btn red" href="%swatch?v=%s&amp;list=%s">&#9654; %s</a></div>' % (
+            P, its[0]['id'], bid[2:], T(s, 'playall'))
+    return page(s, T(s, YT_FEEDS[bid]), '<h2>%s</h2>%s%s' % (T(s, YT_FEEDS[bid]), extra, grid(s, its, more)),
+                'subs' if bid == 'FEsubscriptions' else ('home' if bid == 'FEwhat_to_watch' else 'library'))
+
+
+def yt_section(s, bid, title_key, limit=12, row=False):
+    its, cont = _safe(lambda: yt.feed(bid, None, *hlg(s)), ([], None))
+    if bid in ('VLWL', 'VLLL'):
+        for v in its:
+            v['list'] = bid[2:]
+    if not its:
+        return ''
+    head = '<h2>%s <a class="all" href="%syt/%s">%s</a></h2>' % (T(s, title_key), P, bid, T(s, 'all'))
+    if row:
+        return head + '<div class="hrow">%s</div>' % ''.join(card(s, v) for v in its[:limit])
+    return head + grid(s, its[:limit])
+
+
 def p_home(h, s, qs):
     body = []
     hist = sorted(db.d['hist'].values(), key=lambda e: -e.get('ts', 0))
     cont = [dict(e, type='video') for e in hist if e.get('len') and 20 < e.get('pos', 0) < e['len'] - 30][:12]
     if cont:
         body.append('<h2>%s</h2><div class="hrow">%s</div>' % (T(s, 'cont'), ''.join(card(s, v) for v in cont)))
-    if db.d['subs']:
+    ytrec = []
+    if acc():
+        ytrec, rc = _safe(lambda: yt.feed('FEwhat_to_watch', None, *hlg(s)), ([], None))
+        ytrec = [x for x in ytrec if x['type'] != 'channel']
+        sec = yt_section(s, 'FEsubscriptions', 'newsubs', 12)
+        if sec:
+            body.append(sec)
+        if ytrec:
+            more = '%syt/FEwhat_to_watch?c=%s' % (P, urllib.parse.quote(rc)) if rc else None
+            body.append('<h2>%s</h2>%s' % (T(s, 'rec'), grid(s, ytrec, more)))
+    elif db.d['subs']:
         fv, _ = sub_feed(s, 12)
         body.append('<h2>%s <a class="all" href="%sfeed">%s</a></h2>%s' % (T(s, 'newsubs'), P, T(s, 'all'), grid(s, fv)))
-    rec = recommended(s) if hist else []
+    rec = recommended(s) if hist and not ytrec else []
     if rec:
         body.append('<h2>%s</h2>%s' % (T(s, 'rec'), grid(s, rec)))
     chips = ''.join('<a href="%ssearch?q=%s">%s</a>' % (P, urllib.parse.quote(c), esc(c)) for c in T(s, 'chips').split('|'))
@@ -628,8 +733,14 @@ def p_search(h, s, qs):
     return page(s, q + ' — Tube', body, '', data={'sq': q})
 
 
-def sub_btn(s, cid, title, thumb):
-    on = cid in db.d['subs']
+def sub_btn(s, cid, title, thumb, state=None):
+    if state is not None:
+        on = bool(state)
+    elif acc():
+        yt_subs(s)
+        on = cid in _subc['ids']
+    else:
+        on = cid in db.d['subs']
     return '<a href="#" class="btn red tg%s" data-a="sub" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
         ' on' if on else '', esc(json.dumps({'cid': cid, 'title': title, 'thumb': thumb})),
         esc(T(s, 'subscribed')), esc(T(s, 'subscribe')), T(s, 'subscribed' if on else 'subscribe'))
@@ -762,10 +873,12 @@ def p_watch(h, s, qs):
 
     def tgl(key, label, on_label=None):
         on = in_l(db.d['lists'][key]['items'])
+        if key == 'likes' and acc() and v.get('liked') is not None:
+            on = v['liked']
         return '<a href="#" class="btn tg%s" data-a="list" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
             ' on' if on else '', esc(json.dumps(dict(meta, key=key))), esc(on_label or label), esc(label), on_label if on and on_label else label)
     my = [(k, L) for k, L in db.d['lists'].items() if k not in ('wl', 'likes')]
-    addsel = '<select class="btn" id="addl" onchange="var o=this,n=\'\';if(!o.value)return;if(o.value==\'_new\'){n=prompt(\'%s\');if(!n){o.value=\'\';return}}T$.xhr(\'POST\',D.P+\'api/list\',T$.enc({key:o.value,name:n,on:1,id:D.id,title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||\'\'}),function(st){if(st==200){o.options[o.selectedIndex].text=\'&#10003; \'+o.options[o.selectedIndex].text}o.value=\'\'})"><option value="">%s</option>%s<option value="_new">+ %s</option></select>' % (
+    addsel = '<select class="btn" id="addl" onchange="var o=this,n=\'\',op=o.options[o.selectedIndex],on=op.getAttribute(\'data-on\')==\'1\'?0:1;if(!o.value)return;if(o.value==\'_new\'){n=prompt(\'%s\');if(!n){o.value=\'\';return}}T$.xhr(\'POST\',D.P+\'api/list\',T$.enc({key:o.value,name:n,on:on,id:D.id,title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||\'\'}),function(st){if(st==200&&o.value!=\'_new\'){op.setAttribute(\'data-on\',on?\'1\':\'0\');op.text=(on?\'&#10003; \':\'\')+op.text.replace(/^\\u2713 /,\'\')}o.value=\'\'})"><option value="">%s</option>%s<option value="_new">+ %s</option></select>' % (
         T(s, 'name'), T(s, 'addto'), ''.join('<option value="%s">%s</option>' % (esc(k), esc(L['name'])) for k, L in my), T(s, 'newl'))
     try:
         info = yt._info_cache.get(vid)
@@ -798,7 +911,7 @@ def p_watch(h, s, qs):
                  '<div class="box"><div class="d">%s</div></div>%s%s') % (
         esc(v['title']), esc(stats), (' · &#128077; ' + esc(v['likes'])) if v['likes'] else '', ctl,
         P, esc(v['cid']), esc(img(v['chthumb'])), P, esc(v['cid']), esc(v['ch']), esc(v['subs']),
-        sub_btn(s, v['cid'], v['ch'], v['chthumb']),
+        sub_btn(s, v['cid'], v['ch'], v['chthumb'], v.get('subscribed') if acc() else None),
         tgl('likes', '&#128077; ' + T(s, 'like')), tgl('wl', '&#9719; ' + T(s, 'wl')), addsel,
         v['desc'], chap, comments)
     side = ''
@@ -821,6 +934,8 @@ def p_watch(h, s, qs):
             'poster="%s" data-src="%s"%s></video><div id="pmsg"></div></div><div id="info">%s</div></div><div id="side">%s</div></div>'
             '<script type="application/json" id="pd">%s</script>') % (
         esc(poster), esc(src), (' src="%s"' % esc(src)) if src_now else '', info_html, side, esc(json.dumps(data, ensure_ascii=False)))
+    if acc():
+        body += '<script>%s</script>' % YTPL_JS
     return page(s, v['title'] + ' — Tube', body, '', data=data, scripts='<script>%s</script>' % PLAYER_JS)
 
 
@@ -850,6 +965,8 @@ def p_comments(h, s, qs):
 
 
 def p_feed(h, s, qs):
+    if acc():
+        return p_ytfeed(h, s, qs, 'FEsubscriptions')
     off = int(qs.get('o', '0') or 0)
     its, more = sub_feed(s, 60, off)
     murl = '%sfeed?o=%d' % (P, off + 60) if more else None
@@ -859,6 +976,12 @@ def p_feed(h, s, qs):
 
 
 def p_subs(h, s, qs):
+    if acc():
+        chans = yt_subs(s, force=True)
+        if chans:
+            body = yt_section(s, 'FEsubscriptions', 'newsubs', 24)
+            body += '<h2>%s (%d)</h2><div class="grid">%s</div>' % (T(s, 'channels'), len(chans), ''.join(card(s, c) for c in chans))
+            return page(s, T(s, 'subs'), body, 'subs')
     subs = sorted(db.d['subs'].items(), key=lambda kv: kv[1].get('title', '').lower())
     chans = ''.join(
         '<div class="card ch"><a href="%schannel/%s"><span class="av"><img src="%s" alt="" loading="lazy"></span><b>%s</b></a>'
@@ -882,7 +1005,14 @@ def list_items(key):
 
 def p_library(h, s, qs):
     hist = sorted(db.d['hist'].values(), key=lambda e: -e.get('ts', 0))[:24]
-    body = '<h2>%s <a class="all" href="%slist/hist">%s</a></h2><div class="hrow">%s</div>' % (
+    yb = ''
+    if acc():
+        parts = list(pool.map(lambda a: yt_section(s, *a), (('FEhistory', 'history', 24, True), ('VLWL', 'wl', 24, True),
+                                                           ('VLLL', 'likes', 24, True), ('FEplaylist_aggregation', 'ytpl', 24, False))))
+        yb = ''.join(parts)
+        if yb:
+            yb += '<h2 style="margin-top:28px;border-top:1px solid #333;padding-top:16px">%s</h2>' % T(s, 'local')
+    body = yb + '<h2>%s <a class="all" href="%slist/hist">%s</a></h2><div class="hrow">%s</div>' % (
         T(s, 'history'), P, T(s, 'all'), ''.join(card(s, dict(e, type='video')) for e in hist) or '<p class="pad muted">%s</p>' % T(s, 'empty'))
     for key in ('wl', 'likes'):
         its = list_items(key)[::-1][:24]
@@ -927,11 +1057,32 @@ def p_list(h, s, qs, key):
 
 
 def p_settings(h, s, qs, msg=''):
+    ref = h.headers.get('Referer', '') if h else ''
+    m = re.search(r'(/tube/[^#]*)$', ref)
+    back = qs.get('back') or (m.group(1) if m and '/tube/settings' not in m.group(1) else P)
+    if not back.startswith(P) or '\n' in back:
+        back = P
     def sel(k, opts):
         return '<select class="btn" name="%s">%s</select>' % (k, ''.join(
             '<option value="%s"%s>%s</option>' % (v, ' selected' if s[k] == v else '', esc(lbl)) for v, lbl in opts))
     sz = stream.cache_size()
-    body = ('<form class="set" method="post" action="%sapi/settings">'
+    a = yt.account(*hlg(s))
+    if not a:
+        st = '<p class="muted">%s</p>' % T(s, 'acc_none')
+    elif a.get('error'):
+        st = '<p style="color:#f66">%s: %s</p>' % (T(s, 'acc_bad'), esc(a['error']))
+    else:
+        st = '<p>%s<b>%s</b> <span class="muted">%s</span></p>' % (
+            '<img src="%s" style="width:32px;height:32px;border-radius:50%%;vertical-align:middle;margin-right:8px" alt="">' % esc(img(a['thumb'])) if a.get('thumb') else '',
+            esc(T(s, 'acc_in') + ' ' + a['name']), esc(a.get('handle')))
+    accf = ('<form class="set" id="account" method="post" action="%scookies" enctype="multipart/form-data"><label>%s</label>%s%s'
+            '<p class="muted" style="margin:4px 0">%s</p><input type="file" name="file"><p><textarea name="text" placeholder="# Netscape HTTP Cookie File"></textarea></p>'
+            '<button class="btn red">%s</button>%s</form>') % (
+        P, T(s, 'account'), '<p style="color:#3ea6ff">%s</p>' % esc(qs.get('amsg', '')) if qs.get('amsg') else '', st, T(s, 'acc_help'),
+        T(s, 'acc_replace' if yt.logged_in() else 'acc_upload'),
+        (' <button class="btn" formaction="%sapi/cookies_del" onclick="return confirm(\'%s?\')">%s</button>' % (P, T(s, 'acc_remove'), T(s, 'acc_remove')))
+        if os.path.exists(yt.COOKIES) else '')
+    body = ('<form class="set" method="post" action="%sapi/settings"><input type="hidden" name="back" value="' + esc(back) + '">'
             '<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s'
             '<label>%s</label><input type="text" name="gl" value="%s" size="3" maxlength="2"> <small style="display:inline">UA, US, DE, PL…</small>'
             '<p><button class="btn red">%s</button></p></form>'
@@ -949,7 +1100,10 @@ def p_settings(h, s, qs, msg=''):
         P, T(s, 'cache'), sz / 1e9, T(s, 'clear'),
         P, T(s, 'import'), T(s, 'import_help'),
         '<p style="color:#3ea6ff">%s</p>' % esc(msg) if msg else '', T(s, 'import'), P, T(s, 'export'))
-    return page(s, T(s, 'settings'), '<h2>%s</h2>' % T(s, 'settings') + body, 'settings')
+    i = body.index('</form>') + 7
+    body = body[:i] + accf + body[i:]
+    close = '<a class="all" href="%s" style="font-size:26px;line-height:20px;color:inherit">&#10005;</a>' % esc(back)
+    return page(s, T(s, 'settings'), '<h2>%s %s</h2>' % (T(s, 'settings'), close) + body, 'settings')
 
 
 # ================================================================ import / export
@@ -1011,6 +1165,52 @@ def parse_multipart(h, body):
         if nm:
             out[nm.group(1).decode()] = val[:-2] if val.endswith(b'\r\n') else val
     return out
+
+
+def save_cookies(text):
+    """Accept Netscape cookies.txt or a JSON export (list of {domain,name,value,...}); keep youtube/google cookies."""
+    lines = []
+    t = text.lstrip('\ufeff').strip()
+    if t.startswith('[') or t.startswith('{'):
+        try:
+            data = json.loads(t)
+            if isinstance(data, dict):
+                data = data.get('cookies', [])
+            for c in data:
+                dom = c.get('domain', '')
+                if not dom.lstrip('.').endswith(('youtube.com', 'google.com')):
+                    continue
+                exp = int(c.get('expirationDate') or c.get('expires') or 0)
+                lines.append('\t'.join([dom, 'TRUE' if dom.startswith('.') else 'FALSE', c.get('path', '/'),
+                                        'TRUE' if c.get('secure') else 'FALSE', str(max(exp, 0)), c.get('name', ''), c.get('value', '')]))
+        except Exception:
+            return False
+    else:
+        for line in t.splitlines():
+            ln = line.strip('\r')
+            core = ln[10:] if ln.startswith('#HttpOnly_') else ln
+            if core.startswith('#') or not core.strip():
+                continue
+            parts = core.split('\t')
+            if len(parts) >= 7 and parts[0].lstrip('.').endswith(('youtube.com', 'google.com')):
+                lines.append(ln)
+    if not any('youtube.com' in l for l in lines):
+        return False
+    tmp = yt.COOKIES + '.tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as fh:
+        fh.write('# Netscape HTTP Cookie File\n' + '\n'.join(lines) + '\n')
+    os.replace(tmp, yt.COOKIES)
+    after_cookie_change()
+    return True
+
+
+def after_cookie_change():
+    yt.clear_cache()
+    with yt._info_cache.lock:
+        yt._info_cache.d.clear()
+    _subc.update(t=0, list=[], ids=set())
+    _accc.update(t=0, mt=None)
 
 
 # ================================================================ media endpoints
@@ -1184,6 +1384,8 @@ class H(BaseHTTPRequestHandler):
             return p_related(self, s, qs)
         if p == 'comments':
             return p_comments(self, s, qs)
+        if p.startswith('yt/'):
+            return p_ytfeed(self, s, qs, p[3:])
         if p == 'feed':
             return p_feed(self, s, qs)
         if p == 'subs':
@@ -1248,6 +1450,12 @@ class H(BaseHTTPRequestHandler):
             if re.match(r'^[\w-]{11}$', vid):
                 tr = _safe(lambda: [{'l': t['l'], 'name': t['name'], 'auto': t['auto']} for t in yt.subtitle_tracks(yt.stream_info(vid), s['lg'])], [])
             raise R(200, json.dumps(tr, ensure_ascii=False).encode(), 'application/json')
+        if p == 'api/ytpl':
+            vid = qs.get('v', '')
+            res = []
+            if acc() and re.match(r'^[\w-]{11}$', vid):
+                res = [{'id': i, 'title': t, 'on': c} for i, t, c in _safe(lambda: yt.my_playlists(vid, *hlg(s)), []) if i]
+            raise R(200, json.dumps(res, ensure_ascii=False).encode(), 'application/json')
         if p == 'api/sugg':
             raise R(200, json.dumps(yt.suggest(qs.get('q', ''), s['lg']), ensure_ascii=False).encode(), 'application/json')
         if p == 'api/ready':
@@ -1354,6 +1562,19 @@ class H(BaseHTTPRequestHandler):
             return self.send(413, 'too large', 'text/plain')
         raw = self.rfile.read(n) if n else b''
         s = settings(self)
+        if p == 'cookies':
+            parts = parse_multipart(self, raw)
+            text = (parts.get('file') or b'').decode('utf-8', 'replace').strip() or (parts.get('text') or b'').decode('utf-8', 'replace').strip()
+            ok_ = save_cookies(text)
+            msg = T(s, 'acc_saved') if ok_ else T(s, 'acc_invalid')
+            return self.send(303, '', headers={'Location': P + 'settings?amsg=' + urllib.parse.quote(msg) + '#account'})
+        if p == 'api/cookies_del':
+            try:
+                os.unlink(yt.COOKIES)
+            except OSError:
+                pass
+            after_cookie_change()
+            return self.send(303, '', headers={'Location': P + 'settings#account'})
         if p == 'import':
             parts = parse_multipart(self, raw)
             text = (parts.get('file') or b'').decode('utf-8', 'replace') + '\n' + (parts.get('text') or b'').decode('utf-8', 'replace')
@@ -1369,7 +1590,10 @@ class H(BaseHTTPRequestHandler):
             s['gl'] = s['gl'].upper() if re.match(r'^[A-Za-z]{2}$', s['gl']) else 'UA'
             if p == 'api/set':
                 return self.send(200, 'ok', 'text/plain', {'Set-Cookie': cookie(s)})
-            return self.send(303, '', headers={'Location': P + 'settings', 'Set-Cookie': cookie(s)})
+            back = f.get('back', '')
+            if not back.startswith(P) or '\n' in back or '\r' in back:
+                back = P
+            return self.send(303, '', headers={'Location': back, 'Set-Cookie': cookie(s)})
         if p == 'api/pos':
             vid = f.get('v', '')
             if re.match(r'^[\w-]{11}$', vid):
@@ -1386,6 +1610,13 @@ class H(BaseHTTPRequestHandler):
             return ok()
         if p == 'api/sub':
             cid = f.get('cid', '')
+            if re.match(r'^UC[\w-]{22}$', cid) and acc():
+                try:
+                    yt.subscribe(cid, f.get('on') == '1')
+                    (_subc['ids'].add if f.get('on') == '1' else _subc['ids'].discard)(cid)
+                    _subc['t'] = 0
+                except Exception as e:
+                    return self.send(502, str(e), 'text/plain')
             if re.match(r'^UC[\w-]{22}$', cid):
                 with db.lock:
                     if f.get('on') == '1':
@@ -1396,6 +1627,22 @@ class H(BaseHTTPRequestHandler):
             return ok()
         if p == 'api/list':
             key, vid = f.get('key', ''), f.get('id', '')
+            if acc() and re.match(r'^[\w-]{11}$', vid) and (key in ('wl', 'likes') or key.startswith('yt:') or key == '_new'):
+                try:
+                    on = f.get('on') == '1'
+                    if key == 'likes':
+                        yt.like(vid, on)
+                    elif key == 'wl':
+                        yt.playlist_edit('WL', vid, on)
+                    elif key.startswith('yt:'):
+                        yt.playlist_edit(key[3:], vid, on)
+                        return ok()
+                    else:
+                        yt.act('playlist/create', {'title': f.get('name', '').strip()[:100] or time.strftime('%Y-%m-%d'),
+                                                   'videoIds': [vid]})
+                        return ok()
+                except Exception as e:
+                    return self.send(502, str(e), 'text/plain')
             if key == '_new':
                 name = f.get('name', '').strip()[:100]
                 key = 'p%d' % int(time.time() * 1000)

@@ -827,7 +827,7 @@ html.sets #set{display:block}
 .mb{white-space:nowrap;text-align:center;padding-top:2px}
 .mb a{display:inline-block;width:24%;text-align:center;font-size:12px;padding:6px 0;cursor:pointer;line-height:18px}
 #set{position:fixed;left:0;right:0;bottom:0;max-height:75%;overflow-y:auto;-webkit-overflow-scrolling:touch;z-index:30;padding:0 12px 16px;font-size:15px}
-#set .sh{height:48px;line-height:48px;font-size:17px;border-bottom:1px solid rgba(128,128,128,.25)}
+#set .sh{height:48px;line-height:48px;font-size:17px;border-bottom:1px solid rgba(128,128,128,.25);position:-webkit-sticky;position:sticky;top:0;z-index:2;background:inherit}
 #set .sh .ib{float:right;font-size:16px}
 #set h4{margin:14px 0 2px;font-size:13px;text-transform:uppercase;opacity:.55;letter-spacing:.05em}
 .sr{padding:6px 0;border-bottom:1px solid rgba(128,128,128,.15)}
