@@ -544,12 +544,22 @@ v.addEventListener('ended',function(){save(true);X('POST',D.P+'api/pos',E({v:D.i
 '''
 
 
+REQ = threading.local()
+
+
 def page(s, title, body, active='', extra_head='', data=None, scripts=''):
     d = {'P': P}
     if data:
         d.update(data)
-    nav = ''.join('<a href="%s%s" class="%s"><i>%s</i><span>%s</span></a>' % (
-        P, '' if k == 'home' else k, 'on' if k == active else '', ICON[k], T(s, k))
+    # the settings link remembers where it was opened from (its close button returns there)
+    cur = getattr(REQ, 'path', P)
+    back = (data or {}).get('back') if active == 'settings' else cur
+    if not back or not back.startswith(P) or back.startswith(P + 'settings'):
+        back = P
+    href = {k: P + ('' if k == 'home' else k) for k in ('home', 'subs', 'library')}
+    href['settings'] = P + 'settings?back=' + urllib.parse.quote(back, safe='')
+    nav = ''.join('<a href="%s" class="%s"><i>%s</i><span>%s</span></a>' % (
+        esc(href[k]), 'on' if k == active else '', ICON[k], T(s, k))
         for k in ('home', 'subs', 'library', 'settings'))
     return ('<!DOCTYPE html><html lang="%s"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -1068,7 +1078,7 @@ def p_settings(h, s, qs, msg=''):
     ref = h.headers.get('Referer', '') if h else ''
     m = re.search(r'(/tube/[^#]*)$', ref)
     back = qs.get('back') or (m.group(1) if m and '/tube/settings' not in m.group(1) else P)
-    if not back.startswith(P) or '\n' in back:
+    if not back.startswith(P) or '\n' in back or back.startswith(P + 'settings'):
         back = P
     def sel(k, opts):
         return '<select class="btn" name="%s">%s</select>' % (k, ''.join(
@@ -1083,7 +1093,7 @@ def p_settings(h, s, qs, msg=''):
         st = '<p>%s<b>%s</b> <span class="muted">%s</span></p>' % (
             '<img src="%s" style="width:32px;height:32px;border-radius:50%%;vertical-align:middle;margin-right:8px" alt="">' % esc(img(a['thumb'])) if a.get('thumb') else '',
             esc(T(s, 'acc_in') + ' ' + a['name']), esc(a.get('handle')))
-    accf = ('<form class="set" id="account" method="post" action="%scookies" enctype="multipart/form-data"><label>%s</label>%s%s'
+    accf = ('<form class="set" id="account" method="post" action="%scookies" enctype="multipart/form-data"><input type="hidden" name="back" value="' + esc(back) + '"><label>%s</label>%s%s'
             '<p class="muted" style="margin:4px 0">%s</p><input type="file" name="file"><p><textarea name="text" placeholder="# Netscape HTTP Cookie File"></textarea></p>'
             '<button class="btn red">%s</button>%s</form>') % (
         P, T(s, 'account'), '<p style="color:#3ea6ff">%s</p>' % esc(qs.get('amsg', '')) if qs.get('amsg') else '', st, T(s, 'acc_help'),
@@ -1094,9 +1104,9 @@ def p_settings(h, s, qs, msg=''):
             '<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s'
             '<label>%s</label><input type="text" name="gl" value="%s" size="3" maxlength="2"> <small style="display:inline">UA, US, DE, PL…</small>'
             '<p><button class="btn red">%s</button></p></form>'
-            '<form class="set" method="post" action="%sapi/clearcache"><label>%s</label>%.1f GB '
+            '<form class="set" method="post" action="%sapi/clearcache"><input type="hidden" name="back" value="' + esc(back) + '"><label>%s</label>%.1f GB '
             '<button class="btn">%s</button></form>'
-            '<form class="set" id="import" method="post" action="%simport" enctype="multipart/form-data"><label>%s</label>'
+            '<form class="set" id="import" method="post" action="%simport" enctype="multipart/form-data"><input type="hidden" name="back" value="' + esc(back) + '"><label>%s</label>'
             '<p class="muted" style="margin:4px 0">%s</p>%s<input type="file" name="file"><p><textarea name="text" placeholder="https://www.youtube.com/@channel"></textarea></p>'
             '<button class="btn red">%s</button> <a class="btn" href="%sexport.csv">%s</a></form>') % (
         P, T(s, 'lang'), sel('lg', (('uk', 'Українська'), ('en', 'English'), ('ru', 'Русский'))),
@@ -1111,7 +1121,7 @@ def p_settings(h, s, qs, msg=''):
     i = body.index('</form>') + 7
     body = body[:i] + accf + body[i:]
     close = '<a class="all" href="%s" style="font-size:26px;line-height:20px;color:inherit">&#10005;</a>' % esc(back)
-    return page(s, T(s, 'settings'), '<h2>%s %s</h2>' % (T(s, 'settings'), close) + body, 'settings')
+    return page(s, T(s, 'settings'), '<h2>%s %s</h2>' % (T(s, 'settings'), close) + body, 'settings', data={'back': back})
 
 
 # ================================================================ import / export
@@ -1173,6 +1183,10 @@ def parse_multipart(h, body):
         if nm:
             out[nm.group(1).decode()] = val[:-2] if val.endswith(b'\r\n') else val
     return out
+
+
+def safe_back(b):
+    return b if b.startswith(P) and not b.startswith(P + 'settings') and not re.search(r'[\r\n]', b) else P
 
 
 def save_cookies(text):
@@ -1351,6 +1365,7 @@ class H(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self):
+        REQ.path = self.path
         u = urllib.parse.urlparse(self.path)
         path = u.path
         qs = {k: v[-1] for k, v in urllib.parse.parse_qs(u.query, keep_blank_values=True).items()}
@@ -1575,19 +1590,24 @@ class H(BaseHTTPRequestHandler):
             text = (parts.get('file') or b'').decode('utf-8', 'replace').strip() or (parts.get('text') or b'').decode('utf-8', 'replace').strip()
             ok_ = save_cookies(text)
             msg = T(s, 'acc_saved') if ok_ else T(s, 'acc_invalid')
-            return self.send(303, '', headers={'Location': P + 'settings?amsg=' + urllib.parse.quote(msg) + '#account'})
+            return self.send(303, '', headers={'Location': P + 'settings?amsg=' + urllib.parse.quote(msg) + '&back=' + urllib.parse.quote(safe_back((parts.get('back') or b'').decode('utf-8', 'replace')), safe='') + '#account'})
         if p == 'api/cookies_del':
             try:
                 os.unlink(yt.COOKIES)
             except OSError:
                 pass
             after_cookie_change()
-            return self.send(303, '', headers={'Location': P + 'settings#account'})
+            if 'multipart' in self.headers.get('Content-Type', ''):   # the "Sign out" button lives in the upload form
+                fb = {k: v.decode('utf-8', 'replace') for k, v in parse_multipart(self, raw).items()}
+            else:
+                fb = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode('utf-8', 'replace')).items()}
+            return self.send(303, '', headers={'Location': P + 'settings?back=' + urllib.parse.quote(safe_back(fb.get('back', '')), safe='') + '#account'})
         if p == 'import':
             parts = parse_multipart(self, raw)
             text = (parts.get('file') or b'').decode('utf-8', 'replace') + '\n' + (parts.get('text') or b'').decode('utf-8', 'replace')
             cnt = do_import(s, text)
-            return self.send(200, p_settings(self, s, {}, '%s: %d' % (T(s, 'imported'), cnt)))
+            return self.send(200, p_settings(self, s, {'back': safe_back((parts.get('back') or b'').decode('utf-8', 'replace'))},
+                                             '%s: %d' % (T(s, 'imported'), cnt)))
         f = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode('utf-8', 'replace'), keep_blank_values=True).items()}
         ok = lambda: self.send(200, 'ok', 'text/plain')
         if p == 'api/settings' or p == 'api/set':
@@ -1708,7 +1728,7 @@ class H(BaseHTTPRequestHandler):
             return ok()
         if p == 'api/clearcache':
             stream.clear_cache()
-            return self.send(303, '', headers={'Location': P + 'settings'})
+            return self.send(303, '', headers={'Location': P + 'settings?back=' + urllib.parse.quote(safe_back(f.get('back', '')), safe='')})
         return self.send(404, 'not found', 'text/plain')
 
 
