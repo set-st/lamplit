@@ -197,19 +197,40 @@ def new_user(name, color):
 
 
 class Store:
-    """user.json: {'users': {id: {name, color, subs, hist, lists, saved, offline}}, 'order': [ids]}"""
-    def __init__(self, path):
-        self.path, self.lock = path, threading.RLock()
-        try:
-            self.d = json.load(open(path))
-        except Exception:
-            self.d = {}
-        if 'users' not in self.d:            # single-user file from older versions -> profile "u1"
-            u = new_user('', COLORS[0])
-            for k in ('subs', 'hist', 'lists', 'saved', 'offline'):
-                if k in self.d:
-                    u[k] = self.d[k]
-            self.d = {'users': {'u1': u}, 'order': ['u1']}
+    """Profiles on disk: tube-data/profiles.json (order) + tube-data/users/<id>.json (one file per profile).
+    In memory: {'users': {id: {name, color, subs, hist, lists, saved, offline}}, 'order': [ids]}."""
+    def __init__(self, data_dir):
+        self.lock = threading.RLock()
+        self.udir = os.path.join(data_dir, 'users')
+        self.index = os.path.join(data_dir, 'profiles.json')
+        self.dirty = set()
+        os.makedirs(self.udir, exist_ok=True)
+        old = os.path.join(data_dir, 'user.json')
+        if os.path.exists(self.index):
+            order = json.load(open(self.index)).get('order', [])
+            users = {}
+            for uid in order:
+                try:
+                    users[uid] = json.load(open(os.path.join(self.udir, uid + '.json')))
+                except Exception as e:
+                    print('profile', uid, 'unreadable:', e, file=sys.stderr)
+            self.d = {'users': users, 'order': [u for u in order if u in users]}
+            migrated = False
+        else:
+            try:
+                d = json.load(open(old))
+            except Exception:
+                d = {}
+            if 'users' not in d:            # single-user file of the first versions -> profile "u1"
+                u = new_user('', COLORS[0])
+                for k in ('subs', 'hist', 'lists', 'saved', 'offline'):
+                    if k in d:
+                        u[k] = d[k]
+                d = {'users': {'u1': u}, 'order': ['u1']}
+            self.d = d
+            migrated = True
+        if not self.d['users']:
+            self.d = {'users': {'u1': new_user('', COLORS[0])}, 'order': ['u1']}
         for uid, u in self.d['users'].items():
             for k in ('subs', 'hist', 'saved', 'offline', 'lists'):
                 u.setdefault(k, {})
@@ -218,22 +239,61 @@ class Store:
         self.d.setdefault('order', list(self.d['users']))
         self.d['order'] = [x for x in self.d['order'] if x in self.d['users']] + \
             [x for x in self.d['users'] if x not in self.d['order']]
+        if migrated:
+            self.save_all()
+            if os.path.exists(old):
+                os.replace(old, old + '.migrated')     # kept as a backup of the old single-file format
 
-    def save(self):
+    @staticmethod
+    def _write(path, obj):
+        tmp = path + '.tmp'
+        with open(tmp, 'w') as f:
+            json.dump(obj, f, ensure_ascii=False)
+        os.replace(tmp, path)
+
+    def save_index(self):
         with self.lock:
-            tmp = self.path + '.tmp'
-            with open(tmp, 'w') as f:
-                json.dump(self.d, f, ensure_ascii=False)
-            os.replace(tmp, self.path)
+            self._write(self.index, {'order': self.d['order']})
+
+    def save(self, uid=None):
+        """Write one profile (default: the profile of the current request) right away."""
+        with self.lock:
+            uid = uid or getattr(REQ, 'uid', None)
+            if uid is None:
+                return self.save_all()
+            if uid in self.d['users']:
+                self._write(os.path.join(self.udir, uid + '.json'), self.d['users'][uid])
+            self.dirty.discard(uid)
+
+    def save_all(self):
+        with self.lock:
+            for uid in list(self.d['users']):
+                self.save(uid)
+            self.save_index()
+
+    def mark(self, uid=None):
+        """Changed, but can wait: written by flush() within a minute (playback positions)."""
+        self.dirty.add(uid or REQ.uid)
+
+    def flush(self):
+        with self.lock:
+            for uid in list(self.dirty):
+                self.save(uid)
+
+    def remove(self, uid):
+        with self.lock:
+            try:
+                os.unlink(os.path.join(self.udir, uid + '.json'))
+            except OSError:
+                pass
+            self.dirty.discard(uid)
 
 
-db = Store(os.path.join(DATA, 'user.json'))
+REQ = threading.local()
+db = Store(DATA)
 os.makedirs(yt.COOKIES_DIR, exist_ok=True)
 if os.path.exists(os.path.join(DATA, 'cookies.txt')) and not os.path.exists(yt.cookies_path(db.d['order'][0])):
     os.replace(os.path.join(DATA, 'cookies.txt'), yt.cookies_path(db.d['order'][0]))   # older single-user location
-
-REQ = threading.local()
-
 
 def pick_user(h):
     """Profile of this request: cookie 'tu', else the only profile; None when several exist and none is chosen."""
@@ -278,7 +338,7 @@ def vmeta(v):
     return {k: v.get(k, '') for k in ('id', 'title', 'ch', 'cid', 'dur') if v.get(k)}
 
 
-def hist_add(meta, pos=None, dur=None):
+def hist_add(meta, pos=None, dur=None, flush=True):
     with db.lock:
         h = U()['hist']
         e = h.get(meta['id'], {})
@@ -292,7 +352,10 @@ def hist_add(meta, pos=None, dur=None):
         if len(h) > 3000:
             for k in sorted(h, key=lambda x: h[x].get('ts', 0))[:500]:
                 del h[k]
-        db.save()
+        if flush:
+            db.save()
+        else:
+            db.mark()
 
 
 def progress(vid):
@@ -604,7 +667,7 @@ function apply(){if(applied)return;var end=seekable();
 ['loadedmetadata','durationchange','progress','playing','timeupdate','canplay'].forEach(function(n){v.addEventListener(n,apply,false)});
 function save(force){var t=v.currentTime||0,now=+new Date;if(!force&&now-lastSave<10000)return;lastSave=now;
  if(t<1||D.live)return;var dur=isFinite(v.duration)?v.duration:(D.len||0);
- X('POST',D.P+'api/pos',E({v:D.id,pos:Math.floor(t),len:Math.floor(D.len||dur||0),title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||''}))}
+ X('POST',D.P+'api/pos',E({v:D.id,pos:Math.floor(t),len:Math.floor(D.len||dur||0),title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||'',f:force?1:0}))}
 v.addEventListener('timeupdate',function(){save(false)},false);
 v.addEventListener('pause',function(){save(true)},false);
 window.addEventListener('pagehide',function(){save(true)},false);
@@ -641,7 +704,7 @@ document.addEventListener('click',function(e){var a=e.target;while(a&&a.nodeName
   try{v.currentTime=t}catch(x){want=t;applied=false}v.play();window.scrollTo(0,0)}},false);
 /* autoplay: next video in the same <video> element (iOS allows play() after the first user tap) */
 var ap=document.getElementById('ap');if(ap)ap.onchange=function(){D.ap=ap.checked?'1':'0';X('POST',D.P+'api/set',E({ap:D.ap}))};
-v.addEventListener('ended',function(){save(true);X('POST',D.P+'api/pos',E({v:D.id,pos:Math.floor(D.len||v.duration||0),len:Math.floor(D.len||v.duration||0),title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||''}));
+v.addEventListener('ended',function(){save(true);X('POST',D.P+'api/pos',E({v:D.id,pos:Math.floor(D.len||v.duration||0),len:Math.floor(D.len||v.duration||0),title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||'',f:1}));
  if(D.ap!='1'||!D.next)return;
  X('GET',D.next,null,function(s,t){if(s!=200){location.href=D.next;return}
   var d=document.createElement('div');d.innerHTML=t.replace(/^[\s\S]*?<body[^>]*>/,'').replace(/<\/body>[\s\S]*$/,'');
@@ -1530,15 +1593,15 @@ def do_import(s, text):
 
 
 def fill_channels():
-    todo = [(u, cid, x) for u in list(db.d['users'].values()) for cid, x in list(u['subs'].items())
+    todo = [(uid, u, cid, x) for uid, u in list(db.d['users'].items()) for cid, x in list(u['subs'].items())
             if not (x.get('thumb') and x.get('title'))]
-    for u, cid, x in todo:
+    for uid, u, cid, x in todo:
         try:
             head, _, _ = yt.channel(cid, 'videos')
             with db.lock:
                 if cid in u['subs']:
                     u['subs'][cid].update({'title': x.get('title') or head['title'], 'thumb': head['thumb']})
-                    db.save()
+                    db.save(uid)
         except Exception as e:
             print('fill', cid, e, file=sys.stderr)
         time.sleep(0.5)
@@ -2015,13 +2078,18 @@ class H(BaseHTTPRequestHandler):
                     color = next((c for c in COLORS if c not in used), COLORS[len(db.d['users']) % len(COLORS)])
                     db.d['users'][nid] = new_user(f.get('name', '').strip()[:40], color)
                     db.d['order'].append(nid)
+                    db.save(nid)
+                    db.save_index()
                 elif a == 'save' and uid in db.d['users']:
                     db.d['users'][uid]['name'] = f.get('name', '').strip()[:40]
                     if f.get('color') in COLORS:
                         db.d['users'][uid]['color'] = f['color']
+                    db.save(uid)
                 elif a == 'del' and uid in db.d['users'] and len(db.d['users']) > 1:
                     gone = db.d['users'].pop(uid)
                     db.d['order'].remove(uid)
+                    db.remove(uid)
+                    db.save_index()
                     for vid in gone.get('offline', {}):
                         if not any(vid in x.get('offline', {}) for x in db.d['users'].values()):
                             stream.remove_saved(vid)
@@ -2071,8 +2139,10 @@ class H(BaseHTTPRequestHandler):
         if p == 'api/pos':
             vid = f.get('v', '')
             if re.match(r'^[\w-]{11}$', vid):
+                # periodic position updates are written within a minute; pause / leaving the page writes at once (f=1)
                 hist_add({'id': vid, 'title': f.get('title', ''), 'ch': f.get('ch', ''), 'cid': f.get('cid', ''),
-                          'dur': f.get('dur', '')}, int(float(f.get('pos', 0) or 0)), int(float(f.get('len', 0) or 0)))
+                          'dur': f.get('dur', '')}, int(float(f.get('pos', 0) or 0)), int(float(f.get('len', 0) or 0)),
+                         flush=f.get('f') == '1')
                 e = U()['hist'][vid]
                 if e.get('len') and not e.get('dur'):
                     e['dur'] = fmt_dur(e['len'])
@@ -2204,7 +2274,21 @@ class H(BaseHTTPRequestHandler):
         return self.send(404, 'not found', 'text/plain')
 
 
+def flusher():
+    while True:
+        time.sleep(60)
+        _safe(db.flush, None)
+
+
+def on_term(*_):
+    _safe(db.flush, None)       # docker stop: write pending playback positions
+    os._exit(0)
+
+
 def main():
+    import signal
+    signal.signal(signal.SIGTERM, on_term)
+    threading.Thread(target=flusher, daemon=True).start()
     threading.Thread(target=prune_img, daemon=True).start()
     pool.submit(fill_channels)
     # warm up yt-dlp (player JS download, JS runtime start) so the first real video starts faster
