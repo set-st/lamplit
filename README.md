@@ -48,6 +48,8 @@ Everything runs with one command via Docker Compose on a home Linux server.
 - quality 360p–1080p, playback speed, autoplay of the next video, works full-screen from the home screen;
 - "Download MP4" (for phones and computers) and "Save on the server": saved videos survive the cache cleanup
   and play even after they are deleted from YouTube;
+- several local profiles without passwords ("Who is watching?"): each has its own subscriptions, history, lists,
+  saved videos and YouTube sign-in;
 - optional sign-in to your YouTube account: upload a `cookies.txt` exported from a desktop browser in Settings
   (it can be replaced or deleted there at any time). Then the home page shows YouTube's own recommendations, and
   subscriptions, history, watch later, liked videos, your playlists, subscribe/like/add-to-playlist actions and
@@ -145,7 +147,7 @@ Data (not part of the repository):
 | `reader-data/` | `progress.json` (reading positions), `marks.json` (bookmarks and quotes), `thumbs/` (cover cache) |
 | `vnc-data/` | browser profile of the panel (Home Assistant login) |
 | `web-data/` | profile of the VNC web browser (tabs, logins, downloads) |
-| `tube-data/` | `cookies.txt` (optional YouTube sign-in), `user.json` (subscriptions, history, lists), `cache/` (videos, size-limited), `saved/` (videos saved on the server), `img/` (thumbnails) |
+| `tube-data/` | `user.json` (profiles: subscriptions, history, lists), `cookies/` (optional YouTube sign-in per profile), `cache/` (videos, size-limited), `saved/` (videos saved on the server), `img/` (thumbnails) |
 | `data/` | browser profile of Browservice |
 
 ## Configuration

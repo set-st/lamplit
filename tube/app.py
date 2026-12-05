@@ -120,6 +120,22 @@ TEXT = {
     'dl_prep': ('Готую файл', 'Preparing the file', 'Готовлю файл'),
     'dl_wait': ('Завантаження почнеться автоматично.', 'The download will start automatically.', 'Загрузка начнётся автоматически.'),
     'saved_mb': ('Збережені відео', 'Saved videos', 'Сохранённые видео'),
+    'who': ('Хто дивиться?', 'Who is watching?', 'Кто смотрит?'),
+    'profiles': ('Профілі', 'Profiles', 'Профили'),
+    'add_profile': ('Додати профіль', 'Add profile', 'Добавить профиль'),
+    'manage': ('Керувати', 'Manage', 'Управлять'),
+    'done': ('Готово', 'Done', 'Готово'),
+    'profile_help': ('Профілі без паролів: у кожного свої підписки, історія, списки, збережені відео й вхід у YouTube. '
+                     'Вибраний профіль запам’ятовується на цьому пристрої.',
+                     'Profiles without passwords: each has its own subscriptions, history, lists, saved videos and YouTube sign-in. '
+                     'The chosen profile is remembered on this device.',
+                     'Профили без паролей: у каждого свои подписки, история, списки, сохранённые видео и вход в YouTube. '
+                     'Выбранный профиль запоминается на этом устройстве.'),
+    'del_profile': ('Видалити профіль з усіма його даними', 'Delete the profile with all its data', 'Удалить профиль со всеми его данными'),
+    'me': ('Я', 'Me', 'Я'),
+    'offline_del': ('Видалити з сервера', 'Delete from the server', 'Удалить с сервера'),
+    'allch': ('Усі канали', 'All channels', 'Все каналы'),
+    'filter_ch': ('Знайти канал', 'Find a channel', 'Найти канал'),
     'local': ('На сервері (локально)', 'On the server (local)', 'На сервере (локально)'),
     'units': ('с|хв|год|дн|тиж|міс|р', 's|min|h|d|w|mo|y', 'с|мин|ч|дн|нед|мес|г'),
 }
@@ -171,17 +187,36 @@ def hlg(s):
 
 
 # ================================================================ user data (server side, shared by devices)
+COLORS = ('#e53935', '#8e24aa', '#3949ab', '#039be5', '#00897b', '#7cb342', '#fdd835', '#fb8c00', '#6d4c41', '#546e7a')
+
+
+def new_user(name, color):
+    return {'name': name, 'color': color, 'subs': {}, 'hist': {}, 'saved': {}, 'offline': {},
+            'lists': {'wl': {'name': '', 'items': []}, 'likes': {'name': '', 'items': []}}}
+
+
 class Store:
+    """user.json: {'users': {id: {name, color, subs, hist, lists, saved, offline}}, 'order': [ids]}"""
     def __init__(self, path):
         self.path, self.lock = path, threading.RLock()
         try:
             self.d = json.load(open(path))
         except Exception:
             self.d = {}
-        for k in ('subs', 'hist', 'lists', 'saved'):
-            self.d.setdefault(k, {})
-        self.d['lists'].setdefault('wl', {'name': '', 'items': []})
-        self.d['lists'].setdefault('likes', {'name': '', 'items': []})
+        if 'users' not in self.d:            # single-user file from older versions -> profile "u1"
+            u = new_user('', COLORS[0])
+            for k in ('subs', 'hist', 'lists', 'saved', 'offline'):
+                if k in self.d:
+                    u[k] = self.d[k]
+            self.d = {'users': {'u1': u}, 'order': ['u1']}
+        for uid, u in self.d['users'].items():
+            for k in ('subs', 'hist', 'saved', 'offline', 'lists'):
+                u.setdefault(k, {})
+            u['lists'].setdefault('wl', {'name': '', 'items': []})
+            u['lists'].setdefault('likes', {'name': '', 'items': []})
+        self.d.setdefault('order', list(self.d['users']))
+        self.d['order'] = [x for x in self.d['order'] if x in self.d['users']] + \
+            [x for x in self.d['users'] if x not in self.d['order']]
 
     def save(self):
         with self.lock:
@@ -192,6 +227,50 @@ class Store:
 
 
 db = Store(os.path.join(DATA, 'user.json'))
+os.makedirs(yt.COOKIES_DIR, exist_ok=True)
+if os.path.exists(os.path.join(DATA, 'cookies.txt')) and not os.path.exists(yt.cookies_path(db.d['order'][0])):
+    os.replace(os.path.join(DATA, 'cookies.txt'), yt.cookies_path(db.d['order'][0]))   # older single-user location
+
+REQ = threading.local()
+
+
+def pick_user(h):
+    """Profile of this request: cookie 'tu', else the only profile; None when several exist and none is chosen."""
+    c = ''
+    for part in (h.headers.get('Cookie') or '').split(';'):
+        k, _, v = part.strip().partition('=')
+        if k == 'tu':
+            c = v
+    if c in db.d['users']:
+        return c, True
+    return db.d['order'][0], len(db.d['users']) == 1
+
+
+def uname(s, uid):
+    return db.d['users'][uid].get('name') or T(s, 'me')
+
+
+def avatar(s, uid, size=30):
+    u = db.d['users'][uid]
+    n = uname(s, uid)
+    return ('<span class="pav" style="background:%s;width:%dpx;height:%dpx;line-height:%dpx;font-size:%dpx">%s</span>' % (
+        esc(u.get('color', COLORS[0])), size, size, size, int(size * .5), esc(n[:1].upper())))
+
+
+def U():
+    """Data of the profile of the current request."""
+    return db.d['users'][REQ.uid]
+
+
+def bind(f):
+    """Run f in a pool thread with the current request's profile and YouTube context."""
+    uid, ctx = getattr(REQ, 'uid', None), yt.get_ctx()
+
+    def run(*a):
+        REQ.uid = uid
+        yt.set_ctx(*ctx)
+        return f(*a)
+    return run
 
 
 def vmeta(v):
@@ -200,7 +279,7 @@ def vmeta(v):
 
 def hist_add(meta, pos=None, dur=None):
     with db.lock:
-        h = db.d['hist']
+        h = U()['hist']
         e = h.get(meta['id'], {})
         e.update({k: v for k, v in vmeta(meta).items() if v})
         if pos is not None:
@@ -216,7 +295,7 @@ def hist_add(meta, pos=None, dur=None):
 
 
 def progress(vid):
-    e = db.d['hist'].get(vid)
+    e = U()['hist'].get(vid)
     if e and e.get('len'):
         return min(100, int(100 * e.get('pos', 0) / max(1, e['len'])))
     return 0
@@ -328,6 +407,22 @@ html.sa #hd{padding-top:26px}
 #sg a{display:block;padding:9px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #nav{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px}
 #nav a{display:inline-block;padding:6px 8px;font-size:13px;border-radius:16px}
+.chstrip{white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:0 6px 4px;font-size:0}
+.chstrip a{display:inline-block;vertical-align:top;width:84px;padding:4px;text-align:center;font-size:12px;white-space:normal}
+.chstrip img,.chstrip i{display:block;width:60px;height:60px;border-radius:50%;margin:0 auto 4px;background:#222}
+.chstrip i{font-style:normal;font-size:34px;line-height:56px;background:#272727}.light .chstrip i{background:#eee}
+.chstrip span{display:block;max-height:2.6em;overflow:hidden;line-height:1.3em}
+.chl{overflow:hidden}.chl img{width:40px;height:40px;border-radius:50%;vertical-align:middle;margin-right:8px}
+.chl .btn{float:right;font-size:12px;margin-top:4px}
+.pav{display:inline-block;border-radius:50%;color:#fff;text-align:center;font-weight:bold;vertical-align:middle}
+#who{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px;line-height:0}
+.whos{text-align:center;padding:30px 10px}
+.whos a.pf{display:inline-block;vertical-align:top;width:120px;margin:12px;color:inherit}
+.whos a.pf b{display:block;margin-top:8px;font-weight:normal;font-size:16px}
+.whos .pf.on .pav{box-shadow:0 0 0 3px #fff}.light .whos .pf.on .pav{box-shadow:0 0 0 3px #0f0f0f}
+.pform{max-width:520px;margin:0 auto;text-align:left}
+.pform .row{padding:10px 0;border-bottom:1px solid #272727}.light .pform .row{border-color:#e5e5e5}
+.pform input[type=text]{width:55%}
 #nav a.on{background:#272727}.light #nav a.on{background:#eee}
 #nav a i{font-style:normal;display:inline-block;vertical-align:middle;margin-right:4px;line-height:0}
 #nav a span{vertical-align:middle}
@@ -554,9 +649,6 @@ v.addEventListener('ended',function(){save(true);X('POST',D.P+'api/pos',E({v:D.i
 '''
 
 
-REQ = threading.local()
-
-
 def page(s, title, body, active='', extra_head='', data=None, scripts=''):
     d = {'P': P}
     if data:
@@ -580,21 +672,22 @@ def page(s, title, body, active='', extra_head='', data=None, scripts=''):
             '<title>%s</title><style>%s</style>%s</head><body class="%s">'
             '<div id="hd">%s<a class="logo" href="%s"><b>&#9654;</b><span>Tube</span></a>'
             '<form id="sf" action="%ssearch" autocomplete="off"><input id="q" name="q" type="search" placeholder="%s" value="%s">'
-            '<button>' + SVG_SEARCH + '</button><div id="sg"></div></form><span id="nav">%s</span></div>'
+            '<button>' + SVG_SEARCH + '</button><div id="sg"></div></form><span id="nav">%s</span>'
+            '<a id="who" href="%swho" title="%s">%s</a></div>'
             '%s<script>window.D=%s;</script><script>%s</script>%s</body></html>') % (
         s['lg'], P, P, esc(title), CSS, extra_head, 'light' if s['th'] == 'light' else 'dark',
         '' if active == 'home' else '<a id="bk" href="%s" onclick="if(history.length>1){history.back();return false}">%s</a>' % (P, SVG_BACK),
         P, P,
-        T(s, 'search'), esc(data.get('sq', '') if data else ''), nav, body, json.dumps(d, ensure_ascii=False).replace('</', '<\\/'),
+        T(s, 'search'), esc(data.get('sq', '') if data else ''), nav, P, esc(uname(s, REQ.uid)), avatar(s, REQ.uid, 28), body, json.dumps(d, ensure_ascii=False).replace('</', '<\\/'),
         JS, scripts)
 
 
 # ================================================================ pages
 def recommended(s, limit=36):
-    hist = sorted(db.d['hist'].values(), key=lambda e: -e.get('ts', 0))[:6]
+    hist = sorted(U()['hist'].values(), key=lambda e: -e.get('ts', 0))[:6]
     seeds = [e['id'] for e in hist]
-    watched = set(db.d['hist'])
-    res = list(pool.map(lambda vid: _safe(lambda: yt.video_page(vid, esc, None, *hlg(s))['related'], []), seeds))
+    watched = set(U()['hist'])
+    res = list(pool.map(bind(lambda vid: _safe(lambda: yt.video_page(vid, esc, None, *hlg(s))['related'], [])), seeds))
     out, seen = [], set()
     i = 0
     while len(out) < limit and any(i < len(r) for r in res):
@@ -617,7 +710,7 @@ def _safe(f, default):
 
 
 def sub_feed(s, limit=60, offset=0):
-    cids = list(db.d['subs'])
+    cids = list(U()['subs'])
     lists = list(pool.map(yt.rss, cids))
     allv = [v for l in lists for v in l]
     if s['fs'] != '1':
@@ -632,7 +725,21 @@ def sub_feed(s, limit=60, offset=0):
     return out, len(allv) > offset + limit
 
 
-_subc = {'t': 0, 'list': [], 'ids': set()}
+_subcs = {}     # uid -> {'t', 'list', 'ids'}
+
+
+class _SubC(object):
+    def __getitem__(self, k):
+        return _subcs.setdefault(REQ.uid, {'t': 0, 'list': [], 'ids': set()})[k]
+
+    def __setitem__(self, k, v):
+        _subcs.setdefault(REQ.uid, {'t': 0, 'list': [], 'ids': set()})[k] = v
+
+    def update(self, **kw):
+        _subcs.setdefault(REQ.uid, {'t': 0, 'list': [], 'ids': set()}).update(kw)
+
+
+_subc = _SubC()
 
 
 def yt_subs(s, force=False):
@@ -644,22 +751,23 @@ def yt_subs(s, force=False):
     return _subc['list']
 
 
-_accc = {'t': 0, 'ok': False, 'mt': None}
+_accc = {}      # uid -> {'t', 'ok', 'mt'}
 
 
 def acc():
-    """Signed in with working cookies? (checked against YouTube, cached for 10 minutes)"""
+    """Signed in with working cookies? (checked against YouTube, cached for 10 minutes per profile)"""
+    uid = REQ.uid
+    c = _accc.setdefault(uid, {'t': 0, 'ok': False, 'mt': None})
     if not yt.logged_in():
-        yt.AUTH['ok'] = False
+        c['ok'] = False
+        yt.set_ctx(uid, False)
         return False
-    mt = os.path.getmtime(yt.COOKIES)
-    if mt != _accc['mt'] or time.time() - _accc['t'] > 600:
+    mt = os.path.getmtime(yt.cookies_path())
+    if mt != c['mt'] or time.time() - c['t'] > 600:
         a = _safe(lambda: yt.account(), None)
-        _accc.update(t=time.time(), mt=mt, ok=bool(a and not a.get('error')))
-        if yt.AUTH['ok'] != _accc['ok']:
-            yt.AUTH['ok'] = _accc['ok']
-            yt.clear_cache()
-    return _accc['ok']
+        c.update(t=time.time(), mt=mt, ok=bool(a and not a.get('error')))
+    yt.set_ctx(uid, c['ok'])
+    return c['ok']
 
 
 YT_FEEDS = {'FEwhat_to_watch': 'rec', 'FEsubscriptions': 'newsubs', 'FEhistory': 'history', 'VLWL': 'wl', 'VLLL': 'likes',
@@ -699,11 +807,14 @@ def yt_section(s, bid, title_key, limit=12, row=False):
 
 def p_home(h, s, qs):
     body = []
-    hist = sorted(db.d['hist'].values(), key=lambda e: -e.get('ts', 0))
+    hist = sorted(U()['hist'].values(), key=lambda e: -e.get('ts', 0))
     cont = [dict(e, type='video') for e in hist if e.get('len') and 20 < e.get('pos', 0) < e['len'] - 30][:12]
     if cont:
         body.append('<h2>%s</h2><div class="hrow">%s</div>' % (T(s, 'cont'), ''.join(card(s, v) for v in cont)))
     ytrec = []
+    chans = my_channels(s)
+    if chans:
+        body.append('<h2>%s <a class="all" href="%schannels">%s</a></h2>%s' % (T(s, 'subs'), P, T(s, 'allch'), ch_strip(s, chans, 30)))
     if acc():
         ytrec, rc = _safe(lambda: yt.feed('FEwhat_to_watch', None, *hlg(s)), ([], None))
         ytrec = [x for x in ytrec if x['type'] != 'channel']
@@ -713,7 +824,7 @@ def p_home(h, s, qs):
         if ytrec:
             more = '%syt/FEwhat_to_watch?c=%s' % (P, urllib.parse.quote(rc)) if rc else None
             body.append('<h2>%s</h2>%s' % (T(s, 'rec'), grid(s, ytrec, more)))
-    elif db.d['subs']:
+    elif U()['subs']:
         fv, _ = sub_feed(s, 12)
         body.append('<h2>%s <a class="all" href="%sfeed">%s</a></h2>%s' % (T(s, 'newsubs'), P, T(s, 'all'), grid(s, fv)))
     rec = recommended(s) if hist and not ytrec else []
@@ -768,7 +879,7 @@ def sub_btn(s, cid, title, thumb, state=None):
         yt_subs(s)
         on = cid in _subc['ids']
     else:
-        on = cid in db.d['subs']
+        on = cid in U()['subs']
     return '<a href="#" class="btn red tg%s" data-a="sub" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
         ' on' if on else '', esc(json.dumps({'cid': cid, 'title': title, 'thumb': thumb})),
         esc(T(s, 'subscribed')), esc(T(s, 'subscribe')), T(s, 'subscribed' if on else 'subscribe'))
@@ -797,8 +908,8 @@ def p_channel(h, s, qs, cid):
             v['ch'] = v.get('ch') or ''
         if v['type'] == 'playlist' and tab == 'playlists':
             v['ch'] = ''
-    if cid in db.d['subs'] and head.get('thumb') and not db.d['subs'][cid].get('thumb'):
-        db.d['subs'][cid]['thumb'] = head['thumb']
+    if cid in U()['subs'] and head.get('thumb') and not U()['subs'][cid].get('thumb'):
+        U()['subs'][cid]['thumb'] = head['thumb']
         db.save()
     more = base + '&c=' + urllib.parse.quote(cont) if cont else None
     tabs = ''.join('<a class="%s" href="%schannel/%s?tab=%s">%s</a>' % ('on' if tab == t else '', P, cid, t, T(s, t if t != 'about' else 'about'))
@@ -838,7 +949,7 @@ def p_playlist(h, s, qs):
     for v in its:
         v['list'] = pid
     more = base + '&c=' + urllib.parse.quote(cont) if cont else None
-    saved = pid in db.d['saved']
+    saved = pid in U()['saved']
     first = its[0]['id'] if its else ''
     sv = '<a href="#" class="btn tg%s" data-a="savepl" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
         ' on' if saved else '', esc(json.dumps({'id': pid, 'title': head['title'], 'first': first, 'count': ' · '.join(head.get('meta') or [])})),
@@ -856,7 +967,7 @@ def p_watch(h, s, qs):
         return notfound()
     lst = qs.get('list', '')
     local = lst.startswith('local:')
-    off = db.d.setdefault('offline', {}).get(vid)
+    off = U()['offline'].get(vid)
     try:
         v = yt.video_page(vid, esc, lst if lst and not local else None, *hlg(s))
         if not v['title'] and off:
@@ -872,7 +983,7 @@ def p_watch(h, s, qs):
     saved = stream.saved_dir(vid)
     if not v['live'] and not saved:
         pool.submit(_safe, lambda: stream.start(vid, q), None)   # start downloading right away
-    e = db.d['hist'].get(vid, {})
+    e = U()['hist'].get(vid, {})
     pos = int(qs.get('t', '0') or 0) if re.match(r'^\d+$', qs.get('t', '') or '') else e.get('pos', 0)
     if e.get('len') and pos > e['len'] - 15:
         pos = 0
@@ -881,7 +992,7 @@ def p_watch(h, s, qs):
     queue, qtitle = [], ''
     if local:
         key = lst[6:]
-        L = db.d['lists'].get(key)
+        L = U()['lists'].get(key)
         if L:
             queue = [dict(x, type='video', list=lst) for x in L['items']]
             qtitle = L['name'] or T(s, key if key in ('wl', 'likes') else 'myl')
@@ -895,7 +1006,7 @@ def p_watch(h, s, qs):
             nxt = '%swatch?v=%s&list=%s' % (P, ids[ids.index(vid) + 1], urllib.parse.quote(lst))
     if not nxt:
         cand = [x for x in v['related'] if x['type'] == 'video' and not x.get('live')]
-        unseen = [x for x in cand if x['id'] not in db.d['hist']]
+        unseen = [x for x in cand if x['id'] not in U()['hist']]
         pick = (unseen or cand or [None])[0]
         if pick:
             nxt = '%swatch?v=%s' % (P, pick['id'])
@@ -906,18 +1017,18 @@ def p_watch(h, s, qs):
     src_now = bool(saved) or v['live'] or bool(re.search(r'iP(ad|hone|od)', ua)) or bool(stream.cached(vid, q)) or \
         bool(jb and (jb.planned or jb.state == 'done') and jb.state != 'error')
     # info block
-    likes = db.d['lists']['likes']['items']
-    wl = db.d['lists']['wl']['items']
+    likes = U()['lists']['likes']['items']
+    wl = U()['lists']['wl']['items']
     meta = vmeta({'id': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid']})
     in_l = lambda items: any(x['id'] == vid for x in items)
 
     def tgl(key, label, on_label=None):
-        on = in_l(db.d['lists'][key]['items'])
+        on = in_l(U()['lists'][key]['items'])
         if key == 'likes' and acc() and v.get('liked') is not None:
             on = v['liked']
         return '<a href="#" class="btn tg%s" data-a="list" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
             ' on' if on else '', esc(json.dumps(dict(meta, key=key))), esc(on_label or label), esc(label), on_label if on and on_label else label)
-    my = [(k, L) for k, L in db.d['lists'].items() if k not in ('wl', 'likes')]
+    my = [(k, L) for k, L in U()['lists'].items() if k not in ('wl', 'likes')]
     addsel = '<select class="btn" id="addl" onchange="var o=this,n=\'\',op=o.options[o.selectedIndex],on=op.getAttribute(\'data-on\')==\'1\'?0:1;if(!o.value)return;if(o.value==\'_new\'){n=prompt(\'%s\');if(!n){o.value=\'\';return}}T$.xhr(\'POST\',D.P+\'api/list\',T$.enc({key:o.value,name:n,on:on,id:D.id,title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||\'\'}),function(st){if(st==200&&o.value!=\'_new\'){op.setAttribute(\'data-on\',on?\'1\':\'0\');op.text=(on?\'&#10003; \':\'\')+op.text.replace(/^\\u2713 /,\'\')}o.value=\'\'})"><option value="">%s</option>%s<option value="_new">+ %s</option></select>' % (
         T(s, 'name'), T(s, 'addto'), ''.join('<option value="%s">%s</option>' % (esc(k), esc(L['name'])) for k, L in my), T(s, 'newl'))
     try:
@@ -982,12 +1093,16 @@ def p_watch(h, s, qs):
 def dl_buttons(s, vid, v, q, saved):
     if v.get('live'):
         return ''
-    on = bool(saved) or vid in db.d.get('offline', {})
-    meta = {'v': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid']}
-    return (' <a class="btn" href="%sdl/%s/%d.mp4">&#8595; %s</a>'
-            ' <a href="#" class="btn tg%s" data-a="offline" data-p="%s" data-on="%s" data-off="%s">%s</a>') % (
-        P, vid, q, T(s, 'download'), ' on' if on else '', esc(json.dumps(meta, ensure_ascii=False)),
-        esc('&#10003; ' + T(s, 'offline_on')), esc(T(s, 'offline')), ('&#10003; ' + T(s, 'offline_on')) if on else T(s, 'offline'))
+    on = bool(saved) or vid in U()['offline']
+    meta = esc(urllib.parse.urlencode({'v': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid']}))
+    on_html = ('<span class="btn on">&#10003; %s</span><a href="#" class="btn" onclick="return offl(this,0)">&#10005; %s</a>' % (
+        T(s, 'offline_on'), T(s, 'offline_del')))
+    off_html = '<a href="#" class="btn" onclick="return offl(this,1)">%s</a>' % T(s, 'offline')
+    js = ('<script>function offl(b,on){if(!on&&!confirm(%s))return false;var w=document.getElementById("offw");'
+          'T$.xhr("POST",D.P+"api/offline",w.getAttribute("data-p")+"&on="+on,function(st){if(st==200)'
+          'w.innerHTML=w.getAttribute(on?"data-on":"data-off")});return false}</script>') % json.dumps(T(s, 'offline_del') + '?')
+    return (' <a class="btn" href="%sdl/%s/%d.mp4">&#8595; %s</a> <span id="offw" data-p="%s" data-on="%s" data-off="%s">%s</span>%s') % (
+        P, vid, q, T(s, 'download'), meta, esc(on_html), esc(off_html), on_html if on else off_html, js)
 
 
 def safe_filename(t):
@@ -1011,14 +1126,44 @@ def p_download(h, s, qs, vid, q):
             pct = int(100 * j.segments() / j.planned) if j.planned else 0
             body = ('<div class="pad" style="text-align:center;margin-top:40px"><h2>%s… %s</h2><p class="muted">%s</p>'
                     '<p><a class="btn" href="%swatch?v=%s">%s</a></p></div><script>setTimeout(function(){location.reload()},3000)</script>') % (
-                T(s, 'dl_prep'), ('%d%%' % pct) if pct else '', T(s, 'dl_wait'), P, vid, esc(db.d['hist'].get(vid, {}).get('title', '')) or '&#8592;')
+                T(s, 'dl_prep'), ('%d%%' % pct) if pct else '', T(s, 'dl_wait'), P, vid, esc(U()['hist'].get(vid, {}).get('title', '')) or '&#8592;')
             return page(s, T(s, 'dl_prep'), body, '')
     f = stream.mp4_file(d)
-    title = (db.d.get('offline', {}).get(vid) or db.d['hist'].get(vid) or {}).get('title') or vid
+    title = (U()['offline'].get(vid) or U()['hist'].get(vid) or {}).get('title') or vid
     fn = safe_filename(title)
     h.send_file(f, 'video/mp4', {'Content-Disposition': "attachment; filename=\"%s.mp4\"; filename*=UTF-8''%s" % (
         vid, urllib.parse.quote(fn))})
     return None
+
+
+def p_who(h, s, qs):
+    manage = qs.get('m') == '1'
+    if not manage:
+        items = ''.join('<a class="pf%s" href="%sapi/use?u=%s">%s<b>%s</b></a>' % (
+            ' on' if uid == REQ.uid and getattr(REQ, 'chosen', False) else '', P, esc(uid), avatar(s, uid, 96), esc(uname(s, uid)))
+            for uid in db.d['order'])
+        items += '<a class="pf" href="%swho?m=1">%s<b>%s</b></a>' % (
+            P, '<span class="pav" style="background:#333;width:96px;height:96px;line-height:96px;font-size:48px">+</span>', T(s, 'add_profile'))
+        body = '<div class="whos"><h1 style="font-weight:normal">%s</h1>%s<p><a class="btn" href="%swho?m=1">%s</a></p></div>' % (
+            T(s, 'who'), items, P, T(s, 'manage'))
+        return page(s, T(s, 'who'), body, '')
+    rows = ''
+    for uid in db.d['order']:
+        u = db.d['users'][uid]
+        colors = ''.join('<option value="%s"%s style="background:%s">&#9632; %s</option>' % (c, ' selected' if c == u.get('color') else '', c, c)
+                         for c in COLORS)
+        rows += ('<form class="row" method="post" action="%sapi/profile">%s <input type="hidden" name="u" value="%s">'
+                 '<input type="text" name="name" value="%s" placeholder="%s" maxlength="40"> <select class="btn" name="color">%s</select> '
+                 '<button class="btn" name="a" value="save">%s</button>%s</form>') % (
+            P, avatar(s, uid, 36), esc(uid), esc(u.get('name', '')), esc(T(s, 'me')), colors, T(s, 'save'),
+            (' <button class="btn" name="a" value="del" onclick="return confirm(\'%s?\')">&#10005;</button>' % esc(T(s, 'del_profile')))
+            if len(db.d['users']) > 1 else '')
+    body = ('<div class="whos"><h1 style="font-weight:normal">%s</h1><div class="pform">%s'
+            '<form class="row" method="post" action="%sapi/profile"><input type="hidden" name="a" value="add">'
+            '<input type="text" name="name" placeholder="%s" maxlength="40"> <button class="btn red">+ %s</button></form>'
+            '<p class="muted">%s</p><p><a class="btn" href="%swho">%s</a></p></div></div>') % (
+        T(s, 'profiles'), rows, P, T(s, 'name'), T(s, 'add_profile'), T(s, 'profile_help'), P, T(s, 'done'))
+    return page(s, T(s, 'profiles'), body, '')
 
 
 def p_related(h, s, qs):
@@ -1057,14 +1202,50 @@ def p_feed(h, s, qs):
     return page(s, T(s, 'newsubs'), '<h2>%s</h2>%s' % (T(s, 'newsubs'), grid(s, its, murl)), 'subs')
 
 
+def my_channels(s):
+    """Subscribed channels of the current profile: from the YouTube account, else local."""
+    if acc():
+        lst = yt_subs(s)
+        if lst:
+            return [{'id': c['id'], 'title': c['title'], 'thumb': c.get('thumb', '')} for c in lst]
+    return [{'id': cid, 'title': x.get('title', ''), 'thumb': x.get('thumb', '')}
+            for cid, x in sorted(U()['subs'].items(), key=lambda kv: kv[1].get('title', '').lower())]
+
+
+def ch_strip(s, chans, limit=40):
+    if not chans:
+        return ''
+    items = ''.join('<a href="%schannel/%s"><img src="%s" alt="" loading="lazy"><span>%s</span></a>' % (
+        P, esc(c['id']), esc(img(c['thumb']) or P + 'chimg/' + c['id']), esc(c['title'])) for c in chans[:limit])
+    return ('<div class="chstrip">%s<a href="%schannels" class="allc"><i>&#8250;</i><span>%s</span></a></div>') % (
+        items, P, T(s, 'allch'))
+
+
+def p_channels(h, s, qs):
+    chans = my_channels(s)
+    rows = ''.join(
+        '<div class="lrow chl" data-n="%s"><a href="%schannel/%s"><img src="%s" alt="" loading="lazy"> <b>%s</b></a>%s</div>' % (
+            esc(c['title'].lower()), P, esc(c['id']), esc(img(c['thumb']) or P + 'chimg/' + c['id']), esc(c['title']),
+            sub_btn(s, c['id'], c['title'], c['thumb'], True))
+        for c in chans)
+    flt = ('<div class="pad"><input type="text" id="chf" placeholder="%s" style="width:100%%" '
+           'oninput="var q=this.value.toLowerCase(),r=document.querySelectorAll(\'.chl\');for(var i=0;i<r.length;i++)'
+           'r[i].style.display=r[i].getAttribute(\'data-n\').indexOf(q)<0?\'none\':\'\'"></div>') % T(s, 'filter_ch')
+    body = '<h2>%s (%d) <a class="all" href="%ssettings#import">%s</a></h2>%s%s' % (
+        T(s, 'channels'), len(chans), P, T(s, 'import'), flt if len(chans) > 8 else '',
+        rows or '<p class="pad muted">%s</p>' % T(s, 'empty'))
+    return page(s, T(s, 'channels'), body, 'subs')
+
+
 def p_subs(h, s, qs):
     if acc():
         chans = yt_subs(s, force=True)
         if chans:
-            body = yt_section(s, 'FEsubscriptions', 'newsubs', 24)
-            body += '<h2>%s (%d)</h2><div class="grid">%s</div>' % (T(s, 'channels'), len(chans), ''.join(card(s, c) for c in chans))
+            body = '<h2>%s (%d) <a class="all" href="%schannels">%s</a></h2>%s' % (
+                T(s, 'channels'), len(chans), P, T(s, 'allch'), ch_strip(s, my_channels(s)))
+            body += yt_section(s, 'FEsubscriptions', 'newsubs', 36)
             return page(s, T(s, 'subs'), body, 'subs')
-    subs = sorted(db.d['subs'].items(), key=lambda kv: kv[1].get('title', '').lower())
+    subs = sorted(U()['subs'].items(), key=lambda kv: kv[1].get('title', '').lower())
     chans = ''.join(
         '<div class="card ch"><a href="%schannel/%s"><span class="av"><img src="%s" alt="" loading="lazy"></span><b>%s</b></a>'
         '<a href="#" class="btn tg on" style="font-size:12px;margin-top:4px" data-a="sub" data-p="%s" data-on="%s" data-off="%s">%s</a></div>' % (
@@ -1075,6 +1256,8 @@ def p_subs(h, s, qs):
     fv, _ = sub_feed(s, 24) if subs else ([], False)
     body = ''
     if subs:
+        body += '<h2>%s (%d) <a class="all" href="%schannels">%s</a></h2>%s' % (
+            T(s, 'channels'), len(subs), P, T(s, 'allch'), ch_strip(s, my_channels(s)))
         body += '<h2>%s <a class="all" href="%sfeed">%s</a></h2>%s' % (T(s, 'newsubs'), P, T(s, 'all'), grid(s, fv))
     body += '<h2>%s (%d) <a class="all" href="%ssettings#import">%s</a></h2><div class="grid">%s</div>' % (
         T(s, 'channels'), len(subs), P, T(s, 'import'), chans or '<p class="pad muted">%s</p>' % T(s, 'empty'))
@@ -1082,14 +1265,14 @@ def p_subs(h, s, qs):
 
 
 def list_items(key):
-    return [dict(x, type='video', list='local:' + key) for x in db.d['lists'][key]['items']]
+    return [dict(x, type='video', list='local:' + key) for x in U()['lists'][key]['items']]
 
 
 def p_library(h, s, qs):
-    hist = sorted(db.d['hist'].values(), key=lambda e: -e.get('ts', 0))[:24]
+    hist = sorted(U()['hist'].values(), key=lambda e: -e.get('ts', 0))[:24]
     yb = ''
     if acc():
-        parts = list(pool.map(lambda a: yt_section(s, *a), (('FEhistory', 'history', 24, True), ('VLWL', 'wl', 24, True),
+        parts = list(pool.map(bind(lambda a: yt_section(s, *a)), (('FEhistory', 'history', 24, True), ('VLWL', 'wl', 24, True),
                                                            ('VLLL', 'likes', 24, True), ('FEplaylist_aggregation', 'ytpl', 24, False))))
         yb = ''.join(parts)
         if yb:
@@ -1099,19 +1282,19 @@ def p_library(h, s, qs):
     for key in ('wl', 'likes'):
         its = list_items(key)[::-1][:24]
         body += '<h2>%s (%d) <a class="all" href="%slist/%s">%s</a></h2><div class="hrow">%s</div>' % (
-            T(s, key), len(db.d['lists'][key]['items']), P, key, T(s, 'all'),
+            T(s, key), len(U()['lists'][key]['items']), P, key, T(s, 'all'),
             ''.join(card(s, v) for v in its) or '<p class="pad muted" style="font-size:14px">%s</p>' % T(s, 'empty'))
-    my = [(k, L) for k, L in db.d['lists'].items() if k not in ('wl', 'likes')]
+    my = [(k, L) for k, L in U()['lists'].items() if k not in ('wl', 'likes')]
     body += '<h2>%s</h2>' % T(s, 'myl')
     body += ''.join('<a class="lrow" href="%slist/%s">%s <small>%d</small></a>' % (P, esc(k), esc(L['name']), len(L['items'])) for k, L in my)
     body += ('<form class="set" method="post" action="%sapi/newlist"><input type="text" name="name" placeholder="%s"> '
              '<button class="btn">+ %s</button></form>') % (P, T(s, 'name'), T(s, 'newl'))
     offl = [dict(x, id=k, type='video', _rm='<a href="#" class="rm" data-a="offline" data-p="%s">&times;</a>' % esc(
-        urllib.parse.urlencode({'v': k, 'on': 0}))) for k, x in sorted(db.d.get('offline', {}).items(), key=lambda kv: -kv[1].get('ts', 0))]
+        urllib.parse.urlencode({'v': k, 'on': 0}))) for k, x in sorted(U()['offline'].items(), key=lambda kv: -kv[1].get('ts', 0))]
     if offl:
         body += '<h2>%s (%d)</h2><p class="pad muted" style="padding-top:0;margin:0">%s</p>%s' % (
             T(s, 'offline_list'), len(offl), T(s, 'offline_help'), grid(s, offl))
-    sv = [dict(x, type='playlist', id=k) for k, x in db.d['saved'].items()]
+    sv = [dict(x, type='playlist', id=k) for k, x in U()['saved'].items()]
     body += '<h2>%s</h2>%s' % (T(s, 'saved'), grid(s, sv))
     return page(s, T(s, 'library'), body, 'library')
 
@@ -1119,11 +1302,11 @@ def p_library(h, s, qs):
 def p_list(h, s, qs, key):
     if key == 'hist':
         its = [dict(e, type='video', _rm='<a href="#" class="rm" data-a="histrm" data-p="v=%s">&times;</a>' % esc(e['id']))
-               for e in sorted(db.d['hist'].values(), key=lambda e: -e.get('ts', 0))[:300]]
+               for e in sorted(U()['hist'].values(), key=lambda e: -e.get('ts', 0))[:300]]
         hd = '<h2>%s <a class="all" href="#" onclick="if(confirm(\'%s?\'))T$.xhr(\'POST\',D.P+\'api/histclear\',\'x=1\',function(){location.reload()});return false">%s</a></h2>' % (
             T(s, 'history'), T(s, 'clear'), T(s, 'clear'))
         return page(s, T(s, 'history'), hd + grid(s, its), 'library')
-    L = db.d['lists'].get(key)
+    L = U()['lists'].get(key)
     if not L:
         return notfound()
     name = L['name'] or T(s, key)
@@ -1169,7 +1352,7 @@ def p_settings(h, s, qs, msg=''):
         P, T(s, 'account'), '<p style="color:#3ea6ff">%s</p>' % esc(qs.get('amsg', '')) if qs.get('amsg') else '', st, T(s, 'acc_help'),
         T(s, 'acc_replace' if yt.logged_in() else 'acc_upload'),
         (' <button class="btn" formaction="%sapi/cookies_del" onclick="return confirm(\'%s?\')">%s</button>' % (P, T(s, 'acc_remove'), T(s, 'acc_remove')))
-        if os.path.exists(yt.COOKIES) else '')
+        if os.path.exists(yt.cookies_path()) else '')
     body = ('<form class="set" method="post" action="%sapi/settings"><input type="hidden" name="back" value="' + esc(back) + '">'
             '<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s'
             '<label>%s</label><input type="text" name="gl" value="%s" size="3" maxlength="2"> <small style="display:inline">UA, US, DE, PL…</small>'
@@ -1216,22 +1399,22 @@ def do_import(s, text):
                     found[r[1]] = ''
     with db.lock:
         for cid, title in found.items():
-            if cid not in db.d['subs']:
-                db.d['subs'][cid] = {'title': title, 'thumb': '', 'ts': time.time()}
+            if cid not in U()['subs']:
+                U()['subs'][cid] = {'title': title, 'thumb': '', 'ts': time.time()}
         db.save()
     pool.submit(fill_channels)
     return len(found)
 
 
 def fill_channels():
-    for cid, x in list(db.d['subs'].items()):
-        if x.get('thumb') and x.get('title'):
-            continue
+    todo = [(u, cid, x) for u in list(db.d['users'].values()) for cid, x in list(u['subs'].items())
+            if not (x.get('thumb') and x.get('title'))]
+    for u, cid, x in todo:
         try:
             head, _, _ = yt.channel(cid, 'videos')
             with db.lock:
-                if cid in db.d['subs']:
-                    db.d['subs'][cid].update({'title': x.get('title') or head['title'], 'thumb': head['thumb']})
+                if cid in u['subs']:
+                    u['subs'][cid].update({'title': x.get('title') or head['title'], 'thumb': head['thumb']})
                     db.save()
         except Exception as e:
             print('fill', cid, e, file=sys.stderr)
@@ -1288,11 +1471,11 @@ def save_cookies(text):
                 lines.append(ln)
     if not any('youtube.com' in l for l in lines):
         return False
-    tmp = yt.COOKIES + '.tmp'
+    tmp = yt.cookies_path() + '.tmp'
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, 'w') as fh:
         fh.write('# Netscape HTTP Cookie File\n' + '\n'.join(lines) + '\n')
-    os.replace(tmp, yt.COOKIES)
+    os.replace(tmp, yt.cookies_path())
     after_cookie_change()
     return True
 
@@ -1302,7 +1485,7 @@ def after_cookie_change():
     with yt._info_cache.lock:
         yt._info_cache.d.clear()
     _subc.update(t=0, list=[], ids=set())
-    _accc.update(t=0, mt=None)
+    _accc.pop(REQ.uid, None)
 
 
 # ================================================================ media endpoints
@@ -1434,12 +1617,19 @@ class H(BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET()
 
+    def begin(self):
+        REQ.uid, REQ.chosen = pick_user(self)
+        yt.set_ctx(REQ.uid, False)
+
     def do_GET(self):
         REQ.path = self.path
+        self.begin()
         u = urllib.parse.urlparse(self.path)
         path = u.path
         qs = {k: v[-1] for k, v in urllib.parse.parse_qs(u.query, keep_blank_values=True).items()}
         s = settings(self)
+        if yt.logged_in():
+            acc()
         try:
             out = self.route(path, qs, s)
         except R as r:
@@ -1459,6 +1649,16 @@ class H(BaseHTTPRequestHandler):
         if not path.startswith(P):
             raise redirect(P)
         p = path[len(P):]
+        if p == 'who':
+            return p_who(self, s, qs)
+        if p == 'api/use':
+            uid = qs.get('u', '')
+            if uid not in db.d['users']:
+                raise redirect(P + 'who')
+            raise redirect(P, {'Set-Cookie': 'tu=%s; Path=/tube/; Max-Age=315360000' % uid})
+        if not REQ.chosen and (p == '' or p in ('subs', 'library', 'feed', 'settings', 'channels') or p.startswith(('watch', 'search', 'channel', 'playlist', 'list/', 'yt/'))) \
+                and not qs.get('frag'):
+            raise redirect(P + 'who')          # several profiles: ask who is watching on this device
         if p == '':
             return p_home(self, s, qs)
         if p == 'search':
@@ -1481,6 +1681,8 @@ class H(BaseHTTPRequestHandler):
             return p_ytfeed(self, s, qs, p[3:])
         if p == 'feed':
             return p_feed(self, s, qs)
+        if p == 'channels':
+            return p_channels(self, s, qs)
         if p == 'subs':
             return p_subs(self, s, qs)
         if p == 'library':
@@ -1491,7 +1693,7 @@ class H(BaseHTTPRequestHandler):
             return p_settings(self, s, qs)
         if p == 'export.csv':
             rows = ['Channel Id,Channel Url,Channel Title'] + ['%s,http://www.youtube.com/channel/%s,%s' % (
-                c, c, x.get('title', '').replace(',', ' ')) for c, x in db.d['subs'].items()]
+                c, c, x.get('title', '').replace(',', ' ')) for c, x in U()['subs'].items()]
             raise R(200, '\n'.join(rows).encode(), 'text/csv; charset=utf-8',
                     {'Content-Disposition': 'attachment; filename="subscriptions.csv"'})
         if p in STATIC:
@@ -1509,7 +1711,7 @@ class H(BaseHTTPRequestHandler):
             raise R(200, data, ct, {'Cache-Control': 'max-age=86400'})
         m = re.match(r'^chimg/(UC[\w-]{22})$', p)
         if m:
-            x = db.d['subs'].get(m.group(1), {})
+            x = U()['subs'].get(m.group(1), {})
             if x.get('thumb'):
                 raise redirect(img(x['thumb']))
             raise R(404, b'', 'image/jpeg')
@@ -1670,7 +1872,36 @@ class H(BaseHTTPRequestHandler):
         if n > 20 << 20:
             return self.send(413, 'too large', 'text/plain')
         raw = self.rfile.read(n) if n else b''
+        self.begin()
         s = settings(self)
+        if yt.logged_in():
+            acc()
+        if p == 'api/profile':
+            f = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode('utf-8', 'replace'), keep_blank_values=True).items()}
+            a, uid = f.get('a'), f.get('u', '')
+            with db.lock:
+                if a == 'add':
+                    nid = 'u%d' % int(time.time() * 1000)
+                    used = {x.get('color') for x in db.d['users'].values()}
+                    color = next((c for c in COLORS if c not in used), COLORS[len(db.d['users']) % len(COLORS)])
+                    db.d['users'][nid] = new_user(f.get('name', '').strip()[:40], color)
+                    db.d['order'].append(nid)
+                elif a == 'save' and uid in db.d['users']:
+                    db.d['users'][uid]['name'] = f.get('name', '').strip()[:40]
+                    if f.get('color') in COLORS:
+                        db.d['users'][uid]['color'] = f['color']
+                elif a == 'del' and uid in db.d['users'] and len(db.d['users']) > 1:
+                    gone = db.d['users'].pop(uid)
+                    db.d['order'].remove(uid)
+                    for vid in gone.get('offline', {}):
+                        if not any(vid in x.get('offline', {}) for x in db.d['users'].values()):
+                            stream.remove_saved(vid)
+                    try:
+                        os.unlink(yt.cookies_path(uid))
+                    except OSError:
+                        pass
+                db.save()
+            return self.send(303, '', headers={'Location': P + 'who?m=1'})
         if p == 'cookies':
             parts = parse_multipart(self, raw)
             text = (parts.get('file') or b'').decode('utf-8', 'replace').strip() or (parts.get('text') or b'').decode('utf-8', 'replace').strip()
@@ -1679,7 +1910,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(303, '', headers={'Location': P + 'settings?amsg=' + urllib.parse.quote(msg) + '&back=' + urllib.parse.quote(safe_back((parts.get('back') or b'').decode('utf-8', 'replace')), safe='') + '#account'})
         if p == 'api/cookies_del':
             try:
-                os.unlink(yt.COOKIES)
+                os.unlink(yt.cookies_path())
             except OSError:
                 pass
             after_cookie_change()
@@ -1713,7 +1944,7 @@ class H(BaseHTTPRequestHandler):
             if re.match(r'^[\w-]{11}$', vid):
                 hist_add({'id': vid, 'title': f.get('title', ''), 'ch': f.get('ch', ''), 'cid': f.get('cid', ''),
                           'dur': f.get('dur', '')}, int(float(f.get('pos', 0) or 0)), int(float(f.get('len', 0) or 0)))
-                e = db.d['hist'][vid]
+                e = U()['hist'][vid]
                 if e.get('len') and not e.get('dur'):
                     e['dur'] = fmt_dur(e['len'])
             return ok()
@@ -1734,9 +1965,9 @@ class H(BaseHTTPRequestHandler):
             if re.match(r'^UC[\w-]{22}$', cid):
                 with db.lock:
                     if f.get('on') == '1':
-                        db.d['subs'][cid] = {'title': f.get('title', ''), 'thumb': f.get('thumb', ''), 'ts': time.time()}
+                        U()['subs'][cid] = {'title': f.get('title', ''), 'thumb': f.get('thumb', ''), 'ts': time.time()}
                     else:
-                        db.d['subs'].pop(cid, None)
+                        U()['subs'].pop(cid, None)
                     db.save()
             return ok()
         if p == 'api/list':
@@ -1761,35 +1992,35 @@ class H(BaseHTTPRequestHandler):
                 name = f.get('name', '').strip()[:100]
                 key = 'p%d' % int(time.time() * 1000)
                 with db.lock:
-                    db.d['lists'][key] = {'name': name or time.strftime('%Y-%m-%d'), 'items': []}
-            if key in db.d['lists'] and re.match(r'^[\w-]{11}$', vid):
+                    U()['lists'][key] = {'name': name or time.strftime('%Y-%m-%d'), 'items': []}
+            if key in U()['lists'] and re.match(r'^[\w-]{11}$', vid):
                 with db.lock:
-                    items = [x for x in db.d['lists'][key]['items'] if x['id'] != vid]
+                    items = [x for x in U()['lists'][key]['items'] if x['id'] != vid]
                     if f.get('on') == '1':
                         items.append(vmeta({'id': vid, 'title': f.get('title', ''), 'ch': f.get('ch', ''),
                                             'cid': f.get('cid', ''), 'dur': f.get('dur', '')}))
-                    db.d['lists'][key]['items'] = items
+                    U()['lists'][key]['items'] = items
                     db.save()
             return ok()
         if p == 'api/newlist':
             name = f.get('name', '').strip()[:100]
             if name:
                 with db.lock:
-                    db.d['lists']['p%d' % int(time.time() * 1000)] = {'name': name, 'items': []}
+                    U()['lists']['p%d' % int(time.time() * 1000)] = {'name': name, 'items': []}
                     db.save()
             return self.send(303, '', headers={'Location': P + 'library'})
         if p == 'api/renlist':
             k = f.get('key', '')
-            if k in db.d['lists'] and k not in ('wl', 'likes') and f.get('name', '').strip():
+            if k in U()['lists'] and k not in ('wl', 'likes') and f.get('name', '').strip():
                 with db.lock:
-                    db.d['lists'][k]['name'] = f['name'].strip()[:100]
+                    U()['lists'][k]['name'] = f['name'].strip()[:100]
                     db.save()
             return ok()
         if p == 'api/dellist':
             k = f.get('key', '')
-            if k in db.d['lists'] and k not in ('wl', 'likes'):
+            if k in U()['lists'] and k not in ('wl', 'likes'):
                 with db.lock:
-                    del db.d['lists'][k]
+                    del U()['lists'][k]
                     db.save()
             return ok()
         if p == 'api/savepl':
@@ -1797,9 +2028,9 @@ class H(BaseHTTPRequestHandler):
             if re.match(r'^[\w-]+$', pid):
                 with db.lock:
                     if f.get('on') == '1':
-                        db.d['saved'][pid] = {'title': f.get('title', ''), 'first': f.get('first', ''), 'count': f.get('count', '')}
+                        U()['saved'][pid] = {'title': f.get('title', ''), 'first': f.get('first', ''), 'count': f.get('count', '')}
                     else:
-                        db.d['saved'].pop(pid, None)
+                        U()['saved'].pop(pid, None)
                     db.save()
             return ok()
         if p == 'api/offline':
@@ -1807,11 +2038,11 @@ class H(BaseHTTPRequestHandler):
             if not re.match(r'^[\w-]{11}$', vid):
                 return self.send(400, 'bad id', 'text/plain')
             with db.lock:
-                off = db.d.setdefault('offline', {})
+                off = U()['offline']
                 if f.get('on') == '1':
                     q = int(s['q'])
                     off[vid] = {'title': f.get('title', ''), 'ch': f.get('ch', ''), 'cid': f.get('cid', ''), 'q': q, 'ts': time.time(),
-                                'dur': db.d['hist'].get(vid, {}).get('dur', '')}
+                                'dur': U()['hist'].get(vid, {}).get('dur', '')}
                     d = stream.cached(vid, q)
                     if d:
                         stream.save_copy(vid, d)
@@ -1824,17 +2055,18 @@ class H(BaseHTTPRequestHandler):
                             threading.Thread(target=stream.save_when_done, args=(j, vid), daemon=True).start()
                 else:
                     off.pop(vid, None)
-                    stream.remove_saved(vid)
+                    if not any(vid in u.get('offline', {}) for u in db.d['users'].values()):
+                        stream.remove_saved(vid)
                 db.save()
             return ok()
         if p == 'api/histrm':
             with db.lock:
-                db.d['hist'].pop(f.get('v', ''), None)
+                U()['hist'].pop(f.get('v', ''), None)
                 db.save()
             return ok()
         if p == 'api/histclear':
             with db.lock:
-                db.d['hist'] = {}
+                U()['hist'] = {}
                 db.save()
             return ok()
         if p == 'api/clearcache':

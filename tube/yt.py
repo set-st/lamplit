@@ -42,21 +42,37 @@ _it_cache = Cache(600, 400)
 
 
 # ---------------------------------------------------------------- Google account via cookies.txt
-COOKIES = os.environ.get('TUBE_COOKIES', '/data/cookies.txt')
-_ck = {'mtime': None, 'jar': {}}
+COOKIES_DIR = os.environ.get('TUBE_COOKIES_DIR', '/data/cookies')
+_ck = {}            # path -> (mtime, jar)
+
+# Per-request context: which local profile is active, its cookies file and whether they are confirmed to work.
+CTX = threading.local()
+
+
+def set_ctx(uid, auth_ok):
+    CTX.uid, CTX.auth = uid, auth_ok
+
+
+def get_ctx():
+    return getattr(CTX, 'uid', ''), getattr(CTX, 'auth', False)
+
+
+def cookies_path(uid=None):
+    return os.path.join(COOKIES_DIR, '%s.txt' % (uid if uid is not None else getattr(CTX, 'uid', '') or 'none'))
 
 
 def cookie_jar():
     """name -> value for youtube.com cookies from a Netscape cookies.txt (re-read when the file changes)."""
+    path = cookies_path()
     try:
-        mt = os.path.getmtime(COOKIES)
+        mt = os.path.getmtime(path)
     except OSError:
-        _ck.update(mtime=None, jar={})
+        _ck.pop(path, None)
         return {}
-    if mt != _ck['mtime']:
+    if path not in _ck or _ck[path][0] != mt:
         jar = {}
         now = time.time()
-        with open(COOKIES, encoding='utf-8', errors='replace') as f:
+        with open(path, encoding='utf-8', errors='replace') as f:
             for line in f:
                 if line.startswith('#HttpOnly_'):
                     line = line[10:]
@@ -74,11 +90,8 @@ def cookie_jar():
                 except ValueError:
                     pass
                 jar[name] = value
-        _ck.update(mtime=mt, jar=jar)
-    return _ck['jar']
-
-
-AUTH = {'ok': False}   # set by the app once the cookies are confirmed to work
+        _ck[path] = (mt, jar)
+    return _ck[path][1]
 
 
 def logged_in():
@@ -87,7 +100,7 @@ def logged_in():
 
 
 def auth_headers(force=False):
-    if not (AUTH['ok'] or force):
+    if not (getattr(CTX, 'auth', False) or force):
         return {}
     j = cookie_jar()
     if not (j.get('SAPISID') or j.get('__Secure-3PAPISID')):
@@ -113,7 +126,7 @@ def innertube(ep, body, hl='uk', gl='UA', cache=True, force_auth=False):
     body = dict(body)
     body['context'] = {'client': {'clientName': 'WEB', 'clientVersion': WEB_VERSION, 'hl': hl, 'gl': gl}}
     auth = auth_headers(force_auth)
-    key = ('A' if auth else '') + ep + json.dumps(body, sort_keys=True)
+    key = (('A%s:' % getattr(CTX, 'uid', '')) if auth else '') + ep + json.dumps(body, sort_keys=True)
     if cache:
         v = _it_cache.get(key)
         if v is not None:
@@ -619,11 +632,11 @@ def stream_info(vid):
         opts = {'quiet': True, 'no_warnings': True, 'skip_download': True, 'noplaylist': True,
                 'socket_timeout': 20}
         tmp = None
-        if logged_in() and AUTH['ok']:
+        if logged_in() and getattr(CTX, 'auth', False):
             # a private copy: yt-dlp writes cookies back on exit, parallel extractions must not clash
             fd, tmp = tempfile.mkstemp(suffix='.txt')
             os.close(fd)
-            shutil.copyfile(COOKIES, tmp)
+            shutil.copyfile(cookies_path(), tmp)
             opts.update(cookiefile=tmp, mark_watched=True)   # also adds the video to the YouTube history
         try:
             with yt_dlp.YoutubeDL(opts) as y:

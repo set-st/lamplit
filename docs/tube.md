@@ -103,6 +103,9 @@ Without a Google account YouTube returns no personal home feed. Instead the home
 "continue watching" (local history), new videos from subscriptions (RSS), and recommendations that
 interleave related videos of the 6 most recently watched videos, excluding videos already watched.
 
+Subscribed channels are shown as a row of avatars at the top of the home page and the Subscriptions page;
+`/tube/channels` lists all of them (with a filter when there are many) and lets you unsubscribe.
+
 ## Video playback pipeline
 
 Opening a video page starts a **download job** right away, in the background, for the chosen quality
@@ -215,6 +218,8 @@ video is not downloaded yet, it is saved as soon as the download finishes. Saved
   and channel stored in `user.json` (`offline` key);
 - can be downloaded as MP4 as well. Removing one ("×" in Library or the button again) deletes its directory.
 
+The watch page shows "Save on the server", or "✓ Saved on the server" with a separate "Delete from the server" button.
+Saved files are shared between profiles: they are deleted only when no profile keeps the video.
 Settings show the space used by saved videos next to the cache size.
 
 ## Download jobs and the cache
@@ -235,7 +240,26 @@ and `done`. Watching a cached video refreshes its "last watched" time.
 
 ## User data and settings
 
-All personal data lives in **`tube-data/user.json`** on the server and is shared by all devices:
+### Profiles
+
+Tube supports several **local profiles without passwords** (like "Who is watching?" on a TV). Each profile has
+its own subscriptions, history and positions, lists, saved videos and its own YouTube sign-in. The chosen profile
+is remembered per device in the cookie `tu` (path `/tube/`). With a single profile nothing is asked; with several,
+a device without a chosen profile is sent to `/tube/who` first. The round avatar at the right of the header
+switches profiles; "Manage" adds, renames, recolours and deletes them (deleting removes that profile's data,
+cookies and the saved videos nobody else keeps).
+
+Data from older single-user versions is migrated automatically into the first profile (`u1`), and an old
+`tube-data/cookies.txt` is moved to `tube-data/cookies/u1.txt`.
+
+Each request runs with its profile: `REQ.uid` in `app.py` and `yt.CTX` (profile id and whether its cookies are
+confirmed) in `yt.py`. Background work started by a request (`bind()`) carries the same context. Authenticated
+InnerTube responses are cached per profile.
+
+### Storage
+
+All personal data lives in **`tube-data/user.json`** on the server, shared by all devices:
+`{"users": {"<id>": {name, color, subs, hist, lists, saved, offline}}, "order": [ids]}`. Per profile:
 
 | Key | Contents |
 |---|---|
@@ -270,7 +294,7 @@ uses cookies from a browser session.
    LOCALLY" extension.
 2. In Tube: Settings → YouTube account, upload the file or paste its text. Netscape `cookies.txt` and
    JSON exports are accepted. Only `youtube.com` / `google.com` cookies are kept, in
-   `tube-data/cookies.txt` with mode 600. The same form replaces or deletes them.
+   `tube-data/cookies/<profile>.txt` with mode 600 (every profile signs in separately). The same form replaces or deletes them.
 3. The server checks the cookies with `account/account_menu`. Only when that succeeds (re-checked every
    10 minutes, or when the file changes) does it send them to YouTube. Broken or expired cookies
    therefore never break playback; Settings then shows "Cookies do not work".
@@ -297,7 +321,7 @@ used with such tools, so a separate account is safer.
 All routes are under `/tube/`.
 
 **Pages:** `/` (home) · `search?q=&type=&sort=` · `watch?v=&list=&t=` · `shorts/<id>` · `channel/<UC…>?tab=videos|shorts|streams|playlists|about` ·
-`@handle` · `playlist?list=` · `feed` · `subs` · `library` · `list/<hist|wl|likes|p…>` · `yt/<FEhistory|VLWL|…>` · `settings`
+`@handle` · `playlist?list=` · `feed` · `subs` · `channels` · `who[?m=1]` · `api/use?u=` · `library` · `list/<hist|wl|likes|p…>` · `yt/<FEhistory|VLWL|…>` · `settings`
 
 **Fragments** (for "More" buttons, `frag=1`): search, channel and playlist continuations, `related?c=`, `comments?c=[&r=1]`
 
@@ -308,7 +332,7 @@ All routes are under `/tube/`.
 **JSON API (GET):** `api/ready?v=&q=` (wait until playable) · `api/status?v=&q=` (job state) · `api/subs?v=` (caption tracks) ·
 `api/sugg?q=` (suggestions) · `api/ytpl?v=` (account playlists for "add to playlist")
 
-**POST:** `api/pos` · `api/set` · `api/settings` · `api/sub` · `api/list` · `api/newlist` · `api/renlist` · `api/dellist` · `api/savepl` ·
+**POST:** `api/profile` · `api/pos` · `api/set` · `api/settings` · `api/sub` · `api/list` · `api/newlist` · `api/renlist` · `api/dellist` · `api/savepl` ·
 `api/offline` · `api/histrm` · `api/histclear` · `api/clearcache` · `import` · `cookies` · `api/cookies_del`
 
 ## Configuration
@@ -321,7 +345,7 @@ Environment variables (set in `.env`, passed by `docker-compose.yml`):
 | `TUBE_CACHE_DAYS` | `30` | delete cached videos not watched for this many days (`0` = only the size limit) |
 | `TUBE_AUTOUPDATE` | `1` | update yt-dlp on every container start |
 | `TUBE_MAX_JOBS` | `3` | parallel downloads (not in `docker-compose.yml` by default) |
-| `TUBE_DATA`, `TUBE_CACHE`, `TUBE_COOKIES`, `PORT` | `/data`, `/data/cache`, `/data/cookies.txt`, `8095` | paths and port inside the container |
+| `TUBE_DATA`, `TUBE_CACHE`, `TUBE_COOKIES_DIR`, `PORT` | `/data`, `/data/cache`, `/data/cookies`, `8095` | paths and port inside the container |
 
 nginx forwards `/tube/` to `tube:8095` with buffering off, a 120 s read timeout (long-polling) and a
 20 MB upload limit (import, cookies). The upstream is resolved lazily, so nginx starts even when `tube` is down.
