@@ -285,6 +285,7 @@ CSS = r'''
 html,body{margin:0;background:#0f0f0f;color:#f1f1f1;font-family:-apple-system,"Helvetica Neue",Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%}
 a{color:inherit;text-decoration:none}
 #hd{position:-webkit-sticky;position:sticky;top:0;z-index:10;background:#0f0f0f;border-bottom:1px solid #272727;padding:6px 8px;white-space:nowrap;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center}
+html.sa #hd{padding-top:26px}
 #bk{display:block;padding:4px 6px 0 0;line-height:0}
 .logo{display:block;font-weight:700;font-size:19px;padding:0 10px 0 2px;line-height:26px}
 .logo svg{vertical-align:middle;margin-right:5px}.logo span{vertical-align:middle}
@@ -303,6 +304,7 @@ a{color:inherit;text-decoration:none}
 #act svg{-webkit-animation:spin 1.6s linear infinite;animation:spin 1.6s linear infinite}
 @-webkit-keyframes spin{from{-webkit-transform:rotate(0)}to{-webkit-transform:rotate(360deg)}}
 @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+html.sa #actp{top:72px}
 #actp{position:fixed;top:52px;right:8px;width:380px;z-index:30;background:#212121;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.6);padding:10px 12px;font-size:14px;max-height:75vh;overflow-y:auto;-webkit-overflow-scrolling:touch;white-space:normal}
 #actp h4{margin:0 0 6px;font-size:15px}
 #actp .x{float:right;font-size:22px;line-height:18px;padding:0 4px}
@@ -377,6 +379,11 @@ function xhr(m,u,data,cb){var x=new XMLHttpRequest();x.open(m,u,true);
 function enc(o){var a=[];for(var k in o)a.push(encodeURIComponent(k)+'='+encodeURIComponent(o[k]));return a.join('&')}
 function closest(el,cls){while(el&&el!==document){if((' '+el.className+' ').indexOf(' '+cls+' ')>=0)return el;el=el.parentNode}return null}
 window.M$={xhr:xhr,enc:enc,$:$,closest:closest};
+/* home-screen app (iOS): the status bar is drawn over the page, so the header gets room for it;
+   links are followed inside the app (iOS would open them in Safari) */
+if(window.navigator.standalone){document.documentElement.className+=' sa';
+ document.addEventListener('click',function(e){var a=e.target;while(a&&a.nodeName!='A')a=a.parentNode;
+  if(a&&a.href&&!e.defaultPrevented&&!a.getAttribute('target')&&!a.getAttribute('download')&&a.getAttribute('href').charAt(0)!='#'){e.preventDefault();location.href=a.href}},false)}
 /* background activity */
 var act=$('act'),actp=null,actT=null;
 function actPoll(){clearTimeout(actT);
