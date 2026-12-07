@@ -277,9 +277,10 @@ Settings show the space used by saved videos next to the cache size.
 
 | Rule | Value |
 |---|---|
-| Parallel downloads | `TUBE_MAX_JOBS`, default 3. Starting a fourth stops the least recently used one |
+| Parallel downloads | `TUBE_MAX_JOBS`, default 3. Starting a fourth stops the least recently used one (downloads for saving on the server are stopped last) |
 | Opened but not played | stopped after **2 minutes** without segment requests (opening a 4-hour video page does not download gigabytes) |
 | Abandoned while watching | stopped after **10 minutes** without segment requests |
+| Saving on the server | never stopped by the watchdog: the download finishes even if nobody watches |
 | Unfinished downloads | deleted (also leftovers after a restart or crash) |
 | Cache size | `TUBE_CACHE_GB`, default 20 GB; above it the least recently watched videos are deleted |
 | Cache age | `TUBE_CACHE_DAYS`, default 30; videos not watched for that long are deleted (`0` turns this off) |
@@ -291,6 +292,15 @@ and `done`. Watching a cached video refreshes its "last watched" time.
 
 `meta.json` (title, channel, duration) is written next to the segments so the Library can list cached videos without
 asking YouTube; for older entries without it the title is fetched once and stored.
+
+**Background activity indicator.** Every download is a server-side job (its own threads and ffmpeg process) that does not
+depend on the browser page. While any job or MP4 remux is running, a spinning clock with a counter appears in the header
+between Settings and the profile avatar. Tapping it opens a small panel: per task a thumbnail, the title, what is happening
+(download to the cache with quality and downloaded / total time, the jump download's range, "to save on the server",
+"being watched" or "in the background", or "making the MP4 for download" with percent) and a progress bar with the jump
+download as an orange piece at its place. A download can be stopped with × (`api/stopjob`). The page asks
+`api/activity` every 4 s while something runs, every 2 s while the panel is open and every 20 s otherwise (not while the
+page is hidden).
 
 **Marks on thumbnails.** Every video card shows small round icons in the top-left corner: a green arrow when the
 video is saved on the server, a blue lightning bolt when it is fully in the cache (opens at once); both when both apply.
@@ -392,10 +402,10 @@ All routes are under `/tube/`.
 `subs/<id>/<lang>.vtt` · `vi/<id>/mq|hq` · `img?u=` · `chimg/<UC…>` · `icon.png`, `favicon.png` · `export.csv`
 
 **JSON API (GET):** `api/ready?v=&q=` (wait until playable) · `api/status?v=&q=` (job state, downloaded seconds) · `api/subs?v=` (caption tracks) ·
-`api/sugg?q=` (suggestions) · `api/inpl?v=&c=` (author's playlist box) · `api/ytpl?v=` (account playlists for "add to playlist")
+`api/sugg?q=` (suggestions) · `api/inpl?v=&c=` (author's playlist box) · `api/ytpl?v=` (account playlists for "add to playlist") · `api/activity` (background tasks: count and panel HTML)
 
 **POST:** `api/profile` · `api/pos` · `api/set` · `api/settings` · `api/sub` · `api/list` · `api/newlist` · `api/renlist` · `api/dellist` · `api/savepl` ·
-`api/offline` · `api/histrm` · `api/cachedel` · `api/histclear` · `api/clearcache` · `import` · `cookies` · `api/cookies_del`
+`api/offline` · `api/histrm` · `api/cachedel` · `api/stopjob` · `api/histclear` · `api/clearcache` · `import` · `cookies` · `api/cookies_del`
 
 ## Configuration
 

@@ -133,6 +133,19 @@ TEXT = {
                      'Выбранный профиль запоминается на этом устройстве.'),
     'del_profile': ('Видалити профіль з усіма його даними', 'Delete the profile with all its data', 'Удалить профиль со всеми его данными'),
     'me': ('Я', 'Me', 'Я'),
+    'act': ('Фонові завдання', 'Background tasks', 'Фоновые задачи'),
+    'act_none': ('Зараз нічого не відбувається.', 'Nothing is running now.', 'Сейчас ничего не происходит.'),
+    'act_prep': ('Підготовка…', 'Preparing…', 'Подготовка…'),
+    'act_dl': ('Завантаження в кеш', 'Downloading to the cache', 'Загрузка в кеш'),
+    'act_jump': ('з місця перемотки', 'from the seek position', 'с места перемотки'),
+    'act_keep': ('для збереження на сервері', 'to save on the server', 'для сохранения на сервере'),
+    'act_watch': ('зараз дивляться', 'being watched', 'сейчас смотрят'),
+    'act_bg': ('у фоні', 'in the background', 'в фоне'),
+    'act_mp4': ('Створення MP4 для скачування', 'Making the MP4 for download', 'Создание MP4 для скачивания'),
+    'act_stop': ('Зупинити завантаження', 'Stop the download', 'Остановить загрузку'),
+    'act_help': ('Завантаження йдуть на сервері й не залежать від сторінки. Якщо відео не дивляться, завантаження зупиняється через 10 хвилин, крім збереження на сервері.',
+                 'Downloads run on the server and do not depend on the page. If nobody watches, a download stops after 10 minutes, except when saving on the server.',
+                 'Загрузки идут на сервере и не зависят от страницы. Если видео не смотрят, загрузка останавливается через 10 минут, кроме сохранения на сервере.'),
     'b_cached': ('У кеші сервера: відкриється одразу', 'In the server cache: opens at once', 'В кеше сервера: откроется сразу'),
     'cache_list': ('Кеш на сервері', 'Cached on the server', 'Кеш на сервере'),
     'cache_help': ('Повністю завантажені відео, спільні для всіх профілів. Відкриваються одразу; старі видаляються автоматично.',
@@ -414,6 +427,7 @@ SVG_BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 SVG_SEARCH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>'
 
 
+SVG_ACT = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9" /><path d="M12 8v5l3 2"/></svg>'
 SVG_SAVED = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>'
 SVG_CACHED = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>'
 
@@ -508,6 +522,26 @@ html.sa #hd{padding-top:26px}
 .plbox .cur{background:#3a3a3a!important}.light .plbox .cur{background:#ddd!important}
 .card.row small,.card.row .t{overflow:hidden}
 .pav{display:inline-block;border-radius:50%;color:#fff;text-align:center;font-weight:bold;vertical-align:middle}
+#act{display:block;position:relative;-webkit-flex-shrink:0;flex-shrink:0;margin-left:4px;padding:5px;line-height:0;color:#3ea6ff;border-radius:50%}
+#act.off{display:none}
+#act svg{-webkit-animation:spin 1.6s linear infinite;animation:spin 1.6s linear infinite}
+@-webkit-keyframes spin{from{-webkit-transform:rotate(0)}to{-webkit-transform:rotate(360deg)}}
+@keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+#actn{position:absolute;right:0;top:0;min-width:15px;height:15px;line-height:15px;border-radius:8px;background:#1a73e8;color:#fff;font-size:10px;text-align:center;padding:0 3px}
+#actp{position:fixed;top:52px;right:8px;width:380px;z-index:30;background:#212121;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.6);padding:10px 12px;font-size:14px;max-height:75vh;overflow-y:auto;-webkit-overflow-scrolling:touch;white-space:normal}
+.light #actp{background:#fff;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+#actp h4{margin:0 0 6px;font-size:15px}
+#actp .x{float:right;font-size:22px;line-height:18px;padding:0 4px;color:inherit}
+#actp .ar{display:-webkit-box;display:-webkit-flex;display:flex;padding:8px 0;border-top:1px solid #333}.light #actp .ar{border-color:#e5e5e5}
+#actp .ar img{width:96px;height:54px;object-fit:cover;border-radius:6px;margin-right:10px;background:#333;display:block}
+#actp .ab{-webkit-box-flex:1;-webkit-flex:1;flex:1;min-width:0}
+#actp .ab a{color:inherit;font-weight:600;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#actp small{display:block;color:#aaa;font-size:12px;line-height:1.35}.light #actp small{color:#606060}
+#actp .pb{display:block;height:4px;background:#444;border-radius:2px;margin-top:5px;overflow:hidden}
+#actp .pb i{display:block;height:4px;background:#3ea6ff}
+#actp .pb i.j{background:#f9a825}
+#actp .st{color:#aaa;font-size:20px;padding:0 0 0 8px;line-height:20px}
+@media (max-width:420px){#actp{left:6px;right:6px;width:auto}}
 #who{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px;line-height:0}
 .whos{text-align:center;padding:30px 10px}
 .whos a.pf{display:inline-block;vertical-align:top;width:120px;margin:12px;color:inherit}
@@ -662,6 +696,22 @@ if(q&&sg){q.addEventListener('input',function(){clearTimeout(st);var v=q.value;
   for(var i=0;i<a.length;i++)h+='<a href="'+D.P+'search?q='+encodeURIComponent(a[i])+'">'+a[i].replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</a>';
   sg.innerHTML=h;sg.style.display=h?'block':'none'})},250)},false);
  q.addEventListener('blur',function(){setTimeout(function(){sg.style.display='none'},300)},false)}
+/* background activity indicator and panel */
+var act=$('act'),actp=null,actT=null;
+function actPoll(){clearTimeout(actT);
+ if(document.hidden){actT=setTimeout(actPoll,5000);return}
+ xhr('GET',D.P+'api/activity',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
+  if(r){act.className=r.n?'':'off';$('actn').innerHTML=r.n||'';if(actp)actp.innerHTML=r.html}
+  actT=setTimeout(actPoll,actp?2000:(r&&r.n?4000:20000))})}
+if(act){act.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
+  if(actp){actp.parentNode.removeChild(actp);actp=null;return}
+  actp=document.createElement('div');actp.id='actp';actp.innerHTML='…';document.body.appendChild(actp);actPoll()},false);
+ document.addEventListener('click',function(e){if(!actp)return;var n=e.target;
+  if(n.className=='x'){e.preventDefault();actp.parentNode.removeChild(actp);actp=null;return}
+  var st=closest(n,'st');if(st){e.preventDefault();if(confirm(st.getAttribute('title')+'?'))
+   xhr('POST',D.P+'api/stopjob',st.getAttribute('data-p'),function(){actPoll()});return}
+  while(n&&n!=actp)n=n.parentNode;if(!n){actp.parentNode.removeChild(actp);actp=null}},false);
+ actT=setTimeout(actPoll,act.className=='off'?20000:4000)}
 /* description expand */
 document.addEventListener('click',function(e){var b=closest(e.target,'box');
  if(b&&b.className.indexOf('open')<0&&e.target.nodeName!='A'){b.className+=' open'}},false);
@@ -782,6 +832,7 @@ def page(s, title, body, active='', extra_head='', data=None, scripts=''):
         back = P
     href = {k: P + ('' if k == 'home' else k) for k in ('home', 'subs', 'library')}
     href['settings'] = P + 'settings?back=' + urllib.parse.quote(back, safe='')
+    nact = len(stream.activity())
     nav = ''.join('<a href="%s" class="%s"><i>%s</i><span>%s</span></a>' % (
         esc(href[k]), 'on' if k == active else '', ICON[k], T(s, k))
         for k in ('home', 'subs', 'library', 'settings'))
@@ -795,12 +846,14 @@ def page(s, title, body, active='', extra_head='', data=None, scripts=''):
             '<div id="hd">%s<a class="logo" href="%s"><b>&#9654;</b><span>Tube</span></a>'
             '<form id="sf" action="%ssearch" autocomplete="off"><input id="q" name="q" type="search" placeholder="%s" value="%s">'
             '<button>' + SVG_SEARCH + '</button><div id="sg"></div></form><span id="nav">%s</span>'
+            '<a id="act" href="#" class="%s" title="%s">' + SVG_ACT + '<b id="actn">%s</b></a>'
             '<a id="who" href="%swho" title="%s">%s</a></div>'
             '%s<script>window.D=%s;</script><script>%s</script>%s</body></html>') % (
         s['lg'], P, P, esc(title), CSS, extra_head, 'light' if s['th'] == 'light' else 'dark',
         '' if active == 'home' else '<a id="bk" href="%s" onclick="if(history.length>1){history.back();return false}">%s</a>' % (P, SVG_BACK),
         P, P,
-        T(s, 'search'), esc(data.get('sq', '') if data else ''), nav, P, esc(uname(s, REQ.uid)), avatar(s, REQ.uid, 28), body, json.dumps(d, ensure_ascii=False).replace('</', '<\\/'),
+        T(s, 'search'), esc(data.get('sq', '') if data else ''), nav, '' if nact else 'off', T(s, 'act'), nact or '',
+        P, esc(uname(s, REQ.uid)), avatar(s, REQ.uid, 28), body, json.dumps(d, ensure_ascii=False).replace('</', '<\\/'),
         JS, scripts)
 
 
@@ -1562,6 +1615,43 @@ def p_library(h, s, qs):
     return page(s, T(s, 'library'), body, 'library')
 
 
+def activity_html(s, its):
+    known = U()['offline']
+    rows = []
+    for e in its:
+        m = e.get('meta') or {}
+        k = known.get(e['id']) or U()['hist'].get(e['id']) or {}
+        title = m.get('title') or k.get('title') or e['id']
+        stop = ''
+        if e['kind'] == 'mp4':
+            st, pct, pj = T(s, 'act_mp4') + ' · %d%%' % e['pct'], e['pct'], None
+        elif e['state'] == 'starting':
+            st, pct, pj = T(s, 'act_prep') + ' · %dp' % e['q'], 0, None
+        else:
+            tot = e['total'] or m.get('len') or 0
+            pct = int(e['done'] * 100 / tot) if tot else 0
+            st = '%s · %dp · %s%s' % (T(s, 'act_dl'), e['q'], fmt_dur(e['done']),
+                                      ' / %s (%d%%)' % (fmt_dur(tot), pct) if tot else '')
+            pj = None
+            if 'jump_from' in e:
+                st += '<br>+ %s: %s → %s' % (T(s, 'act_jump'), fmt_dur(e['jump_from']), fmt_dur(e['jump_t']))
+                if tot:
+                    pj = (e['jump_from'] * 100 / tot, max(0.5, (e['jump_t'] - e['jump_from']) * 100 / tot))
+            st += '<br>' + ', '.join(x for x in (T(s, 'act_keep') if e['keep'] else '',
+                                                 T(s, 'act_watch') if e['watching'] else T(s, 'act_bg')) if x)
+            stop = '<a href="#" class="st" title="%s" data-p="%s">&times;</a>' % (
+                T(s, 'act_stop'), esc(urllib.parse.urlencode({'v': e['id'], 'q': e['q']})))
+        bar = '<i style="width:%.1f%%"></i>' % pct
+        if pj:   # the jump download: an orange piece at its place
+            bar = ('<span style="position:relative;display:block;height:4px"><i style="position:absolute;top:0;left:0;width:%.1f%%"></i>'
+                   '<i class="j" style="position:absolute;top:0;left:%.1f%%;width:%.1f%%"></i></span>') % (pct, pj[0], pj[1])
+        rows.append('<div class="ar"><a href="%swatch?v=%s"><img src="%svi/%s/mq" alt=""></a><div class="ab">'
+                    '<a href="%swatch?v=%s">%s</a><small>%s</small><span class="pb">%s</span></div>%s</div>' % (
+                        P, esc(e['id']), P, esc(e['id']), P, esc(e['id']), esc(title), st, bar, stop))
+    return '<a href="#" class="x">&times;</a><h4>%s</h4>%s<small style="margin-top:8px">%s</small>' % (
+        T(s, 'act'), ''.join(rows) or '<p class="muted">%s</p>' % T(s, 'act_none'), T(s, 'act_help'))
+
+
 def human_size(n):
     return '%.1f GB' % (n / 1e9) if n >= 1e9 else '%d MB' % max(1, round(n / 1e6))
 
@@ -2053,6 +2143,9 @@ class H(BaseHTTPRequestHandler):
                 elif not (j.planned or j.state == 'done' or os.path.exists(os.path.join(j.dir, 'index.m3u8'))):
                     res = {'ok': False, 'err': 'timeout'}
             raise R(200, json.dumps(res).encode(), 'application/json')
+        if p == 'api/activity':
+            its = stream.activity()
+            raise R(200, json.dumps({'n': len(its), 'html': activity_html(s, its)}).encode(), 'application/json')
         if p == 'api/status':
             j = stream.jobs.get((qs.get('v', ''), int(qs.get('q', '0') or 0)))
             st = {'state': j.state, 'err': j.err, 'seg': j.segments(), 'ready_t': round(j.ready_time(), 1),
@@ -2349,6 +2442,9 @@ class H(BaseHTTPRequestHandler):
                     if not any(vid in u.get('offline', {}) for u in db.d['users'].values()):
                         stream.remove_saved(vid)
                 db.save()
+            return ok()
+        if p == 'api/stopjob':
+            stream.stop_job(f.get('v', ''), int(f.get('q', '0') or 0))
             return ok()
         if p == 'api/cachedel':
             vid = f.get('v', '')

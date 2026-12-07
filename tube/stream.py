@@ -184,6 +184,7 @@ class Job:
         self.total = 0.0          # full duration (s) when the playlist is pre-built
         self.fmt = None           # (video format, audio format, video index, audio index, segments, first fragments)
         self.jump = None          # a second download that started at a seek position far ahead
+        self.keep = False         # saving on the server was requested: finish even if nobody watches
         self.jlock = threading.Lock()
         threading.Thread(target=self.run, daemon=True).start()
         threading.Thread(target=self.watchdog, daemon=True).start()
@@ -194,6 +195,8 @@ class Job:
         while self.state in ('starting', 'running'):
             time.sleep(10)
             idle = time.time() - self.touched
+            if self.keep:
+                continue
             if (not self.used and idle > 120) or idle > 600:
                 self.stop = True
                 self.kill()
@@ -493,7 +496,7 @@ def start(vid, q):
             return d
         active = [x for x in jobs.values() if x.state in ('starting', 'running')]
         if len(active) >= MAX_ACTIVE:
-            old = min(active, key=lambda x: x.touched)
+            old = min([x for x in active if not x.keep] or active, key=lambda x: x.touched)
             old.stop = True
             old.kill()
         for k in [k for k, x in jobs.items() if x.state in ('done', 'error', 'stopped') and time.time() - x.touched > 600]:
@@ -667,7 +670,7 @@ def save_copy(vid, src):
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
     for n in os.listdir(src):
-        if n.endswith(('.ts', '.m3u8')) or n == 'done':
+        if n.endswith(('.ts', '.m3u8')) or n in ('done', 'meta.json'):
             try:
                 os.link(os.path.join(src, n), os.path.join(tmp, n))
             except OSError:
@@ -679,6 +682,7 @@ def save_copy(vid, src):
 
 
 def save_when_done(j, vid):
+    j.keep = True
     j.done_ev.wait()
     if j.state == 'done':
         save_copy(vid, j.dir)
@@ -690,6 +694,7 @@ def remove_saved(vid):
 
 
 _mp4_locks = {}
+_mp4_busy = {}        # dir -> start time of an MP4 remux in progress
 
 
 def mp4_file(d):
@@ -703,9 +708,13 @@ def mp4_file(d):
         if os.path.exists(out):
             return out
         tmp = os.path.join(d, 'video.tmp.mp4')
-        subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-allowed_extensions', 'ALL',
-                        '-i', os.path.join(d, 'index.m3u8'), '-c', 'copy', '-bsf:a', 'aac_adtstoasc',
-                        '-movflags', '+faststart', tmp], check=True, timeout=1800)
+        _mp4_busy[d] = time.time()
+        try:
+            subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-allowed_extensions', 'ALL',
+                            '-i', os.path.join(d, 'index.m3u8'), '-c', 'copy', '-bsf:a', 'aac_adtstoasc',
+                            '-movflags', '+faststart', tmp], check=True, timeout=1800)
+        finally:
+            _mp4_busy.pop(d, None)
         os.replace(tmp, out)
     return out
 
@@ -719,3 +728,46 @@ def dir_size(d):
             except OSError:
                 pass
     return total
+
+
+def _meta(d):
+    try:
+        with open(os.path.join(d, 'meta.json')) as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def activity():
+    """What the server is doing in the background, for the header indicator."""
+    out = []
+    now = time.time()
+    for (vid, q), j in list(jobs.items()):
+        if j.state not in ('starting', 'running'):
+            continue
+        e = {'kind': 'dl', 'id': vid, 'q': q, 'state': j.state, 'meta': _meta(j.dir), 'keep': j.keep,
+             'watching': j.used and now - j.touched < 30, 'done': round(j.ready_time(), 1), 'total': round(j.total, 1)}
+        jp = j.jump
+        if jp and j.fmt and not jp.stop:
+            segs = j.fmt[4]
+            e['jump_from'] = round(sum(segs[:jp.start]), 1)
+            e['jump_t'] = round(sum(segs[:jp.next()]), 1)
+        out.append(e)
+    for d, t0 in list(_mp4_busy.items()):
+        n = os.path.basename(d.rstrip('/'))
+        vid = n.rsplit('-', 1)[0] if d.startswith(CACHE) else n
+        try:
+            have = os.path.getsize(os.path.join(d, 'video.tmp.mp4'))
+        except OSError:
+            have = 0
+        want = sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d) if f.endswith('.ts')) or 1
+        out.append({'kind': 'mp4', 'id': vid, 'meta': _meta(d), 'pct': min(99, int(have * 100 / want)), 'since': int(now - t0)})
+    return out
+
+
+def stop_job(vid, q):
+    with jlock:
+        j = jobs.get((vid, q))
+        if j and j.state in ('starting', 'running'):
+            j.stop = True
+            j.kill()
