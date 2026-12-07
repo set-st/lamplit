@@ -644,6 +644,9 @@ select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 #osd .st{float:right;color:#ccc}
 .tvp #osd.on{display:block}
 #pw video{display:block;width:100%;max-height:78vh;background:#000}
+/* iOS 8 keeps its big start button over the picture after a pause and resume: hidden while playing */
+#v.pl::-webkit-media-controls-start-playback-button{display:none!important}
+#v.pl::-webkit-media-controls-start-playback-background{display:none!important}
 #pmsg,#pwait{display:none;position:absolute;left:50%;top:40%;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);background:rgba(0,0,0,.8);color:#fff;padding:10px 16px;border-radius:10px;text-align:center;font-size:15px;max-width:90%;white-space:normal}
 #pwait{pointer-events:none}
 #pbig{display:none;position:absolute;left:50%;top:45%;width:76px;height:76px;margin:-38px 0 0 -38px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:34px;line-height:76px;text-align:center;text-indent:6px}
@@ -872,6 +875,8 @@ function save(f){var t=v.currentTime||0,now=+new Date;if(!f&&now-lastSave<10000)
  M.xhr('POST',D.P+'api/pos',M.enc({id:D.id,p:Math.floor(t),d:Math.floor(D.dur||v.duration||0)}))}
 v.addEventListener('timeupdate',function(){save(false)},false);
 v.addEventListener('pause',function(){save(true)},false);
+v.addEventListener('playing',function(){big(false);if(!/(^| )pl( |$)/.test(v.className))v.className+=' pl'},false);
+['pause','ended','emptied'].forEach(function(n){v.addEventListener(n,function(){v.className=v.className.replace(/(^| )pl( |$)/g,' ')},false)});
 window.addEventListener('pagehide',function(){save(true)},false);
 /* controls */
 var qs=M.$('qsel');if(qs){var o=qs.querySelector('option[value=orig]');if(o&&!canOrig())o.text=D.t.orig_no;
