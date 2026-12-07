@@ -25,6 +25,13 @@ CREATE INDEX IF NOT EXISTS credits_pid ON credits(pid);
 
 if 'lang' not in [r[1] for r in lib._db.execute('PRAGMA table_info(meta)')]:
     lib._db.execute("ALTER TABLE meta ADD COLUMN lang TEXT DEFAULT ''")    # language TMDB data was taken in
+for _c in ('poster', 'backdrop'):           # TMDB image paths ('/abc.jpg'); local copies in media-data/art/
+    if _c not in [r[1] for r in lib._db.execute('PRAGMA table_info(meta)')]:
+        lib._db.execute("ALTER TABLE meta ADD COLUMN %s TEXT DEFAULT ''" % _c)
+lib._db.execute('CREATE TABLE IF NOT EXISTS tails(fid TEXT PRIMARY KEY, since REAL)')   # data of files that are gone
+
+ART = os.path.join(lib.DATA, 'art')
+ART_SIZE = {'poster': 'w342', 'backdrop': 'w1280'}
 
 CACHE = {}                 # fid -> meta row as a dict (all of them: a few thousand at most), for cards and search
 
@@ -97,6 +104,68 @@ def _person(name, tmdb=0):
         return cur.lastrowid
 
 
+def _imgpath(p):
+    p = (p or '').strip()
+    return p if re.match(r'^/[\w.-]+\.(jpg|jpeg|png|webp)$', p) else ''
+
+
+def art_file(kind, p):
+    """Local copy of a TMDB image: media-data/art/<poster|backdrop>/<name>."""
+    return os.path.join(ART, kind, p.lstrip('/'))
+
+
+def fetch_art(kind, p):
+    """Download a TMDB poster or backdrop once (image.tmdb.org needs no key). True when the local copy exists."""
+    p = _imgpath(p)
+    if not p:
+        return False
+    out = art_file(kind, p)
+    if os.path.exists(out):
+        return True
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    try:
+        req = urllib.request.Request('https://image.tmdb.org/t/p/%s%s' % (ART_SIZE[kind], p), headers={'User-Agent': 'media-library'})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = r.read()
+        if len(data) < 500:
+            return False
+        with open(out + '.tmp', 'wb') as fh:
+            fh.write(data)
+        os.replace(out + '.tmp', out)
+        return True
+    except Exception as e:
+        print('art', p, e, flush=True)
+        return False
+
+
+def used_art():
+    return {(k, r[k]) for r in lib.q("SELECT DISTINCT poster, backdrop FROM meta") for k in ('poster', 'backdrop') if r[k]}
+
+
+def unused_art():
+    """Local images no description points to any more: [(path, size)]."""
+    used = {art_file(k, p) for k, p in used_art()}
+    out = []
+    for k in ART_SIZE:
+        d = os.path.join(ART, k)
+        for n in (os.listdir(d) if os.path.isdir(d) else []):
+            fp = os.path.join(d, n)
+            if fp not in used:
+                out.append((fp, os.path.getsize(fp)))
+    return out
+
+
+def purge(fids):
+    """Forget the descriptions of these (gone) files."""
+    with _lock, lib._db_lock:
+        for f in fids:
+            lib.ex('DELETE FROM meta WHERE fid=?', (f,))
+            lib.ex('DELETE FROM credits WHERE fid=?', (f,))
+            lib.ex('DELETE FROM tails WHERE fid=?', (f,))
+            CACHE.pop(f, None)
+        lib.ex('DELETE FROM people WHERE id NOT IN (SELECT pid FROM credits)')
+
+
 def save(fid, d):
     """d: kind, title, otitle, year, genres [..], overview, show, season, episode, ep_title, tmdb,
     cast [{name, role, tmdb}], directors [{name, tmdb}]."""
@@ -104,10 +173,10 @@ def save(fid, d):
     row = (fid, d.get('kind') or 'movie', (d.get('title') or '').strip(), (d.get('otitle') or '').strip(), int(d.get('year') or 0),
            json.dumps(genres, ensure_ascii=False), (d.get('overview') or '').strip(), (d.get('show') or '').strip(),
            int(d.get('season') or 0), int(d.get('episode') or 0), (d.get('ep_title') or '').strip(), int(d.get('tmdb') or 0), time.time(),
-           d.get('lang') or '')
+           d.get('lang') or '', _imgpath(d.get('poster')), _imgpath(d.get('backdrop')))
     with _lock, lib._db_lock:
-        lib.ex('INSERT OR REPLACE INTO meta(fid,kind,title,otitle,year,genres,overview,show,season,episode,ep_title,tmdb,updated,lang) '
-               'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', row)
+        lib.ex('INSERT OR REPLACE INTO meta(fid,kind,title,otitle,year,genres,overview,show,season,episode,ep_title,tmdb,updated,lang,poster,backdrop) '
+               'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', row)
         lib.ex('DELETE FROM credits WHERE fid=?', (fid,))
         for job, lst in (('director', d.get('directors') or []), ('cast', d.get('cast') or [])):
             for k, p in enumerate(lst):
@@ -133,7 +202,7 @@ def form_of(fid):
     return {'kind': m.get('kind', ''), 'title': m.get('title', ''), 'otitle': m.get('otitle', ''), 'year': m.get('year') or '',
             'genres': m.get('genres', []), 'overview': m.get('overview', ''), 'show': m.get('show', ''),
             'season': m.get('season') or '', 'episode': m.get('episode') or '', 'ep_title': m.get('ep_title', ''),
-            'tmdb': m.get('tmdb') or 0, 'lang': m.get('lang') or '',
+            'tmdb': m.get('tmdb') or 0, 'lang': m.get('lang') or '', 'poster': m.get('poster') or '', 'backdrop': m.get('backdrop') or '',
             'cast': [{'name': c['name'], 'role': c['role'], 'tmdb': c['tmdb']} for c in cr if c['job'] == 'cast'],
             'directors': [{'name': c['name'], 'tmdb': c['tmdb']} for c in cr if c['job'] == 'director']}
 
@@ -235,7 +304,8 @@ def details(kind, tid, lang, season=0, episode=0):
         out = {'kind': 'tv', 'tmdb': tid, 'show': d.get('name') or '', 'title': d.get('name') or '',
                'otitle': d.get('original_name') or '', 'year': _year(d.get('first_air_date') or ''),
                'genres': [g['name'] for g in d.get('genres') or []], 'overview': d.get('overview') or '',
-               'cast': cast, 'directors': dirs, 'season': season or '', 'episode': episode or '', 'ep_title': ''}
+               'cast': cast, 'directors': dirs, 'season': season or '', 'episode': episode or '', 'ep_title': '',
+               'poster': d.get('poster_path') or '', 'backdrop': d.get('backdrop_path') or ''}
         if season and episode:
             e = episode_names(tid, season, lang).get(episode)
             if e:
@@ -249,7 +319,8 @@ def details(kind, tid, lang, season=0, episode=0):
            'year': _year(d.get('release_date') or ''), 'genres': [g['name'] for g in d.get('genres') or []],
            'overview': d.get('overview') or '', 'show': '', 'season': '', 'episode': '', 'ep_title': '',
            'cast': [{'name': c['name'], 'tmdb': c['id'], 'role': (c.get('character') or '')[:80]} for c in cr.get('cast', [])[:15]],
-           'directors': [{'name': c['name'], 'tmdb': c['id']} for c in cr.get('crew', []) if c.get('job') == 'Director']}
+           'directors': [{'name': c['name'], 'tmdb': c['id']} for c in cr.get('crew', []) if c.get('job') == 'Director'],
+           'poster': d.get('poster_path') or '', 'backdrop': d.get('backdrop_path') or ''}
     if not out['overview'] and lang != 'en':
         out['overview'] = _get('movie/%d' % tid, 'en').get('overview') or ''
     return out

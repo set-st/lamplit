@@ -1,6 +1,6 @@
 """Local movie and TV library for any browser (down to iOS 8 Safari): folders with preview frames,
 direct play when the browser can, on-demand HLS transcoding otherwise, and "open in an external player"."""
-import gzip, json, os, re, signal, sys, threading, time, urllib.parse
+import gzip, json, os, re, shutil, signal, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import lib, meta, play
 
@@ -56,6 +56,29 @@ TEXT = {
     'bad_value': ('Неправильне число', 'Not a number', 'Неверное число'),
     'saved': ('Збережено', 'Saved', 'Сохранено'),
     'catalog': ('Каталог', 'Catalogue', 'Каталог'),
+    'art': ('Постер і фон', 'Poster and backdrop', 'Постер и фон'),
+    'art_none': ('Немає. Вони беруться з TMDB, коли вибрати результат пошуку.', 'None. They come from TMDB when you pick a search result.',
+                 'Нет. Они берутся с TMDB, когда выбрать результат поиска.'),
+    'art_rm': ('Прибрати', 'Remove', 'Убрать'),
+    'tails': ('Залишки видалених файлів', 'Leftovers of removed files', 'Остатки удалённых файлов'),
+    'tails_help': ('Дані файлів, яких уже немає в бібліотеці (видалені чи виключені зі сканування). Файли недоступного джерела сюди не потрапляють. '
+                   'Залишки старші за %d днів видаляються самі після сканування; можна видалити й зараз.',
+                   'Data of files that are no longer in the library (deleted or excluded from scanning). Files of an unavailable source are not counted. '
+                   'Leftovers older than %d days are removed by themselves after a scan; you can remove them now as well.',
+                   'Данные файлов, которых уже нет в библиотеке (удалены или исключены из сканирования). Файлы недоступного источника сюда не попадают. '
+                   'Остатки старше %d дней удаляются сами после сканирования; можно удалить и сейчас.'),
+    't_meta': ('описів', 'descriptions', 'описаний'),
+    't_pos': ('позицій перегляду', 'watch positions', 'позиций просмотра'),
+    't_segs': ('кешу перекодування', 'transcode cache', 'кеша перекодирования'),
+    't_subs': ('субтитрів', 'subtitles', 'субтитров'),
+    't_art': ('зайвих постерів і фонів', 'unused posters and backdrops', 'лишних постеров и фонов'),
+    't_none': ('Залишків немає.', 'No leftovers.', 'Остатков нет.'),
+    't_oldest': ('найстаріший: %s', 'oldest: %s', 'самый старый: %s'),
+    't_clean': ('Видалити залишки', 'Remove leftovers', 'Удалить остатки'),
+    't_clean_q': ('Видалити дані файлів, яких уже немає в бібліотеці? Якщо файл повернеться, його опис і позиції доведеться заповнити знову.',
+                  'Remove the data of files that are no longer in the library? If a file comes back, its description and positions are gone.',
+                  'Удалить данные файлов, которых уже нет в библиотеке? Если файл вернётся, его описание и позиции придётся заполнить снова.'),
+    't_done': ('Видалено залишків: %d', 'Leftovers removed: %d', 'Удалено остатков: %d'),
     'years': ('Роки', 'Years', 'Годы'),
     'c_all': ('Усе', 'All', 'Все'),
     'c_movies': ('Фільми', 'Movies', 'Фильмы'),
@@ -368,6 +391,92 @@ def POS():
 
 lib.ON_SCAN.append(move_positions)
 
+TAIL_DAYS = int(os.environ.get('MEDIA_TAIL_DAYS', '30'))
+
+
+def tails():
+    """What is left of files that are no longer in the library: descriptions, positions per profile, transcode
+    segments, subtitles; plus posters/backdrops no description uses. Files of an unavailable source stay in the
+    library (the scan keeps them), so they are never counted here."""
+    ids = {r['id'] for r in lib.q('SELECT id FROM files')}
+    gone = lambda f: f not in ids
+    pos = {}
+    with db.lock:
+        for u, d in db.data.items():
+            lst = [f for f in (d.get('pos') or {}) if gone(f)]
+            if lst:
+                pos[u] = lst
+    segs = []
+    for d in play.seg_dirs():
+        if gone(os.path.basename(d)[:12]):
+            segs.append((d, play.cache_size_of(d)))
+    subs = [os.path.join(play.SUBS, n) for n in os.listdir(play.SUBS) if gone(n[:12])] if os.path.isdir(play.SUBS) else []
+    seen = {r['fid']: r['since'] for r in lib.q('SELECT fid, since FROM tails')}
+    mfids = [f for f in list(meta.CACHE) if gone(f)]
+    allf = set(mfids) | {f for l in pos.values() for f in l}
+    return {'meta': mfids, 'pos': pos, 'segs': segs, 'subs': subs, 'art': meta.unused_art(),
+            'oldest': min([seen[f] for f in allf if f in seen] or [0]), 'seen': seen, 'all': allf}
+
+
+def clean_tails(older=None):
+    """Remove leftovers (all of them, or only of files gone for longer than 'older' seconds). Returns how many."""
+    t = tails()
+    now = time.time()
+    ok = (lambda f: True) if older is None else (lambda f: now - t['seen'].get(f, now) > older)
+    n = 0
+    mf = [f for f in t['meta'] if ok(f)]
+    meta.purge(mf)
+    n += len(mf)
+    with db.lock:
+        for u, lst in t['pos'].items():
+            for f in lst:
+                if ok(f):
+                    db.data[u]['pos'].pop(f, None)
+                    db.dirty.add(u)
+                    n += 1
+    for d, _ in t['segs']:
+        if ok(os.path.basename(d)[:12]):
+            shutil.rmtree(d, ignore_errors=True)
+            n += 1
+    for fp in t['subs']:
+        if ok(os.path.basename(fp)[:12]):
+            try:
+                os.unlink(fp)
+                n += 1
+            except OSError:
+                pass
+    for fp, _ in meta.unused_art():
+        try:
+            os.unlink(fp)
+            n += 1
+        except OSError:
+            pass
+    with lib._db_lock:
+        lib.ex('DELETE FROM tails WHERE fid NOT IN (%s)' % ','.join('?' * len(t['all'])), list(t['all'])) if t['all'] else lib.ex('DELETE FROM tails')
+    db.flush()
+    return n
+
+
+def track_tails(moves, added):
+    """Scan hook: remember since when each leftover exists; remove the ones older than TAIL_DAYS (not while a
+    source is unavailable: then the scan did not see everything)."""
+    t = tails()
+    now = time.time()
+    with lib._db_lock:
+        for f in t['all']:
+            if f not in t['seen']:
+                lib.ex('INSERT OR IGNORE INTO tails(fid, since) VALUES(?, ?)', (f, now))
+        for f in t['seen']:
+            if f not in t['all']:
+                lib.ex('DELETE FROM tails WHERE fid=?', (f,))
+    if not lib.STATUS.get('err'):
+        n = clean_tails(TAIL_DAYS * 86400)
+        if n:
+            print('removed %d leftovers older than %d days' % (n, TAIL_DAYS), flush=True)
+
+
+lib.ON_SCAN.append(track_tails)
+
 
 def avatar(uid, size=30):
     u = db.idx['users'].get(uid, {'name': '?', 'color': '#777'})
@@ -479,6 +588,13 @@ select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 #wt h1{font-size:20px;margin:10px 0 4px;word-wrap:break-word}
 .tools{margin:8px 0}
 .meta{margin:8px 0 4px;font-size:14px;line-height:1.55}
+.hero{position:relative;border-radius:12px;overflow:hidden;margin:10px 0 6px;background:#181818 center/cover no-repeat}
+.hero .sh{background:-webkit-linear-gradient(left,rgba(15,15,15,.95) 0%,rgba(15,15,15,.86) 55%,rgba(15,15,15,.6) 100%);
+ background:linear-gradient(90deg,rgba(15,15,15,.95) 0%,rgba(15,15,15,.86) 55%,rgba(15,15,15,.6) 100%);padding:14px;display:-webkit-flex;display:flex}
+.hero img.pst{width:150px;height:auto;border-radius:8px;margin-right:16px;-webkit-flex-shrink:0;flex-shrink:0;-webkit-align-self:flex-start;align-self:flex-start;box-shadow:0 4px 18px rgba(0,0,0,.6)}
+.hero .meta{margin:0;-webkit-flex:1;flex:1;min-width:0}
+@media (max-width:560px){.hero img.pst{width:92px;margin-right:10px}}
+.artp{margin:6px 0}.artp img{height:120px;border-radius:6px;margin:0 8px 6px 0;vertical-align:top}
 .meta .ln{color:#aaa}.meta .ln a{color:#3ea6ff}
 .meta p.ov{margin:8px 0;color:#ddd;max-width:900px}
 .chips{margin:6px 0 2px}
@@ -935,6 +1051,8 @@ def meta_block(s, f):
     dirs = [c for c in cr if c['job'] == 'director']
     cast = [c for c in cr if c['job'] == 'cast']
     out = '<div class="meta"><div class="ln">%s</div>' % ' · '.join(ln)
+    pst = art_url('poster', m.get('poster'))
+    bdr = art_url('backdrop', m.get('backdrop'))
     if m['overview']:
         out += '<p class="ov">%s</p>' % esc(m['overview'])
     if dirs:
@@ -944,7 +1062,18 @@ def meta_block(s, f):
         out += '<div class="ln" style="margin-top:6px">%s:</div><div class="chips">%s</div>' % (T(s, 'cast'), ''.join(
             '<a href="%sperson/%d">%s%s</a>' % (P, c['id'], esc(c['name']), ('<small>%s</small>' % esc(c['role'])) if c['role'] else '')
             for c in cast))
-    return out + '</div>'
+    out += '</div>'
+    if pst or bdr:
+        out = '<div class="hero"%s><div class="sh">%s%s</div></div>' % (
+            (' style="background-image:url(%s)"' % bdr) if bdr else '', ('<img class="pst" src="%s" alt="">' % pst) if pst else '', out)
+    return out
+
+
+def art_url(kind, pth):
+    """URL of the local copy of a TMDB image, or '' when there is none."""
+    if not pth or not os.path.exists(meta.art_file(kind, pth)):
+        return ''
+    return '%sart/%s/%s' % (P, kind, pth.lstrip('/'))
 
 
 CAT_PAGE = 48
@@ -1194,7 +1323,9 @@ def p_edit(h, s, i, qs):
     body = ('<div class="crumbs"><a href="%swatch/%s">%s</a> / <b>%s</b></div>'
             '<form class="ed" method="post" action="%sapi/meta_save"><input type="hidden" name="id" value="%s">'
             '<input type="hidden" name="tmdb" id="m_tmdb" value="%s"><input type="hidden" name="people" id="m_people" value="%s">'
+            '<input type="hidden" name="poster" id="m_poster" value="%s"><input type="hidden" name="backdrop" id="m_backdrop" value="%s">'
             '<p class="muted" style="margin:0">%s</p>%s'
+            '<label>%s</label><div class="artp" id="artp"></div>'
             '<label>%s</label><select class="btn" name="kind" id="m_kind"><option value="movie"%s>%s</option><option value="tv"%s>%s</option></select>'
             '<div id="tvf"%s><div class="row"><div><label>%s</label><input type="text" name="show" id="m_show" value="%s"></div></div>'
             '<div class="row"><div><label>%s</label><input type="text" name="season" id="m_season" value="%s"></div>'
@@ -1210,7 +1341,7 @@ def p_edit(h, s, i, qs):
             '<label id="sall"%s><input type="checkbox" name="series" value="1"%s> %s</label>'
             '<p style="margin-top:14px"><button class="btn red">%s</button> <a class="btn" href="%swatch/%s">%s</a></p></form>') % (
         P, i, esc(meta.display_title(f)), T(s, 'edit_meta'), P, i, d['tmdb'] or '', esc(json.dumps(people, ensure_ascii=False)),
-        esc(f['path']), srch,
+        esc(d.get('poster') or ''), esc(d.get('backdrop') or ''), esc(f['path']), srch, T(s, 'art'),
         T(s, 'f_kind'), '' if tv else ' selected', T(s, 'k_movie'), ' selected' if tv else '', T(s, 'k_tv'),
         '' if tv else ' style="display:none"', T(s, 'f_show'), v('show'), T(s, 'f_season'), v('season'), T(s, 'f_episode'), v('episode'),
         T(s, 'f_ep_title'), v('ep_title'),
@@ -1224,13 +1355,18 @@ def p_edit(h, s, i, qs):
         body += ('<form class="ed" method="post" action="%sapi/meta_del"><input type="hidden" name="id" value="%s">'
                  '<button class="btn" onclick="return confirm(\'%s\')">%s</button></form>') % (P, i, esc(T(s, 'meta_del_q')), T(s, 'meta_del'))
     js = r'''<script>(function(){var M=window.M$,D=window.D;function $(i){return M.$(i)}
+function art(){var p=$('m_poster').value,b=$('m_backdrop').value,h='';
+ if(p)h+='<img src="'+(D.art[p]||D.img+'w154'+p)+'" alt="">';if(b)h+='<img src="'+(D.art[b]||D.img+'w300'+b)+'" alt="">';
+ $('artp').innerHTML=h?h+'<br><a class="btn" href="#" id="artrm">'+D.t.art_rm+'</a>':'<span class="muted">'+D.t.art_none+'</span>';
+ var r=$('artrm');if(r)r.onclick=function(e){e.preventDefault();$('m_poster').value='';$('m_backdrop').value='';art()}}
+art();
 var kd=$('m_kind');function kshow(){var tv=kd.value=='tv';$('tvf').style.display=tv?'':'none';$('sall').style.display=tv?'':'none'}kd.onchange=kshow;
 function put(k,v){var e=$('m_'+k);if(e)e.value=(v===null||v===undefined)?'':v}
 function fill(d){kd.value=d.kind;kshow();put('tmdb',d.tmdb);put('title',d.title);put('otitle',d.otitle);put('year',d.year||'');
  put('genres',(d.genres||[]).join(', '));put('overview',d.overview);if(d.kind=='tv'){put('show',d.show);if(d.ep_title)put('ep_title',d.ep_title)}
  var ppl={},c=[],i;for(i=0;i<d.cast.length;i++){c.push(d.cast[i].name+(d.cast[i].role?' — '+d.cast[i].role:''));ppl[d.cast[i].name]=d.cast[i].tmdb}
  var ds=[];for(i=0;i<d.directors.length;i++){ds.push(d.directors[i].name);ppl[d.directors[i].name]=d.directors[i].tmdb}
- put('cast',c.join('\n'));put('directors',ds.join(', '));put('people',JSON.stringify(ppl))}
+ put('cast',c.join('\n'));put('directors',ds.join(', '));put('people',JSON.stringify(ppl));put('poster',d.poster||'');put('backdrop',d.backdrop||'');art()}
 function esc(t){var e=document.createElement('div');e.appendChild(document.createTextNode(t||''));return e.innerHTML}
 var go=$('tgo'),st=$('tst'),res=$('tres'),found=[];
 if(go)go.onclick=function(e){e.preventDefault();st.innerHTML='…';res.innerHTML='';
@@ -1246,7 +1382,9 @@ if(res)res.onclick=function(e){var n=e.target;while(n&&n!=res&&!n.getAttribute('
   var r={};try{r=JSON.parse(t)}catch(y){}if(code!=200){st.innerHTML=D.t.tmdb_err+': '+esc(r.err||code);return}
   fill(r);res.innerHTML='';st.innerHTML=D.t.tmdb_filled;window.scrollTo(0,$('m_kind').getBoundingClientRect().top+window.pageYOffset-80)})};
 })();</script>'''
-    data = {'t': {k: T(s, k) for k in ('tmdb_err', 'tmdb_none', 'tmdb_pick', 'tmdb_filled', 'k_movie')} | {'k_tv_s': T(s, 'series')}}
+    data = {'t': {k: T(s, k) for k in ('tmdb_err', 'tmdb_none', 'tmdb_pick', 'tmdb_filled', 'k_movie', 'art_rm', 'art_none')} | {'k_tv_s': T(s, 'series')},
+            'img': 'https://image.tmdb.org/t/p/',
+            'art': {d.get(k): art_url(k, d.get(k)) for k in ('poster', 'backdrop') if art_url(k, d.get(k))}}
     return page(s, T(s, 'edit_meta'), body, data=data, scripts=js)
 
 
@@ -1378,6 +1516,18 @@ def p_settings(h, s, qs):
              '<p class="muted" style="font-size:13px;margin:6px 0">%s</p><p><button class="btn">%s</button></p>'
              '<p class="muted" style="font-size:12px">%s</p></form>') % (
         P, T(s, 'tmdb_key'), esc(lib.CFG.get('tmdb_key') or ''), T(s, 'tmdb_help'), T(s, 'save'), T(s, 'tmdb_note'))
+    # leftovers of removed files
+    t = tails()
+    parts = [(len(t['meta']), T(s, 't_meta')), (sum(len(v) for v in t['pos'].values()), T(s, 't_pos')),
+             (len(t['segs']), '%s (%s)' % (T(s, 't_segs'), human_size(sum(x[1] for x in t['segs'])))),
+             (len(t['subs']), T(s, 't_subs')), (len(t['art']), T(s, 't_art'))]
+    parts = [(n, l) for n, l in parts if n]
+    body += ('<form class="set" method="post" action="%sapi/tails_clean"><label>%s</label><p class="muted" style="font-size:13px;margin:4px 0">%s</p>'
+             '<p>%s</p>%s</form>') % (
+        P, T(s, 'tails'), T(s, 'tails_help') % TAIL_DAYS,
+        (' · '.join('%s: %d' % (l, n) for n, l in parts) + ((' · ' + T(s, 't_oldest') % ago(s, t['oldest'])) if t['oldest'] else ''))
+        if parts else T(s, 't_none'),
+        ('<p><button class="btn" onclick="return confirm(\'%s\')">%s</button></p>' % (esc(T(s, 't_clean_q')), T(s, 't_clean'))) if parts else '')
     # library status and rescan
     body += ('<div class="set"><label>%s</label><p>%s<br><span class="muted">%s: %s%s</span></p>'
              '<form method="post" action="%sapi/rescan" style="display:inline"><button class="btn red">%s</button></form>'
@@ -1666,6 +1816,12 @@ class H(BaseHTTPRequestHandler):
             if 'gzip' in (self.headers.get('Accept-Encoding') or ''):
                 raise R(200, HLSJS_GZ, 'application/javascript', {'Content-Encoding': 'gzip', 'Cache-Control': 'max-age=604800'})
             raise R(200, STATIC['hls.min.js'], 'application/javascript', {'Cache-Control': 'max-age=604800'})
+        m = re.match(r'^art/(poster|backdrop)/([\w.-]+\.(?:jpg|jpeg|png|webp))$', p)
+        if m:
+            fp = meta.art_file(m.group(1), '/' + m.group(2))
+            if not os.path.exists(fp):
+                raise R(404, 'not found')
+            raise R(200, open(fp, 'rb').read(), 'image/png' if fp.endswith('.png') else 'image/jpeg', {'Cache-Control': 'max-age=2592000'})
         if p == 'icon.png' and 'icon.png' in STATIC:
             raise R(200, STATIC['icon.png'], 'image/png', {'Cache-Control': 'max-age=604800'})
         raise R(404, 'not found')
@@ -1851,6 +2007,10 @@ class H(BaseHTTPRequestHandler):
             if data['kind'] == 'movie':
                 data.update(show='', season=0, episode=0, ep_title='')
             data['lang'] = s['lg'] if data['tmdb'] else ''
+            data['poster'], data['backdrop'] = f.get('poster', ''), f.get('backdrop', '')
+            for k in ('poster', 'backdrop'):      # local copies, so pages never load images from the internet
+                if data[k] and not meta.fetch_art(k, data[k]):
+                    data[k] = ''
             meta.save(i, data)
             n = meta.apply_series(i, data, s['lg']) if data['kind'] == 'tv' and f.get('series') == '1' else -1
             note = T(s, 'meta_saved_n') % n if n >= 0 else T(s, 'saved')
@@ -1860,6 +2020,9 @@ class H(BaseHTTPRequestHandler):
             if re.match(r'^\w{12}$', i):
                 meta.remove(i)
             raise R(303, b'', headers={'Location': P + 'watch/' + i})
+        if p == 'api/tails_clean':
+            n = clean_tails()
+            raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(T(s, 't_done') % n)})
         if p == 'api/tmdb_key':
             lib.CFG['tmdb_key'] = (f.get('key') or '').strip()
             lib.save_config()

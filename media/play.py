@@ -359,6 +359,16 @@ def seg_dirs(d=None):
         return []
 
 
+def cache_size_of(p):
+    t = 0
+    for n in os.listdir(p):
+        try:
+            t += os.path.getsize(os.path.join(p, n))
+        except OSError:
+            pass
+    return t
+
+
 def cache_size(d=None):
     t = 0
     for p in seg_dirs(d):

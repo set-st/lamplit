@@ -139,7 +139,17 @@ and TMDB is asked only when you press a button.
 - **People** are matched by TMDB id, else by name, so the same actor in different videos is one person.
 - The key is set in Settings (or `TMDB_API_KEY`); a v3 "API Key" goes as `api_key`, a v4 "Read Access Token" as a
   Bearer header. It is checked on saving. Posters in the search results are loaded by the browser from
-  `image.tmdb.org`; previews stay the frames from the videos.
+  `image.tmdb.org`.
+- **Poster and backdrop.** Picking a TMDB result also takes its poster and backdrop; on saving, the server downloads
+  them once (`w342` poster, `w1280` backdrop, ~100–400 KB) to `media-data/art/poster|backdrop/`, so pages never load
+  images from the internet. Episodes of a series share the same files. The watch page shows the description over the
+  dimmed backdrop with the poster on the left; the edit form shows both with a "Remove" button. Previews on cards stay
+  the frames from the videos.
+- **Leftovers of removed files** (Settings → "Leftovers of removed files"): descriptions and every profile's
+  positions of files that are no longer in the library, their transcode segments and subtitles, and posters/backdrops
+  no description uses. Files of an unavailable source are not counted (the scan keeps them in the library). Each
+  scan notes since when a leftover exists and removes the ones older than `MEDIA_TAIL_DAYS` (30) days, unless a
+  source was unavailable during that scan; the button removes them all at once.
 - Descriptions belong to the file id (its path); rescans and the full rebuild keep them.
 
 ## Playback: original or transcoded
@@ -249,13 +259,13 @@ All under `/movies/`.
 `person/<id>` · `genre/<name>` · `catalog?q=&k=&g=&y=&w=&s=&p=&o=` · `people?q=&r=&s=` · `genres` · `years`
 
 **Media:** `f/<id>/<name>[?dl=1]` (original, Range) · `hls/<id>/<quality>/a<track>/index.m3u8`, `…/sNNNNN.ts` ·
-`m3u/<id>.m3u` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` · `hls.min.js` · `icon.png`
+`m3u/<id>.m3u` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` · `art/poster|backdrop/<name>.jpg` · `hls.min.js` · `icon.png`
 
 **API:** GET `api/activity` (count and panel HTML), `api/thumbs?ids=` (ready previews), `api/use?u=` (switch profile),
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, optional `t`),
-`api/meta_save`, `api/meta_del`, `api/tmdb_key`
+`api/meta_save`, `api/meta_del`, `api/tmdb_key`, `api/tails_clean`
 
 ## Configuration
 
@@ -287,6 +297,7 @@ Letterbox bars are cropped in both cases.
 | `MEDIA_EXCLUDE` | — | first start only: paths to skip |
 | `MEDIA_CACHE_GB`, `MEDIA_CACHE_DAYS` | `20`, `14` | first start only: cache limits |
 | `MEDIA_MAX_TRANSCODES` | `2` | encoders running at once |
+| `MEDIA_TAIL_DAYS` | `30` | leftovers of removed files older than this are removed after a scan |
 | `MEDIA_RESCAN_HOURS` | `6` | rescan interval |
 | `MEDIA_HWACCEL` | `auto` | `off` forces CPU encoding |
 
@@ -300,13 +311,13 @@ Without Intel graphics remove the `devices:` lines of the `media` service; it th
 ## Data
 
 `media-data/`: `config.json` (sources, exclusions, cache folder and limits), `media.db` (SQLite: files, folders and descriptions),
-`thumbs/`, `cache/` (HLS segments), `subs/`, `profiles.json`, `users/`. Worth a backup: `config.json`, `profiles.json`,
+`thumbs/`, `art/` (TMDB posters and backdrops), `cache/` (HLS segments), `subs/`, `profiles.json`, `users/`. Worth a backup: `config.json`, `profiles.json`,
 `users/`, `media.db` (descriptions); everything else is rebuilt.
 
 ## Limitations
 
 - Descriptions are added per video (or per series folder) on request; there is no automatic matching of the whole
-  library, and no posters (previews are frames from the videos).
+  library.
 - Image subtitles (PGS/VobSub) are not shown; embedded text subtitles take a while the first time.
 - Transcoding is limited by the CPU's decoding: two 1080p HEVC streams at once are about the maximum here.
 - Damaged AVI files without an index may seek slowly or not at all in transcoding mode.
