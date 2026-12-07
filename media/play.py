@@ -319,6 +319,14 @@ def job(f, q, a, sess='-'):
         return j
 
 
+def stop(fid, sess):
+    """The viewer left the built-in player (external player, closed tab): stop its encoders now, not after IDLE_STOP."""
+    with jlock:
+        for k in [k for k in jobs if k[0] == fid and k[3] == sess]:
+            jobs[k].kill()
+            del jobs[k]
+
+
 IDLE_STOP = 180     # seconds without segment requests before an encoder is stopped (viewer paused or left)
 DONE_STOP = 120     # the same once the end of the video is ready
 

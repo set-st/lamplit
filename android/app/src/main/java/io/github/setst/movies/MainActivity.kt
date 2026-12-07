@@ -203,7 +203,13 @@ class MainActivity : Activity() {
                     val it = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
                     it.addCategory(Intent.CATEGORY_BROWSABLE)
                     it.component = null
-                    startActivity(it)
+                    try {
+                        startActivity(it)
+                    } catch (e: ActivityNotFoundException) {
+                        // a named player (VLC) that is not installed: its store page instead
+                        val pkg = it.`package` ?: throw e
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")))
+                    }
                 } catch (e: Exception) {
                     toast(getString(R.string.no_app))
                 }

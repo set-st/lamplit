@@ -230,7 +230,12 @@ The watch page has "Open in a player", "VLC", "Link" and "Download". All of them
 | iPhone / iPad | `vlc-x-callback://x-callback-url/stream?url=…` — VLC for iOS |
 | Computer | downloads `<title>.m3u` with the link; the system opens it in the default player (VLC, mpv, IINA, PotPlayer…) |
 
-"VLC" is the `vlc://` link (iOS: the x-callback one); on computers it works where VLC registered that scheme.
+"VLC" is the `vlc://` link (iOS: the x-callback one); on computers it works where VLC registered that scheme. On Android
+it is the same intent addressed to VLC (`package=org.videolan.vlc`; Play Store if VLC is missing).
+
+On Android both pass the resume position (`i.position` for MX Player and others, `l.position` for VLC, milliseconds).
+Opening an external player pauses the built-in one and stops its transcoding at once (`POST /movies/api/stop`), so
+the NAS bandwidth goes to the external player; Play in the built-in player starts it again.
 "Link" shows the URL to copy into any player.
 
 ## Subtitles and audio tracks

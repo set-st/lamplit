@@ -881,13 +881,23 @@ var cs=M.$('csel');if(cs)cs.onchange=function(){var tr=v.textTracks||[],key=cs.v
 var ap=M.$('ap');if(ap)ap.onchange=function(){M.xhr('POST',D.P+'api/set',M.enc({ap:ap.checked?1:0}))};
 v.addEventListener('ended',function(){M.xhr('POST',D.P+'api/pos',M.enc({id:D.id,p:Math.floor(D.dur||0),d:Math.floor(D.dur||0),w:1}));
  if(ap&&ap.checked&&D.next)location.href=D.P+'watch/'+D.next+'?play=1'},false);
-/* external player */
+/* external player: the built-in one stops (and its encoder with it, it would only take the NAS bandwidth the
+   external player needs); on Android the app is chosen by an intent with the resume position (MX Player: int,
+   VLC: long milliseconds), VLC is asked for by its package name */
 var url=location.protocol+'//'+location.host+D.P+'f/'+D.id+'/'+encodeURIComponent(D.name);
+function leave(){var t=v.currentTime||want||0;save(true);try{v.pause()}catch(e){}
+ M.xhr('POST',D.P+'api/stop',M.enc({id:D.id,s:SID}));if(mode&&mode!='orig')load(mode,t,false)}   /* re-armed, loads again on Play */
+function at(){var t=v.currentTime||0;if(t<2)t=want||0;return Math.floor(t*1000)}
+function intent(extra){return 'intent://'+location.host+D.P+'f/'+D.id+'/'+encodeURIComponent(D.name)+'#Intent;scheme='+location.protocol.replace(':','')+
+ ';type=video/*;S.title='+encodeURIComponent(D.title)+';'+extra+'end'}
 var ex=M.$('xpl');if(ex){
- if(AND)ex.href='intent://'+location.host+D.P+'f/'+D.id+'/'+encodeURIComponent(D.name)+'#Intent;scheme='+location.protocol.replace(':','')+';type=video/*;S.title='+encodeURIComponent(D.title)+';end';
- else if(IOS)ex.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url);
- else ex.href=D.P+'m3u/'+D.id+'.m3u'}
-var vl=M.$('xvlc');if(vl)vl.href=(IOS?'vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url):'vlc://'+url);
+ if(IOS)ex.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url);
+ else if(!AND)ex.href=D.P+'m3u/'+D.id+'.m3u';
+ ex.onclick=function(){if(AND)ex.href=intent('i.position='+at()+';');leave()}}
+var vl=M.$('xvlc');if(vl){
+ if(IOS)vl.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url);
+ else if(!AND)vl.href='vlc://'+url;
+ vl.onclick=function(){if(AND)vl.href=intent('package=org.videolan.vlc;l.position='+at()+';');leave()}}
 var lk=M.$('xlink');if(lk)lk.onclick=function(e){e.preventDefault();window.prompt(D.t.copy,url)};
 /* TV: the player takes the whole screen while playing; OK pauses, left/right seek (longer when held),
    up/down show the bar, Back leaves the full screen; the app's media keys come as tvKey() */
@@ -2151,6 +2161,11 @@ class H(BaseHTTPRequestHandler):
     def post(self, p, f):
         s = settings(self)
         ok = R(200, b'ok', 'text/plain')
+        if p == 'api/stop':
+            i, ss = f.get('id', ''), f.get('s', '')
+            if re.match(r'^\w{12}$', i) and re.match(r'^[a-z0-9]{1,16}$', ss):
+                play.stop(i, ss)
+            raise R(204, b'')
         if p == 'api/pos':
             i = f.get('id', '')
             if re.match(r'^\w{12}$', i):
