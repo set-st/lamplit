@@ -1058,7 +1058,7 @@ def poster_stack(rows):
     return '<span class="fan">%s</span>' % out
 
 
-def dir_card(s, d, title=None, sub=None, over=''):
+def dir_card(s, d, title=None, sub=None, over='', href=None, rows=None):
     ids = json.loads(d['thumbs'] or '[]')
     fs = {r['id']: r for r in lib.q('SELECT id,thumb,thumb_t FROM files WHERE id IN (%s)' % ','.join('?' * len(ids)), ids)} if ids else {}
     imgs = [fs[i] for i in ids if i in fs]
@@ -1068,16 +1068,15 @@ def dir_card(s, d, title=None, sub=None, over=''):
         inner = thumb_img(imgs[0])
     else:
         inner = ''
-    sub_rows = lib.q("SELECT id, mtime FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'", (d['path'], like_prefix(d['path'])))
+    sub_rows = rows if rows is not None else lib.q("SELECT id, mtime FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'", (d['path'], like_prefix(d['path'])))
     st = poster_stack(sub_rows)
     inner = st if st.startswith('<span class="strip">') else inner + (st or over)
     seen = sum(1 for i in sub_rows if (POS().get(i['id']) or {}).get('w'))
-    return ('<div class="card"><a class="th" href="%sd/%s">%s<span class="fic">%s</span></a>'
-            '<a class="t" href="%sd/%s">%s</a><small>%d %s%s</small></div>') % (
-        P, urllib.parse.quote(d['path']), inner, ICON['folder'], P, urllib.parse.quote(d['path']), esc(title or lib.dir_title(d['name'])),
-        d['n'], T(s, 'files').lower(), (' · %s: %d' % (T(s, 'watched').lower(), seen)) if seen else '') if sub is None else (
-        '<div class="card"><a class="th" href="%sd/%s">%s<span class="fic">%s</span></a><a class="t" href="%sd/%s">%s</a><small>%s</small></div>') % (
-        P, urllib.parse.quote(d['path']), inner, ICON['folder'], P, urllib.parse.quote(d['path']), esc(title or lib.dir_title(d['name'])), sub)
+    url = href or P + 'd/' + urllib.parse.quote(d['path'])
+    if sub is None:
+        sub = '%d %s%s' % (d['n'], T(s, 'files').lower(), (' · %s: %d' % (T(s, 'watched').lower(), seen)) if seen else '')
+    return ('<div class="card"><a class="th" href="%s">%s<span class="fic">%s</span></a><a class="t" href="%s">%s</a>'
+            '<small>%s</small></div>') % (esc(url), inner, ICON['folder'], esc(url), esc(title or lib.dir_title(d['name'])), sub)
 
 
 def collage_ids(dirs):
@@ -1342,13 +1341,52 @@ def item_card(s, it, files):
         if d:
             seen = item_watched(it)
             sub.append(T(s, 'n_eps') % len(it['fids']) + ((' · %s: %d' % (T(s, 'watched').lower(), seen)) if seen else ''))
-            return dir_card(s, d, it['title'], esc(' · '.join(sub)), poster_over(it['fids'][0], True))
+            if series_owns(it):
+                return dir_card(s, d, it['title'], esc(' · '.join(sub)), poster_over(it['fids'][0], True))
+            # seasons side by side among other things (TVShows/Show.S01, TVShows/Show.S02): its own page, its own posters
+            sd = lib.q1('SELECT * FROM dirs WHERE path=?', (series_dirs(it)[0],)) or d
+            rows = lib.q('SELECT id, mtime FROM files WHERE id IN (%s)' % ','.join('?' * len(it['fids'])), it['fids'])
+            return dir_card(s, sd, it['title'], esc(' · '.join(sub)), poster_over(it['fids'][0], True),
+                            P + 'series?k=' + urllib.parse.quote(it['key']), rows)
     f = files.get(it['fids'][0])
     if not f:
         return ''
     if it['kind'] == 'tv':
         sub.insert(0, it['title'])
     return file_card(s, f, ' · '.join(sub))
+
+
+def series_dirs(it):
+    return sorted({r['dir'] for r in lib.q('SELECT dir FROM files WHERE id IN (%s)' % ','.join('?' * len(it['fids'])), it['fids'])},
+                  key=lib.natkey)
+
+
+def series_owns(it):
+    """Whether the folder common to a series' episodes holds nothing but that series (described as something else)."""
+    mine = set(it['fids'])
+    for r in lib.q("SELECT id FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'", (it['dir'], like_prefix(it['dir']))):
+        if r['id'] in mine:
+            continue
+        m = meta.get(r['id'])
+        if m and meta.key_of(r['id'], m) != it['key']:
+            return False
+    return True
+
+
+def p_series(h, s, qs):
+    """A series whose seasons lie in separate folders without one of their own: those folders."""
+    it = next((x for x in meta.items() if x['key'] == qs.get('k')), None)
+    if not it:
+        raise R(404, 'not found')
+    cards = []
+    for dp in series_dirs(it):
+        d = lib.q1('SELECT * FROM dirs WHERE path=?', (dp,))
+        if d:
+            cards.append(dir_card(s, d))
+    f = lib.q1('SELECT * FROM files WHERE id=?', (it['fids'][0],))
+    body = ('<div class="crumbs"><a href="%scatalog?k=tv">%s</a> / <b>%s</b></div>%s%s') % (
+        P, T(s, 'catalog'), esc(it['title']), grid(s, cards), meta_block(s, f) if f else '')
+    return page(s, it['title'], body, 'catalog')
 
 
 def cat_filter(s, qs, its):
@@ -1997,6 +2035,8 @@ class H(BaseHTTPRequestHandler):
             self.html(p_person(self, s, int(m.group(1)), qs))
         if p.startswith('genre/'):
             self.html(p_genre(self, s, p[6:], qs))
+        if p == 'series':
+            self.html(p_series(self, s, qs))
         if p == 'catalog':
             self.html(p_catalog_page(self, s, qs))
         if p == 'people':

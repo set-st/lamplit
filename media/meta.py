@@ -445,6 +445,11 @@ def series_base(d):
 
 
 # ---------------------------------------------------------------- catalogue
+def key_of(fid, m):
+    """The catalogue entry a described file belongs to: its own for a movie, the series' for an episode."""
+    return ('tv:%s' % (m['tmdb'] or (m['show'] or m['title']).casefold() or fid)) if m['kind'] == 'tv' else 'mv:' + fid
+
+
 def items():
     """Catalogue entries from the described files that still exist: a movie per file, a series once.
     Each: key, kind, fids, title, otitle, year, genres, pids {person id: 'cast'|'director'}, added (newest mtime), dir."""
@@ -456,8 +461,7 @@ def items():
     for fid, m in list(CACHE.items()):
         if fid not in files:
             continue
-        key = ('tv:%s' % (m['tmdb'] or (m['show'] or m['title']).casefold() or fid)) if m['kind'] == 'tv' else 'mv:' + fid
-        groups.setdefault(key, []).append(fid)
+        groups.setdefault(key_of(fid, m), []).append(fid)
     out = []
     for key, fids in groups.items():
         m = CACHE[fids[0]]

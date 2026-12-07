@@ -121,7 +121,7 @@ and TMDB is asked only when you press a button.
   212 StarGate SG-1 episodes took 16 s.
 - **Shown:** the title on cards and pages (`S05E01 · Enemies (2)` for episodes); on the watch page year, original
   title, genres, a TMDB link, overview, directors and cast with roles. Genres and people are links: a person page and
-  a genre page list their videos, a series once (its folder) however many episodes. Genres are listed on the home
+  a genre page list their videos, a series once (its folder; when its seasons lie in separate folders among other things, a page of those folders, `series?k=…`) however many episodes. Genres are listed on the home
   page; search also looks in titles, genres and names, and shows matching people first.
 - **Catalogue** (header → "Catalogue", `catalog`): every described movie, and every described series once (a card
   for its folder with the number of episodes). Filters: text (title, original title, year, genre, any person), movies
