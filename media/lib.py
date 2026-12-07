@@ -1,16 +1,63 @@
 """Library: scanning the folders, probing files (ffprobe) and picking preview frames. SQLite in /data/media.db."""
-import hashlib, json, os, re, sqlite3, subprocess, threading, time, collections
+import hashlib, json, os, re, shutil, sqlite3, subprocess, threading, time, collections
 
-ROOT = os.environ.get('MEDIA_ROOT', '/library')
 DATA = os.environ.get('MEDIA_DATA', '/data')
 THUMBS = os.path.join(DATA, 'thumbs')
 VIDEO_EXT = {'.mkv', '.mp4', '.m4v', '.avi', '.mov', '.wmv', '.mpg', '.mpeg', '.ts', '.m2ts', '.webm', '.flv', '.vob', '.3gp', '.divx', '.ogv'}
 SUB_EXT = {'.srt', '.vtt', '.ass', '.ssa'}
-# relative paths (from ROOT) or plain folder names that are never scanned
-EXCLUDE = [x.strip().strip('/') for x in os.environ.get('MEDIA_EXCLUDE', '').split(',') if x.strip()]
 SKIP_NAMES = {'lost+found', '@eaDir', '#recycle', '$RECYCLE.BIN', 'System Volume Information', '.AppleDouble', 'Thumbs.db'}
 RESCAN_H = float(os.environ.get('MEDIA_RESCAN_HOURS', '6'))
 os.makedirs(THUMBS, exist_ok=True)
+
+# ---------------------------------------------------------------- configuration (edited in Settings)
+HOST = os.environ.get('MEDIA_HOST', '/host')          # the host folder mounted into the container
+CONFIG_PATH = os.path.join(DATA, 'config.json')
+
+
+def _env_list(name):
+    return [x.strip() for x in os.environ.get(name, '').split(',') if x.strip()]
+
+
+def _default_config():
+    """First start: sources from MEDIA_SOURCES ('name=/host/path,...'), the rest from the environment."""
+    src = []
+    for item in _env_list('MEDIA_SOURCES'):
+        n, _, pth = item.partition('=')
+        if n and pth:
+            src.append({'name': n.strip(), 'path': pth.strip()})
+    return {'sources': src, 'exclude': [x.strip('/') for x in _env_list('MEDIA_EXCLUDE')], 'cache_dir': '',
+            'cache_gb': float(os.environ.get('MEDIA_CACHE_GB', '20')), 'cache_days': float(os.environ.get('MEDIA_CACHE_DAYS', '14'))}
+
+
+try:
+    CFG = json.load(open(CONFIG_PATH))
+except Exception:
+    CFG = _default_config()
+for _k, _v in _default_config().items():
+    CFG.setdefault(_k, _v)
+
+
+def save_config():
+    tmp = CONFIG_PATH + '.tmp'
+    with open(tmp, 'w') as fh:
+        json.dump(CFG, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, CONFIG_PATH)
+
+
+if not os.path.exists(CONFIG_PATH):
+    save_config()
+
+
+def sources():
+    return {x['name']: x['path'] for x in CFG['sources']}
+
+
+def source_ok(path):
+    """A source counts as available only if it is a folder with something in it (an unmounted share looks empty)."""
+    try:
+        return os.path.isdir(path) and bool(os.listdir(path))
+    except OSError:
+        return False
 
 _db_lock = threading.RLock()
 _db = sqlite3.connect(os.path.join(DATA, 'media.db'), check_same_thread=False, isolation_level=None)
@@ -48,7 +95,10 @@ def fid(path):
 
 
 def abspath(rel):
-    return os.path.join(ROOT, rel)
+    """Library paths are '<source name>/<path inside the source>'."""
+    name, _, rest = rel.partition('/')
+    base = sources().get(name)
+    return os.path.join(base, rest) if base else os.path.join('/nonexistent', rel)
 
 
 def natkey(s):
@@ -108,20 +158,25 @@ _probe_ev = threading.Event()
 
 
 def excluded(rel):
-    for e in EXCLUDE:
+    for e in CFG['exclude']:
         if rel == e or rel.startswith(e + '/') or ('/' not in e and os.path.basename(rel) == e):
             return True
     return False
 
 
 def walk():
-    """{relative path: (size, mtime)} of all video files under ROOT (os.scandir; a stat per file)."""
-    out = {}
-    stack = ['']
+    """({relative path: (size, mtime)} of all video files, names of unavailable sources)."""
+    out, down = {}, set()
+    stack = []
+    for name, base in sources().items():
+        if source_ok(base):
+            stack.append(name)
+        else:
+            down.add(name)
     while stack:
         rel = stack.pop()
         try:
-            it = list(os.scandir(os.path.join(ROOT, rel)))
+            it = list(os.scandir(abspath(rel)))
         except OSError:
             continue
         for e in it:
@@ -140,7 +195,7 @@ def walk():
             except OSError:
                 pass
         STATUS['found'] = len(out)
-    return out
+    return out, down
 
 
 def scan():
@@ -148,10 +203,15 @@ def scan():
         return
     try:
         STATUS.update(phase='scan', found=0, started=time.time(), err='')
-        files = walk()
-        if not files and not os.listdir(ROOT):
-            STATUS['err'] = 'library folder is empty or not mounted'
-        known = {r['path']: (r['size'], r['mtime']) for r in q('SELECT path,size,mtime FROM files')}
+        files, down = walk()
+        files = {p: v for p, v in files.items() if not excluded(p)}
+        if down:
+            STATUS['err'] = 'unavailable: ' + ', '.join(sorted(down))
+        names = set(sources())
+        # files of an unavailable source are kept (a share that is down for a while must not wipe its previews);
+        # files of a removed source go away
+        known = {r['path']: (r['size'], r['mtime']) for r in q('SELECT path,size,mtime FROM files')
+                 if r['path'].split('/')[0] not in down or r['path'].split('/')[0] not in names}
         now = time.time()
         with _db_lock:
             _db.execute('BEGIN')
@@ -315,7 +375,7 @@ def score(mean, std, sharp):
     return good, std + 2.5 * sharp - 0.7 * abs(mean - 112)
 
 
-def make_thumb(r):
+def make_thumb(r, pts=None):
     """Look at several frames from the middle of the video (30-70 %), keep the best: not too dark,
     not too bright, with contrast and detail (no fades, credits or motion blur)."""
     dur = r['dur'] or 0
@@ -324,9 +384,10 @@ def make_thumb(r):
     os.makedirs(os.path.dirname(out), exist_ok=True)
     tmpd = out + '.d'
     os.makedirs(tmpd, exist_ok=True)
-    pts = [dur * (0.30 + 0.05 * k) for k in range(9)] if dur > 30 else [min(5, dur / 2)]
-    # middle first, then outwards
-    pts.sort(key=lambda t: abs(t - dur / 2))
+    forced = pts is not None and len(pts) == 1          # "this frame": take it as it is
+    if pts is None:
+        pts = [dur * (0.30 + 0.05 * k) for k in range(9)] if dur > 30 else [min(5, dur / 2)]
+        pts.sort(key=lambda t: abs(t - dur / 2))         # middle first, then outwards
     best = None
     GW, GH = 96, 54
     try:
@@ -342,6 +403,8 @@ def make_thumb(r):
             good, sc = score(m, s, sh)
             if not best or (good, sc) > (best[0], best[1]):
                 best = (good, sc, jpg, t, top, bot)
+            if forced:
+                best = (True, sc, jpg, t, top, bot)
             if good and k >= 2 and s > 45 and sh > 9:     # good enough, stop early
                 break
         if not best:
@@ -360,6 +423,40 @@ def make_thumb(r):
         for n in os.listdir(tmpd):
             os.unlink(os.path.join(tmpd, n))
         os.rmdir(tmpd)
+
+
+def other_points(dur, avoid):
+    """Another set of frames for "a different preview": random points over 15-85 %, away from the current one."""
+    import random
+    out = []
+    while len(out) < 9 and dur > 30:
+        t = dur * random.uniform(0.15, 0.85)
+        if abs(t - avoid) > dur * 0.04 and all(abs(t - x) > dur * 0.02 for x in out):
+            out.append(t)
+    return out or None
+
+
+def remake_thumb(i, at=None):
+    """Regenerate one preview: at a given second, or automatically from other frames than the current one."""
+    r = q1('SELECT * FROM files WHERE id=?', (i,))
+    if not r:
+        return False
+    if r['probed'] != 1:
+        probe_one(r['path'])
+        r = q1('SELECT * FROM files WHERE id=?', (i,))
+    if at is not None:
+        pts = [max(0.0, min(float(at), (r['dur'] or 1) - 0.5))]
+    else:
+        pts = other_points(r['dur'] or 0, r['thumb_t'] or 0)
+    make_thumb(r, pts)
+    return True
+
+
+def reset_all():
+    """Full rebuild: forget the analysis and previews of every file (they are made again in the background)."""
+    ex("UPDATE files SET probed=0, thumb=0, thumb_t=0, err=''")
+    shutil.rmtree(THUMBS, ignore_errors=True)
+    os.makedirs(THUMBS, exist_ok=True)
 
 
 def want_thumbs(ids):

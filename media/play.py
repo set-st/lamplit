@@ -4,18 +4,40 @@ The playlist is built at once from the duration: equal 6-second segments. ffmpeg
 with key frames forced exactly at every 6 s, so every run (from the start or from a seek position) cuts the same
 segments with the same timestamps. A request for a segment that the running encoder will not reach soon restarts it
 there. The encoder is paused (SIGSTOP) when it is far ahead of the viewer and killed when nobody asks for segments."""
-import math, os, shutil, signal, subprocess, threading, time
+import math, os, re, shutil, signal, subprocess, threading, time
 import lib
 
-CACHE = os.environ.get('MEDIA_CACHE_DIR') or os.path.join(lib.DATA, 'cache')   # may point to another mounted disk
+DEFAULT_CACHE = os.path.join(lib.DATA, 'cache')
+
+
+def cache_dir():
+    """Folder for transcoded segments: Settings (lib.CFG['cache_dir']) or /data/cache."""
+    d = lib.CFG.get('cache_dir') or DEFAULT_CACHE
+    try:
+        os.makedirs(d, exist_ok=True)
+    except OSError:
+        pass
+    return d
+
+
+def writable(d):
+    try:
+        os.makedirs(d, exist_ok=True)
+        t = os.path.join(d, '.write-test')
+        with open(t, 'w') as fh:
+            fh.write('x')
+        os.unlink(t)
+        return True
+    except OSError:
+        return False
+
+
+SEG_DIR = re.compile(r'^\w{12}-\d+-a\d+$')     # our segment folders; nothing else in a cache folder is touched
 SEG = 6.0
 AHEAD = 30                 # segments the encoder may run ahead of the viewer (3 min)
 MAX_JOBS = int(os.environ.get('MEDIA_MAX_TRANSCODES', '2'))
-CACHE_BYTES = float(os.environ.get('MEDIA_CACHE_GB', '20')) * 1e9
-CACHE_DAYS = float(os.environ.get('MEDIA_CACHE_DAYS', '14'))
 VAAPI_DEV = os.environ.get('MEDIA_VAAPI', '/dev/dri/renderD128')
 PRESETS = {1080: 5000, 720: 2800, 480: 1400, 360: 800}      # height: video kbit/s
-os.makedirs(CACHE, exist_ok=True)
 
 HW = {'vaapi': False}
 
@@ -68,7 +90,7 @@ class Job:
     def __init__(self, f, q, a):
         self.f, self.q, self.a = dict(f), q, a
         self.key = (f['id'], q, a)
-        self.dir = os.path.join(CACHE, '%s-%d-a%d' % (f['id'], q, a))
+        self.dir = os.path.join(cache_dir(), '%s-%d-a%d' % (f['id'], q, a))
         os.makedirs(self.dir, exist_ok=True)
         self.proc, self.start, self.last_req, self.touched, self.paused = None, 0, 0, time.time(), False
         self.lock = threading.Lock()
@@ -229,45 +251,67 @@ def activity():
     return out
 
 
-def cache_size():
+def seg_dirs(d=None):
+    d = d or cache_dir()
+    try:
+        return [os.path.join(d, n) for n in os.listdir(d) if SEG_DIR.match(n) and os.path.isdir(os.path.join(d, n))]
+    except OSError:
+        return []
+
+
+def cache_size(d=None):
     t = 0
-    for root, _, fs in os.walk(CACHE):
-        for n in fs:
+    for p in seg_dirs(d):
+        for n in os.listdir(p):
             try:
-                t += os.path.getsize(os.path.join(root, n))
+                t += os.path.getsize(os.path.join(p, n))
             except OSError:
                 pass
     return t
 
 
 def prune():
-    """Drop cached segments of videos not watched for CACHE_DAYS, then the oldest above CACHE_BYTES."""
+    """Drop cached segments of videos not watched for cache_days, then the oldest above cache_gb."""
+    days, limit = float(lib.CFG.get('cache_days') or 14), float(lib.CFG.get('cache_gb') or 20) * 1e9
     active = {j.dir for j in jobs.values() if j.alive() or time.time() - j.touched < 600}
     ds = []
-    for n in os.listdir(CACHE):
-        p = os.path.join(CACHE, n)
-        if not os.path.isdir(p) or p in active:
+    for p in seg_dirs():
+        if p in active:
             continue
         try:
-            mt = max([os.path.getmtime(os.path.join(p, x)) for x in os.listdir(p)] or [os.path.getmtime(p)])
-            sz = sum(os.path.getsize(os.path.join(p, x)) for x in os.listdir(p))
+            names = os.listdir(p)
+            mt = max([os.path.getmtime(os.path.join(p, x)) for x in names] or [os.path.getmtime(p)])
+            sz = sum(os.path.getsize(os.path.join(p, x)) for x in names)
         except OSError:
             continue
         ds.append((mt, sz, p))
     total = cache_size()
     for mt, sz, p in sorted(ds):
-        if time.time() - mt > CACHE_DAYS * 86400 or total > CACHE_BYTES:
+        if time.time() - mt > days * 86400 or total > limit:
             shutil.rmtree(p, ignore_errors=True)
             total -= sz
 
 
-def clear():
+def stop_all():
     with jlock:
         for j in jobs.values():
             j.kill()
         jobs.clear()
-    shutil.rmtree(CACHE, ignore_errors=True)
-    os.makedirs(CACHE, exist_ok=True)
+
+
+def clear(d=None):
+    """Delete our segment folders (only those) in the cache folder."""
+    stop_all()
+    for p in seg_dirs(d):
+        shutil.rmtree(p, ignore_errors=True)
+
+
+def move_cache(new):
+    """Switch the cache folder: stop encoders, drop the old segments, use the new folder."""
+    old = cache_dir()
+    clear(old)
+    lib.CFG['cache_dir'] = '' if os.path.abspath(new) == DEFAULT_CACHE else os.path.abspath(new)
+    lib.save_config()
 
 
 def prune_loop():
@@ -360,3 +404,8 @@ def subtitle(f, key):
             fh.write(data)
         os.replace(out + '.tmp', out)
         return out
+
+
+def clear_subs():
+    shutil.rmtree(SUBS, ignore_errors=True)
+    os.makedirs(SUBS, exist_ok=True)

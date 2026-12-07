@@ -162,7 +162,7 @@ Data (not part of the repository):
 | `vnc-data/` | browser profile of the panel (Home Assistant login) |
 | `web-data/` | profile of the VNC web browser (tabs, logins, downloads) |
 | `tube-data/` | `profiles.json` + `users/` (profiles: subscriptions, history, lists), `cookies/` (optional YouTube sign-in per profile), `cache/` (videos, size-limited), `saved/` (videos saved on the server), `img/` (thumbnails) |
-| `media-data/` | `media.db` (files, folders), `thumbs/` (preview frames), `cache/` (transcoded segments), `subs/`, `profiles.json` + `users/` (positions) |
+| `media-data/` | `config.json` (sources, cache folder), `media.db` (files, folders), `thumbs/` (preview frames), `cache/` (transcoded segments), `subs/`, `profiles.json` + `users/` (positions) |
 | `data/` | browser profile of Browservice |
 
 ## Configuration
@@ -182,8 +182,8 @@ Data (not part of the repository):
 | `TUBE_CACHE_GB` | `20` | video cache of the YouTube client; the oldest videos are deleted first |
 | `TUBE_CACHE_DAYS` | `30` | cached videos not watched for this many days are deleted (`0` — only the size limit) |
 | `TUBE_AUTOUPDATE` | `1` | update yt-dlp on every start of the `tube` container |
-| `MEDIA_DIR_1`, `MEDIA_DIR_2` | `/media/blackbox_video`, `/media/tower_video` | folders of the movie library (read-only) |
-| `MEDIA_EXCLUDE` | — | paths inside them to skip, comma-separated; more `MEDIA_*` settings in [docs/movies.md](docs/movies.md#configuration) |
+| `MEDIA_HOST_DIR` | `/media` | host folder in which the movie library's sources and cache folder are chosen (in its Settings) |
+| `MEDIA_SOURCES` | — | first start only: `name=/host/path,…`; more `MEDIA_*` settings in [docs/movies.md](docs/movies.md#configuration) |
 
 Reader appearance is configured inside the reader and stored in a cookie on each device.
 Defaults, fonts and themes are at the top of `reader/app.py` (`SPEC`, `FONTS`, `THEMES`).

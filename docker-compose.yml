@@ -125,17 +125,19 @@ services:
     devices:
       - /dev/dri:/dev/dri          # Intel graphics for VA-API transcoding; remove on machines without it
     environment:
+      # first start only; afterwards sources, exclusions, cache folder and limits are edited in Settings
+      # (stored in media-data/config.json)
+      - MEDIA_SOURCES=${MEDIA_SOURCES:-}
       - MEDIA_EXCLUDE=${MEDIA_EXCLUDE:-}
       - MEDIA_CACHE_GB=${MEDIA_CACHE_GB:-20}
       - MEDIA_CACHE_DAYS=${MEDIA_CACHE_DAYS:-14}
       - MEDIA_MAX_TRANSCODES=${MEDIA_MAX_TRANSCODES:-2}
       - MEDIA_RESCAN_HOURS=${MEDIA_RESCAN_HOURS:-6}
       - MEDIA_HWACCEL=${MEDIA_HWACCEL:-auto}
-      - MEDIA_CACHE_DIR=${MEDIA_CACHE_DIR:-}
     volumes:
       - ./media:/app:ro
       - ./tube/vendor:/vendor:ro       # hls.js (shared with tube)
       - ./media-data:/data
-      # library folders, read-only; each appears as a top-level folder in the web interface
-      - ${MEDIA_DIR_1:-/media/blackbox_video}:/library/blackbox_video:ro
-      - ${MEDIA_DIR_2:-/media/tower_video}:/library/tower_video:ro
+      # the host folder in which source and cache folders are picked in Settings (/host inside the container);
+      # rslave: network shares mounted later appear too. The app only reads sources; it writes only to the cache folder.
+      - ${MEDIA_HOST_DIR:-/media}:/host:rslave

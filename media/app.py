@@ -19,6 +19,44 @@ TEXT = {
     'folders': ('Папки', 'Folders', 'Папки'),
     'files': ('Відео', 'Videos', 'Видео'),
     'more': ('Показати ще', 'Show more', 'Показать ещё'),
+    'sources': ('Папки-джерела', 'Source folders', 'Папки-источники'),
+    'src_ok': ('доступна', 'available', 'доступна'),
+    'src_down': ('недоступна або порожня: файли й прев\u02bcю збережено до її повернення', 'unavailable or empty: its files and previews are kept until it is back',
+                 'недоступна или пуста: файлы и превью сохранены до её возвращения'),
+    'src_add': ('Додати папку', 'Add a folder', 'Добавить папку'),
+    'src_name': ('Назва в бібліотеці (не змінюється потім: від неї залежать позиції)', 'Name in the library (cannot be changed later: positions depend on it)',
+                 'Название в библиотеке (потом не меняется: от него зависят позиции)'),
+    'src_use': ('Додати як джерело', 'Add as a source', 'Добавить как источник'),
+    'src_del_q': ('Прибрати джерело «%s» з бібліотеки? Файли на диску не чіпаються', 'Remove the source "%s" from the library? Files on the disk are not touched',
+                  'Убрать источник «%s» из библиотеки? Файлы на диске не трогаются'),
+    'exclude': ('Не сканувати', 'Do not scan', 'Не сканировать'),
+    'exclude_help': ('По одному на рядок: шлях від назви джерела (tower_video/appdata) або просто назва папки, яка пропускається всюди.',
+                     'One per line: a path starting with the source name (tower_video/appdata) or a bare folder name skipped everywhere.',
+                     'По одному в строке: путь от названия источника (tower_video/appdata) или просто имя папки, пропускаемой везде.'),
+    'rebuild': ('Повна перебудова', 'Full rebuild', 'Полная перестройка'),
+    'rebuild_q': ('Заново проаналізувати всі файли й зробити всі прев\u02bcю? Це займе кілька годин.', 'Analyse all files and make all previews again? This takes a few hours.',
+                  'Заново проанализировать все файлы и сделать все превью? Это займёт несколько часов.'),
+    'rescan_help': ('«Пересканувати» шукає нові, змінені й видалені файли та очищає кеш перекодування й субтитрів. «Повна перебудова» ще й робить заново аналіз і всі прев\u02bcю.',
+                    '"Rescan" looks for new, changed and deleted files and clears the transcoding and subtitle caches. "Full rebuild" also redoes the analysis and all previews.',
+                    '«Пересканировать» ищет новые, изменённые и удалённые файлы и очищает кеш перекодирования и субтитров. «Полная перестройка» ещё и заново делает анализ и все превью.'),
+    'rescan_started': ('Сканування запущено', 'Scanning started', 'Сканирование запущено'),
+    'cache_change': ('Змінити папку', 'Change the folder', 'Сменить папку'),
+    'cache_default': ('Повернути стандартну', 'Back to the default', 'Вернуть стандартную'),
+    'cache_use': ('Використовувати цю папку', 'Use this folder', 'Использовать эту папку'),
+    'cache_help': ('Тут зберігатимуться перекодовані сегменти. Старий кеш буде видалено. Найкраще — локальний диск: мережева тека ділить канал із читанням самого фільму.',
+                   'Transcoded segments will be stored here. The old cache is deleted. A local disk is best: a network share shares its link with reading the movie itself.',
+                   'Здесь будут храниться перекодированные сегменты. Старый кеш будет удалён. Лучше всего локальный диск: сетевая папка делит канал с чтением самого фильма.'),
+    'cache_gb': ('Обмеження', 'Limit', 'Ограничение'),
+    'cache_days': ('днів зберігання', 'days to keep', 'дней хранения'),
+    'not_writable': ('немає права запису', 'not writable', 'нет права записи'),
+    'bad_path': ('Недопустима папка', 'Folder not allowed', 'Недопустимая папка'),
+    'bad_name': ('Назва порожня, зайнята або містить недопустимі символи', 'The name is empty, taken or has characters that are not allowed',
+                 'Название пустое, занято или содержит недопустимые символы'),
+    'bad_value': ('Неправильне число', 'Not a number', 'Неверное число'),
+    'saved': ('Збережено', 'Saved', 'Сохранено'),
+    'th_other': ('Інше прев\u02bcю', 'Another preview', 'Другое превью'),
+    'th_here': ('Прев\u02bcю з цього кадру', 'Preview from this frame', 'Превью из этого кадра'),
+    'th_done': ('Прев\u02bcю оновлено', 'Preview updated', 'Превью обновлено'),
     'empty': ('Тут порожньо', 'Nothing here', 'Здесь пусто'),
     'nores': ('Нічого не знайдено', 'Nothing found', 'Ничего не найдено'),
     'scanning': ('Бібліотека сканується, список з’являтиметься поступово…', 'The library is being scanned; items will appear gradually…',
@@ -319,6 +357,11 @@ form.set{padding:8px 12px;max-width:640px}
 form.set label{display:block;margin:14px 0 6px;color:#aaa;font-size:14px}
 input[type=text]{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:15px;-webkit-appearance:none}
 .whos{text-align:center;padding:30px 10px}
+.srow{padding:8px 0;border-bottom:1px solid #272727}.srow small{color:#aaa}.srow form{margin-left:6px}
+.lrow{display:block;padding:9px 4px;border-bottom:1px solid #272727;font-size:15px;word-wrap:break-word}
+textarea{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:14px;font-family:inherit}
+div.set{padding:8px 12px;max-width:640px}div.set label{display:block;margin:14px 0 6px;color:#aaa;font-size:14px}
+button[disabled]{opacity:.4}
 .whos a.pf{display:inline-block;vertical-align:top;width:120px;margin:12px}
 .whos a.pf b{display:block;margin-top:8px;font-weight:normal;font-size:16px}
 .whos .pf.on .pav{box-shadow:0 0 0 3px #fff}
@@ -402,7 +445,7 @@ function wOff(){clearTimeout(wT);pw.style.display='none'}
 v.addEventListener('waiting',wOn,false);v.addEventListener('seeking',wOn,false);
 ['playing','pause','seeked','canplay','error','ended'].forEach(function(n){v.addEventListener(n,function(){if((n=='seeked'||n=='canplay')&&v.readyState<3)return;wOff()},false)});
 /* position */
-function save(f){var t=v.currentTime||0,now=+new Date;if(!f&&now-lastSave<10000)return;lastSave=now;if(t<2&&!f)return;
+function save(f){var t=v.currentTime||0,now=+new Date;if(!f&&now-lastSave<10000)return;lastSave=now;if(t<2)return;
  M.xhr('POST',D.P+'api/pos',M.enc({id:D.id,p:Math.floor(t),d:Math.floor(D.dur||v.duration||0)}))}
 v.addEventListener('timeupdate',function(){save(false)},false);
 v.addEventListener('pause',function(){save(true)},false);
@@ -695,7 +738,8 @@ def p_watch(h, s, i, qs):
         '<a class="btn" href="%swatch/%s">&#9664; %s</a>' % (P, prev, T(s, 'prev')) if prev else '',
         '<a class="btn" href="%swatch/%s">%s &#9654;</a>' % (P, nxt, T(s, 'next')) if nxt else '',
         '<label class="btn"><input type="checkbox" id="ap"%s> %s</label>' % (' checked' if s['ap'] == '1' else '', T(s, 'autoplay')) if nxt else '',
-        '<a class="btn" href="#" id="wbtn" data-w="%d">%s</a>' % (0 if pos.get('w') else 1, T(s, 'mark_u') if pos.get('w') else T(s, 'mark_w'))))
+        '<a class="btn" href="#" id="wbtn" data-w="%d">%s</a>' % (0 if pos.get('w') else 1, T(s, 'mark_u') if pos.get('w') else T(s, 'mark_w')),
+        '<a class="btn rth" href="#" data-m="auto">%s</a><a class="btn rth" href="#" data-m="here">%s</a>' % (T(s, 'th_other'), T(s, 'th_here'))))
     fname = urllib.parse.quote(f['name'])
     body = ('<div id="wt"><div id="pw"><video id="v" controls preload="none" webkit-playsinline playsinline poster="%s"></video>'
             '<div id="pmsg"></div><div id="pwait"></div></div>%s<h1>%s</h1>'
@@ -708,33 +752,114 @@ def p_watch(h, s, i, qs):
         T(s, 'quality'), qopts, asel, csel, P, f['id'], T(s, 'ext_player'), T(s, 'vlc'), T(s, 'link'), P, f['id'], fname,
         T(s, 'download'), navb, info)
     wjs = r'''<script>(function(){var b=M$.$('wbtn');if(b)b.onclick=function(e){e.preventDefault();var w=b.getAttribute('data-w');
-M$.xhr('POST',D.P+'api/watched',M$.enc({id:D.id,w:w,d:Math.floor(D.dur||0)}),function(){location.reload()})}})();</script>'''
+M$.xhr('POST',D.P+'api/watched',M$.enc({id:D.id,w:w,d:Math.floor(D.dur||0)}),function(){location.reload()})};
+/* regenerate the preview: other frames, or exactly the frame on screen */
+var bs=document.querySelectorAll('.rth');for(var i=0;i<bs.length;i++)bs[i].onclick=function(e){e.preventDefault();var b=this;if(b.getAttribute('data-busy'))return;
+ var v=M$.$('v'),o={id:D.id};if(b.getAttribute('data-m')=='here')o.t=(v.currentTime||0).toFixed(2);
+ var old=b.innerHTML;b.setAttribute('data-busy','1');b.innerHTML='…';
+ M$.xhr('POST',D.P+'api/rethumb',M$.enc(o),function(st,t){b.removeAttribute('data-busy');var r={};try{r=JSON.parse(t)}catch(x){}
+  if(st!=200){b.innerHTML='!';setTimeout(function(){b.innerHTML=old},2000);return}
+  var u=D.P+'th/'+D.id+'.jpg?v='+r.v;if(v.paused&&!v.currentTime)v.poster=u;
+  var pv=M$.$('thv');if(!pv){pv=document.createElement('div');pv.id='thv';b.parentNode.parentNode.insertBefore(pv,b.parentNode.nextSibling)}
+  pv.innerHTML='<p class="muted" style="margin:6px 0">'+D.t.th_done+'</p><img src="'+u+'" style="width:240px;max-width:100%;border-radius:8px">';
+  b.innerHTML=old})}})();</script>'''
     data = {'id': f['id'], 'name': f['name'], 'title': title, 'dur': f['dur'], 'qs': qsl, 'a': a0, 'mime': mime,
             'pref': s['q'], 'pos': start if start > 5 else 0, 'next': nxt, 'autoplay': qs.get('play') == '1',
-            't': {k: T(s, k) for k in ('prep', 'loading', 'err', 'retry', 'orig_fail', 'orig_no')} | {'copy': T(s, 'copy_hint')}}
+            't': {k: T(s, k) for k in ('prep', 'loading', 'err', 'retry', 'orig_fail', 'orig_no', 'th_done')} | {'copy': T(s, 'copy_hint')}}
     return page(s, title, body, data=data, scripts='<script>%s</script>%s' % (PLAYER_JS, wjs))
 
 
 def p_settings(h, s, qs):
-    sel = lambda k, opts: '<select class="btn" name="%s">%s</select>' % (k, ''.join(
+    sel = lambda k, opts: '<select class="btn" name="%s" onchange="this.form.submit()">%s</select>' % (k, ''.join(
         '<option value="%s"%s>%s</option>' % (v, ' selected' if s[k] == v else '', esc(l)) for v, l in opts))
     n = lib.q1('SELECT count(*) c FROM files')['c']
     nd = lib.q1("SELECT count(*) c FROM dirs WHERE path!=''")['c']
     nt = lib.q1('SELECT count(*) c FROM files WHERE thumb=1')['c']
     st = lib.STATUS
-    body = ('<form class="set" method="post" action="%sapi/settings"><label>%s</label>%s<label>%s</label>%s'
-            '<p><button class="btn red">%s</button></p></form>') % (
+    msg = '<p class="pad" style="color:#3ea6ff">%s</p>' % esc(qs['msg']) if qs.get('msg') else ''
+    body = msg + ('<form class="set" method="post" action="%sapi/settings"><label>%s</label>%s<label>%s</label>%s'
+                  '<p><button class="btn red">%s</button></p></form>') % (
         P, T(s, 'lang'), sel('lg', (('uk', 'Українська'), ('en', 'English'), ('ru', 'Русский'))),
         T(s, 'defq'), sel('q', (('auto', T(s, 'auto')), ('orig', T(s, 'orig')), ('1080', '1080p'), ('720', '720p'), ('480', '480p'), ('360', '360p'))),
         T(s, 'save'))
-    body += ('<form class="set" method="post" action="%sapi/rescan"><label>%s</label><p>%s<br><span class="muted">%s: %s%s</span></p>'
-             '<button class="btn">%s</button></form>') % (
-        P, T(s, 'library'), T(s, 'lib_stat') % (n, nd, nt), T(s, 'last_scan'),
-        ago(s, st['finished']) if st['finished'] else '—', (' · ' + esc(st['err'])) if st['err'] else '', T(s, 'rescan'))
-    body += ('<form class="set" method="post" action="%sapi/clearcache"><label>%s</label><p>%s · %s: %s</p>'
-             '<button class="btn">%s</button></form>') % (
-        P, T(s, 'cache'), human_size(play.cache_size()), T(s, 'encoder'), T(s, 'gpu') if play.HW['vaapi'] else T(s, 'cpu'), T(s, 'clear'))
+    # sources
+    counts = {r['src']: r['c'] for r in lib.q("SELECT substr(path,1,instr(path,'/')-1) src, count(*) c FROM files GROUP BY src")}
+    rows = ''
+    for x in lib.CFG['sources']:
+        ok = lib.source_ok(x['path'])
+        rows += ('<div class="srow"><b>%s</b> <span class="muted">%s</span><br><small>%s · %d %s</small>'
+                 '<form method="post" action="%sapi/src_del" style="display:inline"><input type="hidden" name="name" value="%s">'
+                 '<button class="btn" onclick="return confirm(\'%s?\')">%s</button></form></div>') % (
+            esc(x['name']), esc(x['path']), T(s, 'src_ok') if ok else '<span style="color:#f66">%s</span>' % T(s, 'src_down'),
+            counts.get(x['name'], 0), T(s, 'files').lower(), P, esc(x['name']), esc(T(s, 'src_del_q') % x['name']), T(s, 'delete'))
+    body += ('<div class="set"><label>%s</label>%s<p><a class="btn red" href="%ssettings/browse?m=src">+ %s</a></p></div>') % (
+        T(s, 'sources'), rows or '<p class="muted">%s</p>' % T(s, 'empty'), P, T(s, 'src_add'))
+    body += ('<form class="set" method="post" action="%sapi/exclude"><label>%s</label><p class="muted" style="margin:4px 0">%s</p>'
+             '<textarea name="ex" rows="6" style="width:100%%">%s</textarea><p><button class="btn">%s</button></p></form>') % (
+        P, T(s, 'exclude'), T(s, 'exclude_help'), esc('\n'.join(lib.CFG['exclude'])), T(s, 'save'))
+    # library status and rescan
+    body += ('<div class="set"><label>%s</label><p>%s<br><span class="muted">%s: %s%s</span></p>'
+             '<form method="post" action="%sapi/rescan" style="display:inline"><button class="btn red">%s</button></form>'
+             '<form method="post" action="%sapi/rebuild" style="display:inline"><button class="btn" onclick="return confirm(\'%s\')">%s</button></form>'
+             '<p class="muted" style="font-size:13px">%s</p></div>') % (
+        T(s, 'library'), T(s, 'lib_stat') % (n, nd, nt), T(s, 'last_scan'),
+        ago(s, st['finished']) if st['finished'] else '—', (' · ' + esc(st['err'])) if st['err'] else '', P, T(s, 'rescan'),
+        P, esc(T(s, 'rebuild_q')), T(s, 'rebuild'), T(s, 'rescan_help'))
+    # cache
+    cd = play.cache_dir()
+    wr = play.writable(cd)
+    body += ('<div class="set"><label>%s</label><p><b>%s</b>%s<br>%s · %s: %s</p>'
+             '<p><a class="btn" href="%ssettings/browse?m=cache">%s</a>%s</p>'
+             '<form method="post" action="%sapi/cache_limits">%s <input type="text" name="gb" value="%g" size="4"> GB · '
+             '%s <input type="text" name="days" value="%g" size="4"> <button class="btn">%s</button></form>'
+             '<form method="post" action="%sapi/clearcache"><button class="btn">%s</button></form></div>') % (
+        T(s, 'cache'), esc(cd), '' if wr else ' <span style="color:#f66">%s</span>' % T(s, 'not_writable'),
+        human_size(play.cache_size()), T(s, 'encoder'), T(s, 'gpu') if play.HW['vaapi'] else T(s, 'cpu'),
+        P, T(s, 'cache_change'),
+        ('<form method="post" action="%sapi/cache_set" style="display:inline"><input type="hidden" name="path" value="%s"><button class="btn">%s</button></form>'
+         % (P, esc(play.DEFAULT_CACHE), T(s, 'cache_default'))) if lib.CFG.get('cache_dir') else '',
+        P, T(s, 'cache_gb'), lib.CFG.get('cache_gb') or 20, T(s, 'cache_days'), lib.CFG.get('cache_days') or 14, T(s, 'save'),
+        P, T(s, 'clear'))
     return page(s, T(s, 'settings'), body, 'settings')
+
+
+def inside(path, roots):
+    rp = os.path.realpath(path)
+    return any(rp == r or rp.startswith(r.rstrip('/') + '/') for r in roots)
+
+
+def p_browse(h, s, qs):
+    """Folder picker for a new source (m=src) or the cache folder (m=cache), limited to the host folder and /data."""
+    mode = 'cache' if qs.get('m') == 'cache' else 'src'
+    roots = [lib.HOST] + ([lib.DATA] if mode == 'cache' else [])
+    cur = qs.get('p') or lib.HOST
+    if not inside(cur, roots) or not os.path.isdir(cur):
+        cur = lib.HOST
+    cur = os.path.realpath(cur)
+    try:
+        subs = sorted((n for n in os.listdir(cur) if not n.startswith('.') and os.path.isdir(os.path.join(cur, n))), key=lib.natkey)
+    except OSError:
+        subs = []
+    up = os.path.dirname(cur) if cur not in roots else None
+    lst = ''.join('<a class="lrow" href="%ssettings/browse?m=%s&amp;p=%s">&#128193; %s</a>' % (
+        P, mode, urllib.parse.quote(os.path.join(cur, n)), esc(n)) for n in subs)
+    head = '<div class="crumbs"><b>%s</b>%s</div>' % (esc(cur), ''.join(
+        ' <a class="btn" href="%ssettings/browse?m=%s&amp;p=%s">%s</a>' % (P, mode, urllib.parse.quote(r), esc(r)) for r in roots if r != cur))
+    if up:
+        lst = '<a class="lrow" href="%ssettings/browse?m=%s&amp;p=%s">&#8593; ..</a>' % (P, mode, urllib.parse.quote(up)) + lst
+    if mode == 'src':
+        name = re.sub(r'[^\w.\- ]', '_', os.path.basename(cur)) or 'library'
+        act = ('<form class="set" method="post" action="%sapi/src_add"><input type="hidden" name="path" value="%s">'
+               '<label>%s</label><input type="text" name="name" value="%s"> <button class="btn red">%s</button></form>') % (
+            P, esc(cur), T(s, 'src_name'), esc(name), T(s, 'src_use'))
+    else:
+        wr = play.writable(cur)
+        act = ('<form class="set" method="post" action="%sapi/cache_set"><input type="hidden" name="path" value="%s">'
+               '<p class="muted">%s</p><button class="btn red"%s>%s</button>%s</form>') % (
+            P, esc(cur), T(s, 'cache_help'), '' if wr else ' disabled', T(s, 'cache_use'),
+            '' if wr else ' <span style="color:#f66">%s</span>' % T(s, 'not_writable'))
+    title = T(s, 'src_add') if mode == 'src' else T(s, 'cache_change')
+    return page(s, title, '<h2>%s</h2>%s%s<div class="pad">%s</div>' % (title, head, act, lst or '<p class="muted">%s</p>' % T(s, 'empty')), 'settings')
 
 
 def p_who(h, s, qs):
@@ -861,6 +986,8 @@ class H(BaseHTTPRequestHandler):
             self.html(p_watch(self, s, m.group(1), qs))
         if p == 'settings':
             self.html(p_settings(self, s, qs))
+        if p == 'settings/browse':
+            self.html(p_browse(self, s, qs))
         if p == 'who':
             self.html(p_who(self, s, qs))
         if p == 'api/use':
@@ -1023,13 +1150,65 @@ class H(BaseHTTPRequestHandler):
             for k in ('lg', 'q'):
                 if k in f:
                     s[k] = f[k]
-            raise R(303, b'', headers={'Location': P + 'settings', 'Set-Cookie': settings_cookie(settings_valid(s))})
+            raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(T(settings_valid(s), 'saved')),
+                                       'Set-Cookie': settings_cookie(settings_valid(s))})
+        back = lambda m='': R(303, b'', headers={'Location': P + 'settings' + ('?msg=' + urllib.parse.quote(m) if m else '')})
         if p == 'api/rescan':
+            play.clear()            # a rescan also drops the transcoding and subtitle caches
+            play.clear_subs()
             threading.Thread(target=lib.scan, daemon=True).start()
-            raise R(303, b'', headers={'Location': P + 'settings'})
+            raise back(T(s, 'rescan_started'))
+        if p == 'api/rebuild':
+            play.clear()
+            play.clear_subs()
+            lib.reset_all()
+            threading.Thread(target=lib.scan, daemon=True).start()
+            raise back(T(s, 'rescan_started'))
         if p == 'api/clearcache':
             play.clear()
-            raise R(303, b'', headers={'Location': P + 'settings'})
+            raise back()
+        if p == 'api/src_add':
+            path, name = os.path.realpath(f.get('path', '')), f.get('name', '').strip()
+            if not inside(path, [lib.HOST]) or not os.path.isdir(path):
+                raise back(T(s, 'bad_path'))
+            if not re.match(r'^[\w.\- ]{1,60}$', name) or name in lib.sources():
+                raise back(T(s, 'bad_name'))
+            lib.CFG['sources'].append({'name': name, 'path': path})
+            lib.save_config()
+            threading.Thread(target=lib.scan, daemon=True).start()
+            raise back(T(s, 'rescan_started'))
+        if p == 'api/src_del':
+            lib.CFG['sources'] = [x for x in lib.CFG['sources'] if x['name'] != f.get('name')]
+            lib.save_config()
+            threading.Thread(target=lib.scan, daemon=True).start()
+            raise back(T(s, 'rescan_started'))
+        if p == 'api/exclude':
+            lib.CFG['exclude'] = [x.strip().strip('/') for x in f.get('ex', '').replace(',', '\n').splitlines() if x.strip().strip('/')]
+            lib.save_config()
+            threading.Thread(target=lib.scan, daemon=True).start()
+            raise back(T(s, 'rescan_started'))
+        if p == 'api/cache_set':
+            path = os.path.realpath(f.get('path', ''))
+            if not inside(path, [lib.HOST, lib.DATA]) or not play.writable(path):
+                raise back(T(s, 'not_writable'))
+            play.move_cache(path)
+            raise back(T(s, 'saved'))
+        if p == 'api/cache_limits':
+            try:
+                lib.CFG['cache_gb'] = max(1.0, float(f.get('gb', '20').replace(',', '.')))
+                lib.CFG['cache_days'] = max(1.0, float(f.get('days', '14').replace(',', '.')))
+            except ValueError:
+                raise back(T(s, 'bad_value'))
+            lib.save_config()
+            threading.Thread(target=play.prune, daemon=True).start()
+            raise back(T(s, 'saved'))
+        if p == 'api/rethumb':
+            i = f.get('id', '')
+            if not re.match(r'^\w{12}$', i):
+                raise R(400, 'bad id')
+            ok_ = lib.remake_thumb(i, f.get('t') if f.get('t') not in (None, '') else None)
+            r = lib.q1('SELECT thumb,thumb_t FROM files WHERE id=?', (i,))
+            raise R(200 if ok_ and r and r['thumb'] == 1 else 500, json.dumps({'v': int(r['thumb_t'] * 10) if r else 0}), 'application/json')
         if p == 'api/profile':
             a, uid = f.get('a'), f.get('u', '')
             if a == 'add' and f.get('name', '').strip():
@@ -1075,7 +1254,7 @@ def main():
     signal.signal(signal.SIGTERM, on_term)
     srv = ThreadingHTTPServer(('0.0.0.0', PORT), H)
     srv.daemon_threads = True
-    print('Movies on :%d, library %s' % (PORT, lib.ROOT), flush=True)
+    print('Movies on :%d, sources: %s' % (PORT, ', '.join('%s=%s' % kv for kv in lib.sources().items())), flush=True)
     srv.serve_forever()
 
 

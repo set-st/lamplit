@@ -44,8 +44,7 @@ browser ──▶ nginx :8080 /movies/ ──▶ media :8096 (Python stdlib, Thr
                                         ├─ lib.py   scanner, ffprobe analysis, preview frames, SQLite
                                         ├─ play.py  HLS transcoding on demand, subtitles
                                         └─ app.py   pages, player, API, profiles
-/media/blackbox_video ─┐ read-only
-/media/tower_video ────┴▶ /library/<name>         ./media-data ▶ /data
+/media (host) ─▶ /host (sources are read, the cache may be written)   ./media-data ▶ /data
 /dev/dri/renderD128 (Intel graphics, VA-API)
 ```
 
@@ -183,36 +182,58 @@ right away, folders get their previews as you open them.
 
 All under `/movies/`.
 
-**Pages:** `/` · `d/<folder path>` · `watch/<id>[?play=1]` · `search?q=` · `settings` · `who[?m=1]`
+**Pages:** `/` · `d/<folder path>` · `watch/<id>[?play=1]` · `search?q=` · `new?o=` (more recent files) · `settings` · `settings/browse?m=src|cache&p=` · `who[?m=1]`
 
 **Media:** `f/<id>/<name>[?dl=1]` (original, Range) · `hls/<id>/<quality>/a<track>/index.m3u8`, `…/sNNNNN.ts` ·
 `m3u/<id>.m3u` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` · `hls.min.js` · `icon.png`
 
 **API:** GET `api/activity` (count and panel HTML), `api/thumbs?ids=` (ready previews), `api/use?u=` (switch profile);
-POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/clearcache`, `api/profile`
+POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
+`api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, optional `t`)
 
 ## Configuration
 
-`.env` (see `.env.example`):
+**In Settings** (stored in `media-data/config.json`, applied at once):
+
+| Setting | |
+|---|---|
+| Source folders | added with a folder picker inside the host folder (`MEDIA_HOST_DIR`, `/media` by default, seen as `/host`); each gets a name, which is the top-level folder in the library and the first part of every path (so it cannot be renamed later: ids and positions depend on it). Removing a source removes its files from the library, nothing is deleted on the disk. A source that is unavailable or empty (an unmounted share) keeps its files and previews until it is back |
+| Do not scan | one per line: a path starting with the source name (`tower_video/appdata`) or a bare folder name skipped everywhere |
+| Cache folder | picked inside `/host` or `/data`; must be writable by the service (uid 1000). Switching stops encoders and deletes the old segments. Only folders named like `<id>-<quality>-a<track>` are ever deleted there |
+| Cache limits | size (GB) and days to keep |
+| Rescan | new/changed/deleted files; also clears the transcoding and subtitle caches |
+| Full rebuild | additionally forgets the analysis and all previews (a few hours to redo) |
+
+Language and default quality are saved on change (per device).
+
+**Per video** (watch page): "Another preview" picks again from random frames over 15–85 % of the video, away from the
+current one; "Preview from this frame" takes exactly the frame on screen (pause on it first). Letterbox bars are
+cropped in both cases.
+
+**`.env`** (see `.env.example`):
 
 | Variable | Default | |
 |---|---|---|
-| `MEDIA_DIR_1`, `MEDIA_DIR_2` | `/media/blackbox_video`, `/media/tower_video` | library folders on the host; each is a top-level folder (more can be added in `docker-compose.yml`) |
-| `MEDIA_EXCLUDE` | — | comma-separated paths to skip, relative to the library (`tower_video/appdata`) or a bare folder name skipped everywhere |
-| `MEDIA_CACHE_GB` | `20` | transcoding cache size |
-| `MEDIA_CACHE_DAYS` | `14` | cached segments not used for this long are deleted |
+| `MEDIA_HOST_DIR` | `/media` | host folder mounted at `/host`; sources and the cache folder are chosen inside it |
+| `MEDIA_SOURCES` | — | first start only: `name=/host/path,…` |
+| `MEDIA_EXCLUDE` | — | first start only: paths to skip |
+| `MEDIA_CACHE_GB`, `MEDIA_CACHE_DAYS` | `20`, `14` | first start only: cache limits |
 | `MEDIA_MAX_TRANSCODES` | `2` | encoders running at once |
 | `MEDIA_RESCAN_HOURS` | `6` | rescan interval |
 | `MEDIA_HWACCEL` | `auto` | `off` forces CPU encoding |
-| `MEDIA_CACHE_DIR` | `/data/cache` | where segments are written (inside the container). Keep it on a local disk: on a network share the encoder's writes and the player's reads compete with reading the source over the same link |
+
+The host folder is mounted with `rslave`, so network shares mounted under it later appear too. The service only reads
+sources; it writes only to the cache folder. Shares mounted for root only (`uid=0`, mode 0755) are not writable by the
+service; to put the cache on such a share, mount it with `uid=1000`. A local disk is still better: on a share, writing
+and reading segments competes with reading the movie itself.
 
 Without Intel graphics remove the `devices:` lines of the `media` service; it then encodes on the CPU.
-Network shares must be mounted on the host before the container starts (they are bind-mounted read-only).
 
 ## Data
 
-`media-data/`: `media.db` (SQLite: files and folders), `thumbs/`, `cache/` (HLS segments), `subs/`,
-`profiles.json`, `users/`. Only `profiles.json` and `users/` are worth a backup; everything else is rebuilt.
+`media-data/`: `config.json` (sources, exclusions, cache folder and limits), `media.db` (SQLite: files and folders),
+`thumbs/`, `cache/` (HLS segments), `subs/`, `profiles.json`, `users/`. Worth a backup: `config.json`, `profiles.json`,
+`users/`; everything else is rebuilt.
 
 ## Limitations
 
