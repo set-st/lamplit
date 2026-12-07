@@ -348,13 +348,15 @@ def thumb_path(i):
 def frame_stats(gray, w, h):
     """Mean brightness, contrast (std) and sharpness of a small grayscale frame; letterbox bars are ignored."""
     rows = [gray[y * w:(y + 1) * w] for y in range(h)]
-    def dark(r):
-        return sum(r) / w < 18
+    def dark(r):                     # a letterbox row is black across the whole width, not just a dark picture
+        return max(r) < 34
     top, bot = 0, h
     while top < h // 3 and dark(rows[top]):
         top += 1
     while bot > h - h // 3 and dark(rows[bot - 1]):
         bot -= 1
+    bar = min(top, h - bot)          # bars are symmetric; a dark edge of the picture on one side is not a bar
+    top, bot = bar, h - bar
     rows = rows[top:bot] or rows
     px = [p for r in rows for p in r]
     n = len(px)
@@ -375,54 +377,148 @@ def score(mean, std, sharp):
     return good, std + 2.5 * sharp - 0.7 * abs(mean - 112)
 
 
+GW, GH = 96, 54          # size of the grayscale copy a frame is judged by
+
+
+def grab(src, t, jpg):
+    """Save the frame at second t as a 480px JPEG; return (mean, std, sharp, top, bot) or None."""
+    p = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-ss', '%.2f' % t, '-i', src, '-an', '-sn', '-dn',
+                        '-filter_complex', '[0:v:0]scale=480:trunc(480/dar/2)*2,setsar=1,split[a][b];[b]scale=%d:%d,format=gray[g]' % (GW, GH),
+                        '-map', '[a]', '-frames:v', '1', '-q:v', '4', '-y', jpg,
+                        '-map', '[g]', '-frames:v', '1', '-f', 'rawvideo', '-'], capture_output=True, timeout=90)
+    if p.returncode != 0 or len(p.stdout) < GW * GH or not os.path.exists(jpg):
+        return None
+    return frame_stats(p.stdout[:GW * GH], GW, GH)
+
+
+def crop_bars(jpg, top, bot):
+    """Cut letterbox bars (found by frame_stats) off a saved frame."""
+    if (top + GH - bot) <= GH * 0.08:
+        return
+    cj = jpg + '.c.jpg'
+    p = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', jpg, '-vf',
+                        'crop=iw:trunc(ih*%d/%d/2)*2:0:trunc(ih*%d/%d)' % (bot - top, GH, top, GH), '-q:v', '4', '-y', cj],
+                       capture_output=True, timeout=30)
+    if p.returncode == 0 and os.path.exists(cj):
+        os.replace(cj, jpg)
+
+
+def set_thumb(i, jpg, t):
+    out = thumb_path(i)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    os.replace(jpg, out)
+    ex('UPDATE files SET thumb=1,thumb_t=?,err=\'\' WHERE id=?', (t, i))
+
+
 def make_thumb(r, pts=None):
     """Look at several frames from the middle of the video (30-70 %), keep the best: not too dark,
     not too bright, with contrast and detail (no fades, credits or motion blur)."""
     dur = r['dur'] or 0
     src = abspath(r['path'])
-    out = thumb_path(r['id'])
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    tmpd = out + '.d'
+    tmpd = thumb_path(r['id']) + '.d'
     os.makedirs(tmpd, exist_ok=True)
     forced = pts is not None and len(pts) == 1          # "this frame": take it as it is
     if pts is None:
         pts = [dur * (0.30 + 0.05 * k) for k in range(9)] if dur > 30 else [min(5, dur / 2)]
         pts.sort(key=lambda t: abs(t - dur / 2))         # middle first, then outwards
     best = None
-    GW, GH = 96, 54
     try:
         for k, t in enumerate(pts):
             jpg = os.path.join(tmpd, '%d.jpg' % k)
-            p = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-ss', '%.2f' % t, '-i', src, '-an', '-sn', '-dn',
-                                '-filter_complex', '[0:v:0]scale=480:trunc(480/dar/2)*2,setsar=1,split[a][b];[b]scale=%d:%d,format=gray[g]' % (GW, GH),
-                                '-map', '[a]', '-frames:v', '1', '-q:v', '4', '-y', jpg,
-                                '-map', '[g]', '-frames:v', '1', '-f', 'rawvideo', '-'], capture_output=True, timeout=90)
-            if p.returncode != 0 or len(p.stdout) < GW * GH or not os.path.exists(jpg):
+            st = grab(src, t, jpg)
+            if not st:
                 continue
-            m, s, sh, top, bot = frame_stats(p.stdout[:GW * GH], GW, GH)
+            m, s, sh, top, bot = st
             good, sc = score(m, s, sh)
+            if forced:
+                good = True
             if not best or (good, sc) > (best[0], best[1]):
                 best = (good, sc, jpg, t, top, bot)
-            if forced:
-                best = (True, sc, jpg, t, top, bot)
             if good and k >= 2 and s > 45 and sh > 9:     # good enough, stop early
                 break
         if not best:
             raise RuntimeError('no frame')
-        top, bot = best[4], best[5]
-        if (top + GH - bot) > GH * 0.08:          # letterbox: cut the black bars off the preview
-            cj = best[2] + '.c.jpg'
-            r = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', best[2], '-vf',
-                                'crop=iw:trunc(ih*%d/%d/2)*2:0:trunc(ih*%d/%d)' % (bot - top, GH, top, GH), '-q:v', '4', '-y', cj],
-                               capture_output=True, timeout=30)
-            if r.returncode == 0 and os.path.exists(cj):
-                os.replace(cj, best[2])
-        os.replace(best[2], out)
-        ex('UPDATE files SET thumb=1,thumb_t=? WHERE id=?', (best[3], r['id']))
+        crop_bars(best[2], best[4], best[5])
+        set_thumb(r['id'], best[2], best[3])
     finally:
-        for n in os.listdir(tmpd):
-            os.unlink(os.path.join(tmpd, n))
-        os.rmdir(tmpd)
+        shutil.rmtree(tmpd, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- choosing a preview by hand
+CANDS = {}               # file id -> {'gen': n, 'items': [{'k', 't', 'ok'}], 'done': bool}
+_cands_lock = threading.Lock()
+N_CANDS = 6
+
+
+def cand_dir(i):
+    return os.path.join(THUMBS, '_c', i)
+
+
+def cand_path(i, gen, k):
+    return os.path.join(cand_dir(i), '%d-%d.jpg' % (gen, k))
+
+
+def start_cands(i, more=False):
+    """Grab N_CANDS frames spread over the video for the picker (in the background); 'more' shifts them."""
+    r = q1('SELECT * FROM files WHERE id=?', (i,))
+    if not r:
+        return None
+    if r['probed'] != 1:
+        probe_one(r['path'])
+        r = q1('SELECT * FROM files WHERE id=?', (i,))
+    dur = r['dur'] or 0
+    with _cands_lock:
+        old = CANDS.get(i)
+        gen = (old['gen'] + 1) if old else 1
+        if old and not more and old['items']:
+            return old                                   # reopening the window: show what is there
+        import random
+        off = random.uniform(0, 1) if more else 0.5
+        pts = [dur * (0.05 + 0.9 * (k + off) / N_CANDS) for k in range(N_CANDS)] if dur > 30 else [min(5, dur / 2)]
+        c = CANDS[i] = {'gen': gen, 'items': [], 'done': False, 'n': len(pts)}
+    shutil.rmtree(cand_dir(i), ignore_errors=True)
+    os.makedirs(cand_dir(i), exist_ok=True)
+
+    todo = collections.deque(enumerate(pts))
+    left = [3]
+
+    def work():                                         # 3 grabbers at once: a frame takes 1-4 s from the NAS
+        src = abspath(r['path'])
+        while CANDS.get(i) is c:                         # stop when replaced by a newer request
+            try:
+                k, t = todo.popleft()
+            except IndexError:
+                break
+            jpg = cand_path(i, gen, k)
+            try:
+                st = grab(src, t, jpg)
+                if st:
+                    crop_bars(jpg, st[3], st[4])
+                    c['items'].append({'k': k, 't': round(t, 2), 'ok': score(st[0], st[1], st[2])[0]})
+            except Exception:
+                pass
+        with _cands_lock:
+            left[0] -= 1
+            if not left[0]:
+                c['done'] = True
+    for _ in range(3):
+        threading.Thread(target=work, daemon=True).start()
+    return c
+
+
+def pick_cand(i, gen, k):
+    c = CANDS.get(i)
+    if not c or c['gen'] != gen:
+        return False
+    it = [x for x in c['items'] if x['k'] == k]
+    jpg = cand_path(i, gen, k)
+    if not it or not os.path.exists(jpg):
+        return False
+    set_thumb(i, jpg, it[0]['t'])
+    with _cands_lock:
+        if CANDS.get(i) is c:
+            del CANDS[i]                 # stops the grabbers; the next opening grabs fresh frames
+    return True
 
 
 def other_points(dur, avoid):
@@ -512,6 +608,8 @@ PROBE_WORKERS = int(os.environ.get('MEDIA_PROBE_WORKERS', '3'))
 
 def start():
     ex('UPDATE files SET thumb=0 WHERE thumb=3')         # interrupted by a restart
+    ex("UPDATE files SET thumb=0 WHERE thumb=2 AND err LIKE '%CompletedProcess%'")   # old letterbox-crop bug
+    shutil.rmtree(os.path.join(THUMBS, '_c'), ignore_errors=True)                   # leftovers of the preview picker
     ex('UPDATE files SET probed=0 WHERE probed=3')
     threading.Thread(target=scan_loop, daemon=True).start()
     for _ in range(PROBE_WORKERS):

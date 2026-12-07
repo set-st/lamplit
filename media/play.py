@@ -87,10 +87,13 @@ jlock = threading.Lock()
 
 
 class Job:
-    def __init__(self, f, q, a):
-        self.f, self.q, self.a = dict(f), q, a
-        self.key = (f['id'], q, a)
+    """One viewer (a player tab: 'sess') of one video in one quality and audio track. Segments are shared by all
+    viewers of that video/quality/track (same folder); each viewer may have its own encoder for its own position."""
+    def __init__(self, f, q, a, sess='-'):
+        self.f, self.q, self.a, self.sess = dict(f), q, a, sess
+        self.key = (f['id'], q, a, sess)
         self.dir = os.path.join(cache_dir(), '%s-%d-a%d' % (f['id'], q, a))
+        self.runpl = os.path.join(self.dir, 'run-%s.m3u8' % sess)
         os.makedirs(self.dir, exist_ok=True)
         self.proc, self.start, self.last_req, self.touched, self.paused = None, 0, 0, time.time(), False
         self.lock = threading.Lock()
@@ -103,17 +106,30 @@ class Job:
         return os.path.exists(self.seg(k))
 
     def produced(self):
-        """Last segment made by the current run (contiguous from its start)."""
-        k = self.start
-        while self.have(k):
-            k += 1
-        return k - 1
+        """Last segment written by this viewer's own encoder run (its playlist lists them)."""
+        try:
+            with open(self.runpl) as fh:
+                got = re.findall(r'^s(\d{5})\.ts$', fh.read(), re.M)
+        except OSError:
+            got = []
+        return max(self.start - 1, int(got[-1]) if got else -1)
+
+    def covers(self, k):
+        """This encoder is running and will reach segment k within a few seconds."""
+        return bool(self.alive()) and not self.paused and self.start <= k <= self.produced() + 4
+
+    def others(self):
+        return [j for j in list(jobs.values()) if j is not self and j.dir == self.dir]
 
     def alive(self):
         return self.proc and self.proc.poll() is None
 
     def run_from(self, k):
         self.kill()
+        try:
+            os.unlink(self.runpl)
+        except OSError:
+            pass
         f = self.f
         t = k * SEG
         h = self.q
@@ -138,7 +154,7 @@ class Job:
             cmd += ['-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', '160k']
         cmd += ['-output_ts_offset', '%.3f' % t, '-f', 'hls', '-hls_time', '%g' % SEG, '-hls_list_size', '0',
                 '-hls_flags', 'temp_file+independent_segments', '-hls_segment_type', 'mpegts', '-start_number', str(k),
-                '-hls_segment_filename', os.path.join(self.dir, 's%05d.ts'), os.path.join(self.dir, 'run.m3u8')]
+                '-hls_segment_filename', os.path.join(self.dir, 's%05d.ts'), self.runpl]
         self.start, self.paused, self.err = k, False, ''
         self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         threading.Thread(target=self._errs, args=(self.proc,), daemon=True).start()
@@ -160,6 +176,8 @@ class Job:
             except Exception:
                 pass
         self.proc = None
+        if any(j.alive() for j in self.others()):
+            return                              # another viewer's encoder may be writing a .tmp here
         for n in os.listdir(self.dir):          # half-written segment of the killed run
             if n.endswith('.tmp'):
                 try:
@@ -167,12 +185,34 @@ class Job:
                 except OSError:
                     pass
 
+    def _ensure(self, k):
+        """Make sure some encoder is about to produce segment k: ours, another viewer's, or a new run of ours."""
+        if self.covers(k) or (self.alive() and self.paused and self.start <= k <= self.produced() + 4):
+            return
+        if any(j.covers(k) for j in self.others()):
+            if self.alive() and not (self.start <= k <= self.produced() + 4):
+                self.kill()                         # ours is elsewhere and useless now
+            return
+        self.run_from(k)
+
     def pace(self):
         """Pause the encoder when it is far ahead of the viewer, continue when the viewer comes closer."""
         p = self.proc
         if not p or p.poll() is not None:
             return
-        ahead = self.produced() - self.last_req
+        pos = self.produced()
+        if not self.paused and self.have(pos + 1) and self.have(pos + 2):
+            # ran into segments that already exist (made earlier or by another viewer): jump over them,
+            # or stop if the rest is there, someone else is making it, or it is not needed yet
+            n, m = nsegs(self.f['dur']), pos + 1
+            while m < n and self.have(m):
+                m += 1
+            if m >= n or m - self.last_req > AHEAD or any(j.covers(m) for j in self.others()):
+                self.kill()
+            else:
+                self.run_from(m)
+            return
+        ahead = pos - self.last_req
         if not self.paused and ahead > AHEAD:
             p.send_signal(signal.SIGSTOP)
             self.paused = True
@@ -186,17 +226,26 @@ class Job:
             self.touched = time.time()
             self.last_req = k
             if self.have(k):
+                # playing from segments made earlier: start encoding a few segments before they run out
+                n, m = nsegs(self.f['dur']), k + 1
+                while m < n and m <= k + 5 and self.have(m):
+                    m += 1
+                if m < n and m <= k + 5 and not self.err:
+                    self._ensure(m)
                 self.pace()
                 return self.seg(k)
-            near = self.alive() and self.start <= k <= self.produced() + 4
-            if not near:
-                self.run_from(k)
+            self._ensure(k)
             self.pace()
-        t0 = time.time()
+        t0, chk = time.time(), time.time()
         while time.time() - t0 < timeout:
             if self.have(k):
                 return self.seg(k)
-            if not self.alive():
+            if time.time() - chk > 1:             # the encoder we were waiting for may have paused or stopped
+                chk = time.time()
+                with self.lock:
+                    if not self.have(k) and not self.err:
+                        self._ensure(k)
+            if not self.alive() and not any(j.covers(k) for j in self.others()):
                 if self.have(k):
                     return self.seg(k)
                 if self.err:
@@ -210,13 +259,13 @@ class Job:
         return None
 
 
-def job(f, q, a):
+def job(f, q, a, sess='-'):
     with jlock:
-        key = (f['id'], q, a)
+        key = (f['id'], q, a, sess)
         j = jobs.get(key)
         if not j:
             # other qualities/tracks of the same video by the same viewer are dropped at once
-            for k2 in [k2 for k2 in jobs if k2[0] == f['id']]:
+            for k2 in [k2 for k2 in jobs if k2[0] == f['id'] and k2[3] == sess]:
                 jobs[k2].kill()
                 del jobs[k2]
             live = [x for x in jobs.values() if x.alive()]
@@ -224,7 +273,7 @@ def job(f, q, a):
                 old = min(live, key=lambda x: x.touched)
                 old.kill()
                 live.remove(old)
-            j = jobs[key] = Job(f, q, a)
+            j = jobs[key] = Job(f, q, a, sess)
         return j
 
 
@@ -244,6 +293,10 @@ def watchdog():
                     j.kill()
                 if idle > 3600:
                     del jobs[k]
+
+
+def busy_ids():
+    return {j.f['id'] for j in list(jobs.values()) if j.alive()}
 
 
 def activity():

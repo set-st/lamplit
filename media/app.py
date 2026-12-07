@@ -56,6 +56,10 @@ TEXT = {
     'saved': ('Збережено', 'Saved', 'Сохранено'),
     'th_other': ('Інше прев\u02bcю', 'Another preview', 'Другое превью'),
     'th_here': ('Прев\u02bcю з цього кадру', 'Preview from this frame', 'Превью из этого кадра'),
+    'th_pick': ('Вибрати прев\u02bcю…', 'Choose preview…', 'Выбрать превью…'),
+    'th_pick_h': ('Оберіть кадр для прев\u02bcю', 'Pick a frame for the preview', 'Выберите кадр для превью'),
+    'th_more': ('Інші кадри', 'Other frames', 'Другие кадры'),
+    'th_wait': ('Кадри готуються…', 'Grabbing frames…', 'Кадры готовятся…'),
     'th_done': ('Прев\u02bcю оновлено', 'Preview updated', 'Превью обновлено'),
     'empty': ('Тут порожньо', 'Nothing here', 'Здесь пусто'),
     'nores': ('Нічого не знайдено', 'Nothing found', 'Ничего не найдено'),
@@ -309,6 +313,21 @@ html.sa #actp{top:72px}
 #actp{position:fixed;top:52px;right:8px;width:380px;z-index:30;background:#212121;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.6);padding:10px 12px;font-size:14px;max-height:75vh;overflow-y:auto;-webkit-overflow-scrolling:touch;white-space:normal}
 #actp h4{margin:0 0 6px;font-size:15px}
 #actp .x{float:right;font-size:22px;line-height:18px;padding:0 4px}
+#thp{position:fixed;left:0;top:0;right:0;bottom:0;z-index:40;background:rgba(0,0,0,.75);overflow-y:auto;-webkit-overflow-scrolling:touch}
+#thp .bx{max-width:900px;margin:30px auto;background:#212121;border-radius:12px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.6)}
+html.sa #thp .bx{margin-top:46px}
+#thp h4{margin:2px 0 10px;font-size:16px}
+#thp .x{float:right;font-size:26px;line-height:20px;padding:0 4px}
+#thp .g{font-size:0}
+#thp .c{display:inline-block;width:32%;margin:0 1.33% 1.33% 0;vertical-align:top;position:relative;font-size:12px;cursor:pointer}
+#thp .c:nth-child(3n){margin-right:0}
+#thp .c i{display:block;position:relative;padding-top:56.25%;border-radius:6px;overflow:hidden;background:#111}
+#thp .c img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+#thp .c span{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.7);color:#fff;padding:1px 5px;border-radius:4px}
+#thp .c.cur i{box-shadow:0 0 0 3px #00897b}
+#thp .c.busy{opacity:.5}
+#thp .ft{margin-top:6px}
+@media (max-width:560px){#thp .c{width:49%;margin:0 2% 2% 0}#thp .c:nth-child(3n){margin-right:2%}#thp .c:nth-child(2n){margin-right:0}#thp .bx{margin:10px 6px}}
 #actp .ar{padding:8px 0;border-top:1px solid #333}
 #actp small{display:block;color:#aaa;font-size:12px;line-height:1.35}
 .pb{display:block;height:4px;background:#444;border-radius:2px;margin-top:5px;overflow:hidden}
@@ -339,6 +358,9 @@ h2{font-size:18px;margin:16px 12px 8px}
 .pg i{display:block;height:4px;background:#00bfa5}
 .wd{position:absolute;right:6px;top:6px;width:24px;height:24px;border-radius:50%;background:#2e9d4f;color:#fff;text-align:center;line-height:24px;font-size:15px;font-weight:700}
 .card.w img{opacity:.55}
+.trc{display:none;position:absolute;right:6px;top:6px;width:24px;height:24px;border-radius:50%;background:#00897b;color:#fff;line-height:0;text-align:center}
+.trc svg{width:16px;height:16px;margin-top:4px}
+.card.tr .trc{display:block}.card.w .trc{right:36px}
 .morew{display:block;width:100%;text-align:center;padding:10px 0 4px;font-size:14px}
 .hrow{white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:0 6px;font-size:0}
 .hrow .card{width:260px;white-space:normal}
@@ -387,10 +409,13 @@ if(window.navigator.standalone){document.documentElement.className+=' sa';
   if(a&&a.href&&!e.defaultPrevented&&!a.getAttribute('target')&&!a.getAttribute('download')&&a.getAttribute('href').charAt(0)!='#'){e.preventDefault();location.href=a.href}},false)}
 /* background activity */
 var act=$('act'),actp=null,actT=null;
+/* "being transcoded" badge on the video cards */
+function marks(ids){var cs=document.querySelectorAll('.card[data-id]');for(var i=0;i<cs.length;i++){var c=cs[i],on=ids.indexOf(c.getAttribute('data-id'))>=0,
+ has=(' '+c.className+' ').indexOf(' tr ')>=0;if(on&&!has)c.className+=' tr';else if(!on&&has)c.className=(' '+c.className+' ').replace(' tr ',' ').replace(/^ +| +$/g,'')}}
 function actPoll(){clearTimeout(actT);
  if(document.hidden){actT=setTimeout(actPoll,5000);return}
  xhr('GET',D.P+'api/activity',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
-  if(r){act.className=r.n?'':'off';if(actp)actp.innerHTML=r.html}
+  if(r){act.className=r.n?'':'off';if(actp)actp.innerHTML=r.html;marks(r.ids||[])}
   actT=setTimeout(actPoll,actp?2000:(r&&r.n?4000:30000))})}
 if(act){act.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
   if(actp){actp.parentNode.removeChild(actp);actp=null;return}
@@ -427,7 +452,8 @@ function fit(){var s=Math.min(screen.width,screen.height)*(window.devicePixelRat
  for(var i=0;i<D.qs.length;i++)if(D.qs[i]<=cap)return ''+D.qs[i];return ''+D.qs[D.qs.length-1]}
 function pick(){var p=D.pref;if(p=='orig'||(p=='auto'&&canOrig()))return 'orig';
  if(p!='auto'){for(var i=0;i<D.qs.length;i++)if(D.qs[i]<=+p)return ''+D.qs[i];return ''+D.qs[D.qs.length-1]}return fit()}
-function srcOf(m){return m=='orig'?D.P+'f/'+D.id+'/'+encodeURIComponent(D.name):D.P+'hls/'+D.id+'/'+m+'/a'+D.a+'/index.m3u8'}
+function srcOf(m){return m=='orig'?D.P+'f/'+D.id+'/'+encodeURIComponent(D.name):D.P+'hls/'+D.id+'/'+m+'/a'+D.a+'/'+SID+'/index.m3u8'}
+var SID=Math.random().toString(36).slice(2,10)||'x';
 function useHls(cb){if(window.Hls)return cb();var sc=document.createElement('script');sc.src=D.P+'hls.min.js';sc.onload=cb;document.head.appendChild(sc)}
 function detach(){if(hls){try{hls.destroy()}catch(e){}hls=null}}
 function play(){var p=v.play();if(p&&p.catch)p.catch(function(){})}
@@ -526,8 +552,9 @@ def file_card(s, f, sub=''):
     watched = pos.get('w')
     pct = int(100 * pos['p'] / f['dur']) if pos.get('p') and f['dur'] and not watched else 0
     ep = lib.episode(f['name'])
-    return ('<div class="card%s"><a class="th" href="%swatch/%s">%s%s%s%s%s%s</a><a class="t" href="%swatch/%s">%s</a><small>%s</small></div>') % (
-        ' w' if watched else '', P, f['id'], thumb_img(f),
+    return ('<div class="card%s%s" data-id="%s"><a class="th" href="%swatch/%s">%s%s%s%s%s%s%s</a><a class="t" href="%swatch/%s">%s</a><small>%s</small></div>') % (
+        ' w' if watched else '', ' tr' if f['id'] in play.busy_ids() else '', f['id'], P, f['id'], thumb_img(f),
+        '<span class="trc" title="%s">%s</span>' % (T(s, 'act_tr'), ICON['act']),
         '<span class="ep">S%02dE%02d</span>' % ep if ep else '',
         '<span class="res">%s</span>' % res_label(f) if res_label(f) else '',
         '<span class="dur">%s</span>' % fmt_dur(f['dur']) if f['dur'] else '',
@@ -711,6 +738,13 @@ def siblings(f):
     return (ids[i - 1] if i > 0 else None), (ids[i + 1] if 0 <= i < len(ids) - 1 else None)
 
 
+def cands_json(i):
+    c = lib.CANDS.get(i) or {'gen': 0, 'items': [], 'done': True, 'n': 0}
+    r = lib.q1('SELECT thumb_t FROM files WHERE id=?', (i,)) if re.match(r'^\w{12}$', i) else None
+    return json.dumps({'gen': c['gen'], 'items': list(c['items']), 'done': c['done'], 'n': c['n'],
+                       'cur': r['thumb_t'] if r else -1})
+
+
 def p_watch(h, s, i, qs):
     f = lib.q1('SELECT * FROM files WHERE id=?', (i,))
     if not f:
@@ -747,7 +781,7 @@ def p_watch(h, s, i, qs):
         '<a class="btn" href="%swatch/%s">%s &#9654;</a>' % (P, nxt, T(s, 'next')) if nxt else '',
         '<label class="btn"><input type="checkbox" id="ap"%s> %s</label>' % (' checked' if s['ap'] == '1' else '', T(s, 'autoplay')) if nxt else '',
         '<a class="btn" href="#" id="wbtn" data-w="%d">%s</a>' % (0 if pos.get('w') else 1, T(s, 'mark_u') if pos.get('w') else T(s, 'mark_w')),
-        '<a class="btn rth" href="#" data-m="auto">%s</a><a class="btn rth" href="#" data-m="here">%s</a>' % (T(s, 'th_other'), T(s, 'th_here'))))
+        '<a class="btn" href="#" id="thpick">%s</a><a class="btn rth" href="#" data-m="here">%s</a>' % (T(s, 'th_pick'), T(s, 'th_here'))))
     fname = urllib.parse.quote(f['name'])
     body = ('<div id="wt"><div id="pw"><video id="v" controls preload="none" webkit-playsinline playsinline poster="%s"></video>'
             '<div id="pmsg"></div><div id="pwait"></div></div>%s<h1>%s</h1>'
@@ -770,10 +804,37 @@ var bs=document.querySelectorAll('.rth');for(var i=0;i<bs.length;i++)bs[i].oncli
   var u=D.P+'th/'+D.id+'.jpg?v='+r.v;if(v.paused&&!v.currentTime)v.poster=u;
   var pv=M$.$('thv');if(!pv){pv=document.createElement('div');pv.id='thv';b.parentNode.parentNode.insertBefore(pv,b.parentNode.nextSibling)}
   pv.innerHTML='<p class="muted" style="margin:6px 0">'+D.t.th_done+'</p><img src="'+u+'" style="width:240px;max-width:100%;border-radius:8px">';
-  b.innerHTML=old})}})();</script>'''
+  b.innerHTML=old})}
+/* preview picker: frames spread over the video appear as they are grabbed; a tap makes one the preview */
+function tm(x){x=Math.floor(x);var h=Math.floor(x/3600),m=Math.floor(x/60)%60,s=x%60;return (h?h+':'+(m<10?'0':''):'')+m+':'+(s<10?'0':'')+s}
+var pk=M$.$('thpick'),box=null,pT=null,gen=0;
+function shut(){clearTimeout(pT);if(box){box.parentNode.removeChild(box);box=null}}
+function draw(r){if(!box||r.gen<gen)return;var g=box.querySelector('.g');if(r.gen!=gen)g.innerHTML='';gen=r.gen;
+ for(var i=0;i<r.items.length;i++){var it=r.items[i];if(box.querySelector('.c[data-k="'+it.k+'"]'))continue;
+  var c=document.createElement('div');c.className='c'+(Math.abs(it.t-r.cur)<0.05?' cur':'');c.setAttribute('data-k',it.k);
+  c.innerHTML='<i><img src="'+D.P+'thc/'+D.id+'/'+r.gen+'-'+it.k+'.jpg"></i><span>'+tm(it.t)+'</span>';
+  var nx=null,cs=g.childNodes;for(var j=0;j<cs.length;j++)if(+cs[j].getAttribute('data-k')>it.k){nx=cs[j];break}
+  g.insertBefore(c,nx)}
+ box.querySelector('.st').innerHTML=r.done?'':D.t.th_wait+' '+r.items.length+' / '+r.n;
+ if(!r.done)pT=setTimeout(poll,1200)}
+function poll(){M$.xhr('GET',D.P+'api/cands?id='+D.id,null,function(st,t){if(st==200)try{draw(JSON.parse(t))}catch(x){}})}
+function start(more){clearTimeout(pT);M$.xhr('POST',D.P+'api/cands',M$.enc({id:D.id,more:more?1:0}),function(st,t){if(st==200)try{draw(JSON.parse(t))}catch(x){}})}
+if(pk)pk.onclick=function(e){e.preventDefault();shut();gen=0;box=document.createElement('div');box.id='thp';
+ box.innerHTML='<div class="bx"><a href="#" class="x">&times;</a><h4>'+D.t.th_pick_h+'</h4><div class="g"></div><p class="muted st"></p>'+
+  '<div class="ft"><a class="btn" href="#" id="thmore">'+D.t.th_more+'</a></div></div>';
+ document.body.appendChild(box);start(false);
+ box.onclick=function(e){var n=e.target;if(n==box||n.className=='x'){e.preventDefault();shut();return}
+  if(n.id=='thmore'){e.preventDefault();box.querySelector('.g').innerHTML='';start(true);return}
+  var c=M$.closest(n,'c');if(!c||c.className.indexOf('busy')>=0)return;c.className+=' busy';
+  M$.xhr('POST',D.P+'api/pick',M$.enc({id:D.id,gen:gen,k:c.getAttribute('data-k')}),function(st,t){var r={};try{r=JSON.parse(t)}catch(x){}
+   if(st!=200){c.className=c.className.replace(' busy','');return}
+   var u=D.P+'th/'+D.id+'.jpg?v='+r.v,v=M$.$('v');if(v.paused&&!v.currentTime)v.poster=u;shut();
+   var pv=M$.$('thv');if(!pv){pv=document.createElement('div');pv.id='thv';pk.parentNode.parentNode.insertBefore(pv,pk.parentNode.nextSibling)}
+   pv.innerHTML='<p class="muted" style="margin:6px 0">'+D.t.th_done+'</p><img src="'+u+'" style="width:240px;max-width:100%;border-radius:8px">'})}}
+})();</script>'''
     data = {'id': f['id'], 'name': f['name'], 'title': title, 'dur': f['dur'], 'qs': qsl, 'a': a0, 'mime': mime,
             'pref': s['q'], 'pos': start if start > 5 else 0, 'next': nxt, 'autoplay': qs.get('play') == '1',
-            't': {k: T(s, k) for k in ('prep', 'loading', 'err', 'retry', 'orig_fail', 'orig_no', 'th_done')} | {'copy': T(s, 'copy_hint')}}
+            't': {k: T(s, k) for k in ('prep', 'loading', 'err', 'retry', 'orig_fail', 'orig_no', 'th_done', 'th_pick_h', 'th_more', 'th_wait')} | {'copy': T(s, 'copy_hint')}}
     return page(s, title, body, data=data, scripts='<script>%s</script>%s' % (PLAYER_JS, wjs))
 
 
@@ -1010,14 +1071,22 @@ class H(BaseHTTPRequestHandler):
             if os.path.exists(fp):
                 raise R(200, open(fp, 'rb').read(), 'image/jpeg', {'Cache-Control': 'max-age=2592000'})
             raise R(200, PLACEHOLDER, 'image/svg+xml', {'Cache-Control': 'no-store'})
+        m = re.match(r'^thc/(\w{12})/(\d+)-(\d+)\.jpg$', p)
+        if m:
+            fp = lib.cand_path(m.group(1), int(m.group(2)), int(m.group(3)))
+            if os.path.exists(fp):
+                raise R(200, open(fp, 'rb').read(), 'image/jpeg', {'Cache-Control': 'max-age=3600'})
+            raise R(404, 'no frame')
+        if p == 'api/cands':
+            raise R(200, cands_json(qs.get('id', '')), 'application/json')
         if p == 'api/thumbs':
             ids = [x for x in qs.get('ids', '').split(',') if re.match(r'^\w{12}$', x)][:200]
             rows = lib.q('SELECT id,thumb_t FROM files WHERE thumb=1 AND id IN (%s)' % ','.join('?' * len(ids)), ids) if ids else []
             raise R(200, json.dumps({r['id']: int(r['thumb_t'] * 10) for r in rows}), 'application/json')
         if p == 'api/activity':
             n = len(play.activity()) + (1 if lib.busy() else 0)
-            raise R(200, json.dumps({'n': n, 'html': activity_html(s)}), 'application/json')
-        m = re.match(r'^hls/(\w{12})/(\d{3,4})/a(\d+)/(index\.m3u8|s(\d{5})\.ts)$', p)
+            raise R(200, json.dumps({'n': n, 'html': activity_html(s), 'ids': sorted(play.busy_ids())}), 'application/json')
+        m = re.match(r'^hls/(\w{12})/(\d{3,4})/a(\d+)/(?:(\w{1,16})/)?(index\.m3u8|s(\d{5})\.ts)$', p)
         if m:
             self.hls(m)
         m = re.match(r'^f/(\w{12})(/.*)?$', p)
@@ -1059,13 +1128,13 @@ class H(BaseHTTPRequestHandler):
         if not f or not f['dur'] or q not in play.qualities(f):
             raise R(404, 'not found')
         a = int(m.group(3))
-        if m.group(4) == 'index.m3u8':
+        if m.group(5) == 'index.m3u8':
             raise R(200, play.playlist(f).encode(), 'application/vnd.apple.mpegurl', {'Cache-Control': 'no-cache'})
-        k = int(m.group(5))
+        k = int(m.group(6))
         lib.quiet()
         if k >= play.nsegs(f['dur']):
             raise R(404, 'not found')
-        fp = play.job(f, q, a).get(k)
+        fp = play.job(f, q, a, m.group(4) or '-').get(k)      # one job per player tab
         if not fp:
             raise R(503, 'segment not ready', 'text/plain', {'Retry-After': '2'})
         self.send_file(fp, 'video/mp2t')
@@ -1211,6 +1280,19 @@ class H(BaseHTTPRequestHandler):
             lib.save_config()
             threading.Thread(target=play.prune, daemon=True).start()
             raise back(T(s, 'saved'))
+        if p == 'api/cands':
+            i = f.get('id', '')
+            if not re.match(r'^\w{12}$', i) or not lib.start_cands(i, f.get('more') == '1'):
+                raise R(404, 'no file')
+            raise R(200, cands_json(i), 'application/json')
+        if p == 'api/pick':
+            i = f.get('id', '')
+            try:
+                ok_ = re.match(r'^\w{12}$', i) and lib.pick_cand(i, int(f.get('gen', 0)), int(f.get('k', -1)))
+            except ValueError:
+                ok_ = False
+            r = lib.q1('SELECT thumb_t FROM files WHERE id=?', (i,)) if ok_ else None
+            raise R(200 if r else 409, json.dumps({'v': int(r['thumb_t'] * 10) if r else 0}), 'application/json')
         if p == 'api/rethumb':
             i = f.get('id', '')
             if not re.match(r'^\w{12}$', i):

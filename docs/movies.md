@@ -76,7 +76,8 @@ For every video `lib.make_thumb()` looks at up to 9 frames between 30 % and 70 %
 middle and going outwards. One ffmpeg call per frame writes a 480-px JPEG and a 96×54 grayscale copy for scoring.
 For each grayscale frame:
 
-- black rows at the top and bottom (letterbox) are ignored;
+- letterbox bars are ignored: rows at the top and bottom that are black across the whole width, the same number on
+  both sides (so a dark edge of the picture is not taken for a bar);
 - **mean brightness** must be 50–185 (of 255): no fades, night scenes, credits or white flashes;
 - **contrast** (standard deviation) at least 22: no flat frames;
 - **sharpness** (mean difference between neighbouring pixels) raises the score, so motion blur loses.
@@ -126,7 +127,14 @@ anyway, the player switches to transcoding at the same position by itself.
   Decoding is on the CPU: HEVC 10-bit 1080p → 720p runs at about 3× real time on the i5-4590T.
 - Audio: the selected track, AAC stereo 160 kbit/s, 48 kHz (5.1 and AC3/DTS are downmixed).
 - At most `MEDIA_MAX_TRANSCODES` (2) encoders run at once; a new one stops the least recently used.
-  Switching quality or audio track stops the previous encoder of that video.
+  Switching quality or audio track stops the previous encoder of that video in the same player tab.
+- **Several viewers of one video.** Every player tab has its own session id in the HLS path
+  (`hls/<id>/<q>/a<track>/<session>/…`) and its own job; the segment folder is shared. Viewers at different places get
+  their own encoders and do not move each other's. A viewer who needs a segment that another viewer's encoder is about
+  to make waits for it instead of starting a second encoder (watching together costs one encoder). An encoder that runs
+  into segments that already exist jumps over them, or stops if the rest is there or someone else is making it.
+  While playing from cached segments, encoding starts 5 segments before they run out.
+- Cards of videos being transcoded show a small teal badge in the corner (refreshed with the activity indicator).
 - Segments are kept in `media-data/cache/<id>-<quality>-a<track>/`, so rewatching is free. The cache is pruned hourly:
   folders not used for `MEDIA_CACHE_DAYS` (14), then the oldest above `MEDIA_CACHE_GB` (20).
 
@@ -206,9 +214,10 @@ POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/reb
 
 Language and default quality are saved on change (per device).
 
-**Per video** (watch page): "Another preview" picks again from random frames over 15–85 % of the video, away from the
-current one; "Preview from this frame" takes exactly the frame on screen (pause on it first). Letterbox bars are
-cropped in both cases.
+**Per video** (watch page): "Choose preview…" opens a window with 6 frames spread over 5–95 % of the video (three
+grabbers at once; frames appear as they are ready, the current preview is outlined); a tap makes that frame the preview,
+"Other frames" grabs a shifted set. "Preview from this frame" takes exactly the frame on screen (pause on it first).
+Letterbox bars are cropped in both cases.
 
 **`.env`** (see `.env.example`):
 
