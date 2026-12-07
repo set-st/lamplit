@@ -21,3 +21,10 @@ reader/*-backup
 __pycache__/
 *.pyc
 *.pdf
+
+# Android build output and the local copy of the signing key
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android-signing/

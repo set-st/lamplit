@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Movies</string>
+    <string name="settings_title">Server address</string>
+    <string name="settings_help">The address of the Movies page of your server, for example http://192.168.1.10:8080/movies/</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="bad_url">The address must start with http:// or https://</string>
+    <string name="load_error">Cannot open %1$s\n\n%2$s</string>
+    <string name="retry">Retry</string>
+    <string name="settings">Server address</string>
+    <string name="no_app">No app can open this link</string>
+</resources>

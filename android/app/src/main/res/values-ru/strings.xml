@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Фильмы</string>
+    <string name="settings_title">Адрес сервера</string>
+    <string name="settings_help">Адрес страницы «Фильмы» вашего сервера, например http://192.168.1.10:8080/movies/</string>
+    <string name="save">Сохранить</string>
+    <string name="cancel">Отмена</string>
+    <string name="bad_url">Адрес должен начинаться с http:// или https://</string>
+    <string name="load_error">Не удаётся открыть %1$s\n\n%2$s</string>
+    <string name="retry">Повторить</string>
+    <string name="settings">Адрес сервера</string>
+    <string name="no_app">Нет приложения, которое откроет эту ссылку</string>
+</resources>
