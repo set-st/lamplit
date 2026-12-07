@@ -16,6 +16,7 @@ TEXT = {
     'search': ('Пошук', 'Search', 'Поиск'),
     'continue': ('Продовжити перегляд', 'Continue watching', 'Продолжить просмотр'),
     'new': ('Нові файли', 'Recently added', 'Новые файлы'),
+    'trs_h': ('Зараз перекодовується', 'Being transcoded now', 'Сейчас перекодируется'),
     'folders': ('Папки', 'Folders', 'Папки'),
     'files': ('Відео', 'Videos', 'Видео'),
     'more': ('Показати ще', 'Show more', 'Показать ещё'),
@@ -358,6 +359,7 @@ h2{font-size:18px;margin:16px 12px 8px}
 .pg i{display:block;height:4px;background:#00bfa5}
 .wd{position:absolute;right:6px;top:6px;width:24px;height:24px;border-radius:50%;background:#2e9d4f;color:#fff;text-align:center;line-height:24px;font-size:15px;font-weight:700}
 .card.w img{opacity:.55}
+.card small a{color:#3ea6ff}
 .trc{display:none;position:absolute;right:6px;top:6px;width:24px;height:24px;border-radius:50%;background:#00897b;color:#fff;line-height:0;text-align:center}
 .trc svg{width:16px;height:16px;margin-top:4px}
 .card.tr .trc{display:block}.card.w .trc{right:36px}
@@ -415,15 +417,22 @@ function marks(ids){var cs=document.querySelectorAll('.card[data-id]');for(var i
 function actPoll(){clearTimeout(actT);
  if(document.hidden){actT=setTimeout(actPoll,5000);return}
  xhr('GET',D.P+'api/activity',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
-  if(r){act.className=r.n?'':'off';if(actp)actp.innerHTML=r.html;marks(r.ids||[])}
-  actT=setTimeout(actPoll,actp?2000:(r&&r.n?4000:30000))})}
+  if(r){act.className=r.n?'':'off';if(actp)actp.innerHTML=r.html;marks(r.ids||[]);trs(r.ids||[])}
+  actT=setTimeout(actPoll,actp?2000:(r&&r.n?4000:8000))})}
+/* home page: the "being transcoded" list follows the jobs */
+function trs(ids){var b=$('trs');if(!b)return;var u={},l=[];for(var i=0;i<ids.length;i++)if(!u[ids[i]]){u[ids[i]]=1;l.push(ids[i])}
+ if(l.sort().join(',')==b.getAttribute('data-ids'))return;b.setAttribute('data-ids',l.join(','));
+ xhr('GET',D.P+'api/trs',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}if(r){b.setAttribute('data-ids',r.ids);b.innerHTML=r.html;waitThumbs()}})}
+window.M$.act=function(){if(act)actPoll()};
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&act)actPoll()},false);
+window.addEventListener('pageshow',function(e){if(e.persisted&&act)actPoll()},false);
 if(act){act.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
   if(actp){actp.parentNode.removeChild(actp);actp=null;return}
   actp=document.createElement('div');actp.id='actp';actp.innerHTML='…';document.body.appendChild(actp);actPoll()},false);
  document.addEventListener('click',function(e){if(!actp)return;var n=e.target;
   if(n.className=='x'){e.preventDefault();actp.parentNode.removeChild(actp);actp=null;return}
   while(n&&n!=actp)n=n.parentNode;if(!n){actp.parentNode.removeChild(actp);actp=null}},false);
- actT=setTimeout(actPoll,act.className=='off'?30000:4000)}
+ actT=setTimeout(actPoll,act.className=='off'?8000:4000)}
 /* "Show more": the server returns the next cards and the next button */
 document.addEventListener('click',function(e){var a=closest(e.target,'more');if(!a)return;e.preventDefault();
  var w=a.parentNode;a.innerHTML='…';xhr('GET',a.getAttribute('data-u'),null,function(s,t){if(s!=200){a.innerHTML='!';return}
@@ -477,6 +486,8 @@ v.addEventListener('error',function(){if(!hls)fail()},false);
 var wT=null;function wOn(){clearTimeout(wT);wT=setTimeout(function(){pw.innerHTML=v.readyState?D.t.loading:D.t.prep;pw.style.display='block'},700)}
 function wOff(){clearTimeout(wT);pw.style.display='none'}
 v.addEventListener('waiting',wOn,false);v.addEventListener('seeking',wOn,false);
+/* the transcoding this starts shows up in the header indicator right away */
+['playing','seeked'].forEach(function(n){v.addEventListener(n,function(){if(M.act)setTimeout(M.act,1500)},false)});
 ['playing','pause','seeked','canplay','error','ended'].forEach(function(n){v.addEventListener(n,function(){if((n=='seeked'||n=='canplay')&&v.readyState<3)return;wOff()},false)});
 /* position */
 function save(f){var t=v.currentTime||0,now=+new Date;if(!f&&now-lastSave<10000)return;lastSave=now;if(t<2)return;
@@ -547,7 +558,7 @@ def res_label(f):
     return '4K' if h >= 1600 else ('1080p' if h >= 1000 else ('720p' if h >= 700 else ('SD' if h else '')))
 
 
-def file_card(s, f, sub=''):
+def file_card(s, f, sub='', sub_html=None):
     pos = POS().get(f['id']) or {}
     watched = pos.get('w')
     pct = int(100 * pos['p'] / f['dur']) if pos.get('p') and f['dur'] and not watched else 0
@@ -560,7 +571,7 @@ def file_card(s, f, sub=''):
         '<span class="dur">%s</span>' % fmt_dur(f['dur']) if f['dur'] else '',
         '<i class="pg"><i style="width:%d%%"></i></i>' % pct if pct else '',
         '<span class="wd">&#10003;</span>' if watched else '',
-        P, f['id'], esc(lib.title_of(f['name'])), esc(sub))
+        P, f['id'], esc(lib.title_of(f['name'])), sub_html if sub_html is not None else esc(sub))
 
 
 def dir_card(s, d):
@@ -610,6 +621,8 @@ def p_home(h, s, qs):
             body += '<h2>%s</h2>%s' % (T(s, 'continue'), grid(s, cards, 'hrow'))
     roots = sorted(lib.q("SELECT * FROM dirs WHERE parent=''"), key=lambda d: lib.natkey(d['name']))
     body += '<h2>%s</h2>%s' % (T(s, 'folders'), grid(s, [dir_card(s, d) for d in roots]))
+    ids, trs = trs_block(s)
+    body += '<div id="trs" data-ids="%s">%s</div>' % (','.join(ids), trs)
     new = lib.q('SELECT * FROM files ORDER BY mtime DESC LIMIT ?', (NEW_PAGE,))
     if new:
         body += '<h2>%s</h2><div class="grid">%s%s</div>' % (T(s, 'new'), new_cards(s, new), more_btn(s, NEW_PAGE, len(new)))
@@ -618,6 +631,27 @@ def p_home(h, s, qs):
 
 
 NEW_PAGE = 20
+
+
+def trs_block(s):
+    """Home page: videos being transcoded now, each with a link to its folder. Returns (ids, html)."""
+    acts = {}
+    for a in play.activity():
+        acts.setdefault(a['id'], []).append(a)
+    if not acts:
+        return [], ''
+    fs = {r['id']: r for r in lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(acts)), list(acts))}
+    cards = []
+    for i in sorted(acts, key=lambda i: min(a['idle'] for a in acts[i])):
+        f = fs.get(i)
+        if not f:
+            continue
+        sub = '<a href="%sd/%s">%s</a> · %s' % (P, urllib.parse.quote(f['dir']), esc(lib.dir_title(f['dir'].split('/')[-1])),
+                                             ', '.join('%dp %s' % (a['q'], fmt_dur(a['done'] * play.SEG)) for a in acts[i]))
+        cards.append(file_card(s, f, sub_html=sub))
+    ids = sorted(fs)
+    return ids, '<h2>%s</h2><div class="grid">%s</div>' % (T(s, 'trs_h'), ''.join(cards)) if cards else ''
+
 
 
 def new_cards(s, rows):
@@ -1083,6 +1117,9 @@ class H(BaseHTTPRequestHandler):
             ids = [x for x in qs.get('ids', '').split(',') if re.match(r'^\w{12}$', x)][:200]
             rows = lib.q('SELECT id,thumb_t FROM files WHERE thumb=1 AND id IN (%s)' % ','.join('?' * len(ids)), ids) if ids else []
             raise R(200, json.dumps({r['id']: int(r['thumb_t'] * 10) for r in rows}), 'application/json')
+        if p == 'api/trs':
+            ids, html_ = trs_block(s)
+            raise R(200, json.dumps({'ids': ','.join(ids), 'html': html_}), 'application/json')
         if p == 'api/activity':
             n = len(play.activity()) + (1 if lib.busy() else 0)
             raise R(200, json.dumps({'n': n, 'html': activity_html(s), 'ids': sorted(play.busy_ids())}), 'application/json')

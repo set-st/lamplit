@@ -134,7 +134,9 @@ anyway, the player switches to transcoding at the same position by itself.
   to make waits for it instead of starting a second encoder (watching together costs one encoder). An encoder that runs
   into segments that already exist jumps over them, or stops if the rest is there or someone else is making it.
   While playing from cached segments, encoding starts 5 segments before they run out.
-- Cards of videos being transcoded show a small teal badge in the corner (refreshed with the activity indicator).
+- Cards of videos being transcoded show a small teal badge in the corner, and the home page lists them under the
+  folders ("Being transcoded now", with a link to each file's folder). Both follow the activity indicator, which asks the
+  server every 4 s while something runs and every 8 s otherwise (at once when the tab becomes visible or playback starts).
 - Segments are kept in `media-data/cache/<id>-<quality>-a<track>/`, so rewatching is free. The cache is pruned hourly:
   folders not used for `MEDIA_CACHE_DAYS` (14), then the oldest above `MEDIA_CACHE_GB` (20).
 
