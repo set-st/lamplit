@@ -508,7 +508,7 @@ lib.ON_SCAN.append(track_tails)
 
 def avatar(uid, size=30):
     u = db.idx['users'].get(uid, {'name': '?', 'color': '#777'})
-    return '<span class="pav" style="width:%dpx;height:%dpx;line-height:%dpx;font-size:%dpx;background:%s">%s</span>' % (
+    return '<span class="pav" style="width:%dpx;height:%dpx;line-height:%dpx;font-size:%dpx;background:%s"><i>%s</i></span>' % (
         size, size, size, size * 0.5, esc(u['color']), esc((u['name'] or '?')[:1].upper()))
 
 
@@ -543,6 +543,11 @@ html.sa #hd{padding-top:26px}
 #nav a span{vertical-align:middle}
 #who{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px;line-height:0}
 .pav{display:inline-block;border-radius:50%;color:#fff;text-align:center;font-weight:bold;vertical-align:middle}
+.pav i{font-style:normal}
+/* centre the letter by its real cap height: phone fonts (Samsung and others) sit higher on line-height than desktop ones;
+   older browsers (the iPad) keep the line-height centring */
+@supports (text-box:trim-both cap alphabetic){.pav{display:-webkit-inline-flex;display:inline-flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center}
+.pav i{display:block;line-height:1;text-box:trim-both cap alphabetic}}
 #act{display:block;position:relative;-webkit-flex-shrink:0;flex-shrink:0;margin-left:4px;padding:5px;line-height:0;color:#3ea6ff}
 #act.off{display:none}
 #act svg{-webkit-animation:spin 1.6s linear infinite;animation:spin 1.6s linear infinite}
