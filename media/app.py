@@ -205,6 +205,10 @@ TEXT = {
     'audio': ('Звук', 'Audio', 'Звук'),
     'subs': ('Субтитри', 'Subtitles', 'Субтитры'),
     'off': ('Вимк.', 'Off', 'Выкл.'),
+    'ext_cmp': ('У плеєрі (сумісно)', 'In a player (compatible)', 'В плеере (совместимо)'),
+    'ext_cmp_t': ('Потік, перекодований сервером (H.264 + AAC), для плеєрів, що не відтворюють оригінал (наприклад, звук Dolby)',
+                  'A stream transcoded by the server (H.264 + AAC) for players that cannot play the original (Dolby audio, for example)',
+                  'Поток, перекодированный сервером (H.264 + AAC), для плееров, которые не воспроизводят оригинал (например, звук Dolby)'),
     'ext_player': ('Відкрити в плеєрі', 'Open in a player', 'Открыть в плеере'),
     'vlc': ('VLC', 'VLC', 'VLC'),
     'link': ('Посилання', 'Link', 'Ссылка'),
@@ -888,8 +892,14 @@ var url=location.protocol+'//'+location.host+D.P+'f/'+D.id+'/'+encodeURIComponen
 function leave(){var t=v.currentTime||want||0;save(true);try{v.pause()}catch(e){}
  M.xhr('POST',D.P+'api/stop',M.enc({id:D.id,s:SID}));if(mode&&mode!='orig')load(mode,t,false)}   /* re-armed, loads again on Play */
 function at(){var t=v.currentTime||0;if(t<2)t=want||0;return Math.floor(t*1000)}
-function intent(extra){return 'intent://'+location.host+D.P+'f/'+D.id+'/'+encodeURIComponent(D.name)+'#Intent;scheme='+location.protocol.replace(':','')+
+function intent(extra,path){return 'intent://'+location.host+(path||D.P+'f/'+D.id+'/'+encodeURIComponent(D.name))+'#Intent;scheme='+location.protocol.replace(':','')+
  ';type=video/*;S.title='+encodeURIComponent(D.title)+';'+extra+'end'}
+/* "compatible": the transcoded HLS stream (H.264 + AAC) at the chosen quality and audio track, under its own session */
+function hpart(){return ((mode&&mode!='orig')?mode:fit())+'/a'+D.a+'/x'+SID}
+var xc=M.$('xcmp');if(xc)xc.onclick=function(){var h=D.P+'hls/'+D.id+'/'+hpart()+'/index.m3u8';
+ if(AND)xc.href=intent('i.position='+at()+';',h);
+ else if(IOS)xc.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(location.protocol+'//'+location.host+h);
+ else xc.href=D.P+'m3u/'+D.id+'.m3u?h='+encodeURIComponent(hpart());leave()};
 var ex=M.$('xpl');if(ex){
  if(IOS)ex.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url);
  else if(!AND)ex.href=D.P+'m3u/'+D.id+'.m3u';
@@ -1661,11 +1671,11 @@ def p_watch(h, s, i, qs):
             '<div id="pmsg"></div><div id="pwait"></div><div id="pres"></div><a id="pbig" href="#">&#9654;</a></div>%s<h1>%s</h1>'
             '<div class="tools"><select class="btn" id="qsel" title="%s">%s</select>%s%s</div>'
             '<div class="tools"><a class="btn red" id="xpl" href="%sm3u/%s.m3u">&#9654; %s</a>'
-            '<a class="btn" id="xvlc" href="#">%s</a><a class="btn" id="xlink" href="#">%s</a>'
+            '<a class="btn" id="xcmp" href="#" title="%s">&#9654; %s</a>''<a class="btn" id="xvlc" href="#">%s</a><a class="btn" id="xlink" href="#">%s</a>'
             '<a class="btn" href="%sf/%s/%s?dl=1" download>&#8595; %s</a></div>'
             '%s%s<div class="tools nav2">%s</div>%s</div>') % (
         (P + 'th/%s.jpg' % f['id']) if f['thumb'] == 1 else '', crumbs(s, f['dir'], True), esc(title),
-        T(s, 'quality'), qopts, asel, csel, P, f['id'], T(s, 'ext_player'), T(s, 'vlc'), T(s, 'link'), P, f['id'], fname,
+        T(s, 'quality'), qopts, asel, csel, P, f['id'], T(s, 'ext_player'), T(s, 'ext_cmp_t'), T(s, 'ext_cmp'), T(s, 'vlc'), T(s, 'link'), P, f['id'], fname,
         T(s, 'download'), ('<p style="color:#3ea6ff;margin:8px 0">%s</p>' % esc(qs['msg'])) if qs.get('msg') else '', meta_block(s, f), navb, info)
     wjs = r'''<script>(function(){var b=M$.$('wbtn');if(b)b.onclick=function(e){e.preventDefault();var w=b.getAttribute('data-w');
 M$.xhr('POST',D.P+'api/watched',M$.enc({id:D.id,w:w,d:Math.floor(D.dur||0)}),function(){location.reload()})};
@@ -2060,6 +2070,9 @@ class H(BaseHTTPRequestHandler):
                 raise R(404, 'not found')
             host = self.headers.get('Host') or 'localhost'
             url = 'http://%s%sf/%s/%s' % (host, P, f['id'], urllib.parse.quote(f['name']))
+            hp = qs.get('h', '')
+            if re.match(r'^\d{3,4}/a\d+/\w{1,16}$', hp):          # "compatible": the transcoded stream
+                url = 'http://%s%shls/%s/%s/index.m3u8' % (host, P, f['id'], hp)
             body = '#EXTM3U\n#EXTINF:%d,%s\n%s\n' % (int(f['dur']), lib.title_of(f['name']), url)
             raise R(200, body.encode(), 'audio/x-mpegurl', {'Content-Disposition': "attachment; filename*=UTF-8''%s.m3u" % urllib.parse.quote(lib.title_of(f['name']))})
         m = re.match(r'^sub/(\w{12})/([\w]+)\.vtt$', p)

@@ -238,6 +238,11 @@ Opening an external player pauses the built-in one and stops its transcoding at 
 the NAS bandwidth goes to the external player; Play in the built-in player starts it again.
 "Link" shows the URL to copy into any player.
 
+"In a player (compatible)" gives the external player the transcoded HLS stream (H.264 + AAC, the quality and audio
+track chosen on the page, its own session) instead of the original file: for players that cannot play the original,
+such as MX Player or the Samsung player with Dolby AC3/E-AC3 sound. Android: the same intent with the `.m3u8` address;
+iOS: VLC; computers: an `.m3u` pointing at the stream. The server transcodes it like the built-in player does.
+
 ## Subtitles and audio tracks
 
 - **External** `.srt`, `.vtt`, `.ass`, `.ssa` next to the video whose names start with the video's name
