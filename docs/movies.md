@@ -1,0 +1,223 @@
+*English | [Українська](movies.uk.md)*
+
+# Movies: a local video library for any browser
+
+`media/` is a small service that shows the movies and TV shows from your disks as folders with preview frames and
+plays them in any browser, from iOS 8 Safari on an old iPad to current desktop browsers. It uses nothing from the
+internet: no metadata, posters or accounts. What you see is your folder tree, with readable names and a frame picked
+from the middle of each video.
+
+Address: `http://<server>:8080/movies/`.
+
+## Contents
+
+- [What it does](#what-it-does)
+- [Architecture](#architecture)
+- [Scanning the library](#scanning-the-library)
+- [Preview frames](#preview-frames)
+- [Names without metadata](#names-without-metadata)
+- [Playback: original or transcoded](#playback-original-or-transcoded)
+- [External players](#external-players)
+- [Subtitles and audio tracks](#subtitles-and-audio-tracks)
+- [Profiles and positions](#profiles-and-positions)
+- [Background work and the slow network share](#background-work-and-the-slow-network-share)
+- [Routes](#routes)
+- [Configuration](#configuration)
+- [Data](#data)
+- [Limitations](#limitations)
+
+## What it does
+
+- Folder view of one or more library roots with 2×2 collages of the contents; videos as cards with the preview
+  frame, duration, resolution, episode code (S05E01), progress bar and a "watched" check mark.
+- Home page: continue watching, root folders, recently added files. Search by any part of the path.
+- Watch page: the player, quality (original or 1080p/720p/480p/360p, never above the source), audio track,
+  subtitles, previous/next file in the folder, autoplay of the next one, mark as watched/unwatched, file details.
+- "Open in a player": the original file in VLC, MX Player, mpv, IINA, Infuse etc. Also a plain link and a download.
+- Profiles without passwords ("Who is watching?"), each with its own positions and watched marks.
+- A header indicator with a panel of background work (scanning, analysis, preview frames, transcodes).
+
+## Architecture
+
+```
+browser ──▶ nginx :8080 /movies/ ──▶ media :8096 (Python stdlib, ThreadingHTTPServer)
+                                        ├─ lib.py   scanner, ffprobe analysis, preview frames, SQLite
+                                        ├─ play.py  HLS transcoding on demand, subtitles
+                                        └─ app.py   pages, player, API, profiles
+/media/blackbox_video ─┐ read-only
+/media/tower_video ────┴▶ /library/<name>         ./media-data ▶ /data
+/dev/dri/renderD128 (Intel graphics, VA-API)
+```
+
+The image is `python:3.12-slim` with ffmpeg and the Intel VA-API drivers (`i965` for Haswell…Coffee Lake,
+`iHD` for newer). The app runs as uid 1000 with the group of the render device. The code is mounted read-only from
+`./media`, so changes need only `docker compose restart media`. hls.js is shared with Tube (`tube/vendor/`).
+
+## Scanning the library
+
+`lib.scan()` runs at start and every `MEDIA_RESCAN_HOURS` (6 by default); Settings has a "Rescan" button.
+
+1. **Walk.** `os.scandir` over `/library`, skipping hidden folders, NAS system folders (`@eaDir`, `#recycle`,
+   `$RECYCLE.BIN`…) and `MEDIA_EXCLUDE`. Video files are recognised by extension (mkv, mp4, avi, mov, wmv, ts, m2ts,
+   webm, mpg, vob, flv…), files under 1 MB are ignored. ~2000 files on a network share take a few seconds.
+2. **Diff.** New files are added, missing ones removed (with their previews), changed ones (size or mtime) are
+   analysed again. A file's id is the first 12 hex digits of SHA-1 of its relative path, so ids and positions
+   survive rescans.
+3. **Folders.** The `dirs` table holds every folder with its recursive video count, newest file and the 4 files for
+   the collage (the first files of different subfolders, so a show's collage shows several seasons).
+4. **Analysis.** 3 workers run `ffprobe` on each new file: duration, size, display aspect ratio, video codec, profile,
+   pixel format, frame rate, audio and subtitle tracks with languages and titles. An AVI on the share takes ~2.5 s
+   (ffprobe reads its index at the end), an MKV ~0.4 s.
+
+A file opened before the analysis reached it is analysed on the spot.
+
+## Preview frames
+
+For every video `lib.make_thumb()` looks at up to 9 frames between 30 % and 70 % of the duration, starting from the
+middle and going outwards. One ffmpeg call per frame writes a 480-px JPEG and a 96×54 grayscale copy for scoring.
+For each grayscale frame:
+
+- black rows at the top and bottom (letterbox) are ignored;
+- **mean brightness** must be 50–185 (of 255): no fades, night scenes, credits or white flashes;
+- **contrast** (standard deviation) at least 22: no flat frames;
+- **sharpness** (mean difference between neighbouring pixels) raises the score, so motion blur loses.
+
+Score = contrast + 2.5 × sharpness − 0.7 × |brightness − 112|; frames that pass the limits always win over the
+ones that do not. The search stops early once a clearly good frame is found (after at least 3). If the chosen frame
+has letterbox bars, they are cropped off. Two workers make previews; files of the folder being viewed go first, then
+the collage files of its subfolders, then the rest, newest first. Pages show a placeholder and swap in the frame
+when it is ready (`api/thumbs`). Previews are stored in `media-data/thumbs/` (~30 KB each).
+
+## Names without metadata
+
+- File title: extension removed, dots and underscores become spaces (when the name has no spaces), release tags
+  cut off from the first one on (1080p, BluRay, WEB-DL, x264, HEVC, LostFilm…), an episode code is always kept:
+  `StarGate.SG-1.S05E01.HEVC.mkv` → "StarGate SG-1 S05E01".
+- Folder title: the same, plus leading `[site]` tags removed:
+  `[TorrentCouch.com].The.IT.Crowd.S01…Complete.WEB-DL` → "The IT Crowd S01 S02 S03 S04 S05 Complete".
+- Episode badge: `S05E01`, `s02e12`, `1x05`.
+- Sorting is natural (2 before 10). The full path is shown on the watch page.
+
+## Playback: original or transcoded
+
+The quality menu has **Original** and the transcode sizes 1080p, 720p, 480p, 360p that are not above the source
+height (a 640×352 AVI gets its own 352p). The default (Settings, per device) is **Auto**: the original when the
+browser says it can play it, else the largest size that fits the screen (≥1000 px → 1080p, ≥700 → 720p, else 480p).
+
+**Can the browser play the original?** The server builds a MIME type with codecs from the analysis, e.g.
+`video/mp4; codecs="avc1.640028,mp4a.40.2"` or `video/x-matroska; codecs="hvc1.2.4.L123.B0,mp4a.40.2"`, and the
+page asks `video.canPlayType()`. AVI, WMV, MPEG-2 and the like are never offered as playable. If the original fails
+anyway, the player switches to transcoding at the same position by itself.
+
+**Original** is the file itself (`/movies/f/<id>/<name>`) with HTTP Range, so seeking works.
+
+**Transcoding** (`play.py`) produces HLS:
+
+- The playlist is built at once from the duration: equal 6-second segments, VOD, so the player knows the full length
+  and can seek anywhere immediately.
+- ffmpeg encodes from the requested segment: input seek to `k × 6 s`, key frames forced exactly every 6 s,
+  `-output_ts_offset` so timestamps are absolute, and the HLS muxer numbering from `k`. Every run (from the start or
+  from a seek point) therefore cuts the same segments with the same timestamps (checked: within one frame).
+- A request for a segment the running encoder will not reach soon (more than 4 ahead, or behind its start) restarts
+  it there. A far seek in a 1080p HEVC 10-bit episode returns the segment in ~4 s.
+- The encoder is paused (SIGSTOP) when it is more than 3 minutes ahead of the viewer and continues when the viewer
+  comes within 2.5 minutes. It is stopped after 10 minutes without requests (2 minutes once the end is done).
+- Video: H.264 High, level 4.1, bitrate 5 / 2.8 / 1.4 / 0.8 Mbit/s for 1080p / 720p / 480p / 360p, scaled by the
+  display aspect ratio. Encoded on the Intel GPU (VA-API `h264_vaapi`) when it works, else `libx264 veryfast`.
+  Decoding is on the CPU: HEVC 10-bit 1080p → 720p runs at about 3× real time on the i5-4590T.
+- Audio: the selected track, AAC stereo 160 kbit/s, 48 kHz (5.1 and AC3/DTS are downmixed).
+- At most `MEDIA_MAX_TRANSCODES` (2) encoders run at once; a new one stops the least recently used.
+  Switching quality or audio track stops the previous encoder of that video.
+- Segments are kept in `media-data/cache/<id>-<quality>-a<track>/`, so rewatching is free. The cache is pruned hourly:
+  folders not used for `MEDIA_CACHE_DAYS` (14), then the oldest above `MEDIA_CACHE_GB` (20).
+
+The player: iOS gets the playlist natively (`preload="none"`, `play()` inside the tap); desktop Safari and Chrome
+play HLS natively; Firefox and others get hls.js with long timeouts (a segment may wait for the encoder). Desktop
+browsers preload, so the resume position shows before Play. The position is saved every 10 s, on pause and on
+leaving the page; ≥93 % watched or the end marks the video as watched. Autoplay opens the next file of the folder.
+
+## External players
+
+The watch page has "Open in a player", "VLC", "Link" and "Download". All of them use the original file URL
+(`/movies/f/<id>/<name>`, Range supported).
+
+| Device | "Open in a player" |
+|---|---|
+| Android | `intent://…#Intent;scheme=http;type=video/*` — Android offers every installed video player |
+| iPhone / iPad | `vlc-x-callback://x-callback-url/stream?url=…` — VLC for iOS |
+| Computer | downloads `<title>.m3u` with the link; the system opens it in the default player (VLC, mpv, IINA, PotPlayer…) |
+
+"VLC" is the `vlc://` link (iOS: the x-callback one); on computers it works where VLC registered that scheme.
+"Link" shows the URL to copy into any player.
+
+## Subtitles and audio tracks
+
+- **External** `.srt`, `.vtt`, `.ass`, `.ssa` next to the video whose names start with the video's name
+  (`Movie.srt`, `Movie.en.srt`, `Movie.forced.rus.srt`). SRT is converted to WebVTT in Python; the text encoding is
+  guessed (UTF-8, then Windows-1251 for old Russian/Ukrainian files).
+- **Embedded text tracks** (SubRip, ASS, mov_text, WebVTT) are extracted with ffmpeg. This reads the whole file, so
+  the first time can take a while on the share; the result is cached in `media-data/subs/`.
+- Image subtitles (PGS, VobSub) are not offered.
+- Subtitles are added as `<track>` elements, so they work in both modes.
+- **Audio tracks** are listed with language, title, codec and channels when a file has more than one. Choosing a
+  track uses transcoding (browsers cannot switch tracks of the original file).
+
+## Profiles and positions
+
+`media-data/profiles.json` lists the profiles (name, colour); `media-data/users/<id>.json` holds each profile's
+positions: `{file id: {p: seconds, d: duration, t: time, w: 1 if watched}}`. Writes are atomic and deferred
+(every 30 s and on exit). The first visit creates a profile "Viewer" in the browser's language. The profile is
+selected per device (cookie `mu`); settings (language, default quality, autoplay) are a cookie `ms` per device.
+
+## Background work and the slow network share
+
+The shares here deliver about 6 MB/s. To keep playback smooth, every video request (a segment or the original
+file, refreshed while streaming) pauses the analysis and preview workers for 30 s. The header indicator spins while
+anything runs in the background; its panel shows scanning, analysis and preview progress and every transcode with
+its position and whether it is paused.
+
+The first full pass over ~2000 files takes a few hours (analysis ~30 min, previews longer); everything is usable
+right away, folders get their previews as you open them.
+
+## Routes
+
+All under `/movies/`.
+
+**Pages:** `/` · `d/<folder path>` · `watch/<id>[?play=1]` · `search?q=` · `settings` · `who[?m=1]`
+
+**Media:** `f/<id>/<name>[?dl=1]` (original, Range) · `hls/<id>/<quality>/a<track>/index.m3u8`, `…/sNNNNN.ts` ·
+`m3u/<id>.m3u` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` · `hls.min.js` · `icon.png`
+
+**API:** GET `api/activity` (count and panel HTML), `api/thumbs?ids=` (ready previews), `api/use?u=` (switch profile);
+POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/clearcache`, `api/profile`
+
+## Configuration
+
+`.env` (see `.env.example`):
+
+| Variable | Default | |
+|---|---|---|
+| `MEDIA_DIR_1`, `MEDIA_DIR_2` | `/media/blackbox_video`, `/media/tower_video` | library folders on the host; each is a top-level folder (more can be added in `docker-compose.yml`) |
+| `MEDIA_EXCLUDE` | — | comma-separated paths to skip, relative to the library (`tower_video/appdata`) or a bare folder name skipped everywhere |
+| `MEDIA_CACHE_GB` | `20` | transcoding cache size |
+| `MEDIA_CACHE_DAYS` | `14` | cached segments not used for this long are deleted |
+| `MEDIA_MAX_TRANSCODES` | `2` | encoders running at once |
+| `MEDIA_RESCAN_HOURS` | `6` | rescan interval |
+| `MEDIA_HWACCEL` | `auto` | `off` forces CPU encoding |
+| `MEDIA_CACHE_DIR` | `/data/cache` | where segments are written (inside the container). Keep it on a local disk: on a network share the encoder's writes and the player's reads compete with reading the source over the same link |
+
+Without Intel graphics remove the `devices:` lines of the `media` service; it then encodes on the CPU.
+Network shares must be mounted on the host before the container starts (they are bind-mounted read-only).
+
+## Data
+
+`media-data/`: `media.db` (SQLite: files and folders), `thumbs/`, `cache/` (HLS segments), `subs/`,
+`profiles.json`, `users/`. Only `profiles.json` and `users/` are worth a backup; everything else is rebuilt.
+
+## Limitations
+
+- No metadata from the internet by design: no posters, descriptions or series grouping beyond folders and names.
+- Image subtitles (PGS/VobSub) are not shown; embedded text subtitles take a while the first time.
+- Transcoding is limited by the CPU's decoding: two 1080p HEVC streams at once are about the maximum here.
+- Damaged AVI files without an index may seek slowly or not at all in transcoding mode.
+- No passwords: for the home network only.

@@ -1,0 +1,427 @@
+"""Library: scanning the folders, probing files (ffprobe) and picking preview frames. SQLite in /data/media.db."""
+import hashlib, json, os, re, sqlite3, subprocess, threading, time, collections
+
+ROOT = os.environ.get('MEDIA_ROOT', '/library')
+DATA = os.environ.get('MEDIA_DATA', '/data')
+THUMBS = os.path.join(DATA, 'thumbs')
+VIDEO_EXT = {'.mkv', '.mp4', '.m4v', '.avi', '.mov', '.wmv', '.mpg', '.mpeg', '.ts', '.m2ts', '.webm', '.flv', '.vob', '.3gp', '.divx', '.ogv'}
+SUB_EXT = {'.srt', '.vtt', '.ass', '.ssa'}
+# relative paths (from ROOT) or plain folder names that are never scanned
+EXCLUDE = [x.strip().strip('/') for x in os.environ.get('MEDIA_EXCLUDE', '').split(',') if x.strip()]
+SKIP_NAMES = {'lost+found', '@eaDir', '#recycle', '$RECYCLE.BIN', 'System Volume Information', '.AppleDouble', 'Thumbs.db'}
+RESCAN_H = float(os.environ.get('MEDIA_RESCAN_HOURS', '6'))
+os.makedirs(THUMBS, exist_ok=True)
+
+_db_lock = threading.RLock()
+_db = sqlite3.connect(os.path.join(DATA, 'media.db'), check_same_thread=False, isolation_level=None)
+_db.row_factory = sqlite3.Row
+_db.execute('PRAGMA journal_mode=WAL')
+_db.executescript('''
+CREATE TABLE IF NOT EXISTS files(
+  id TEXT PRIMARY KEY, path TEXT UNIQUE, dir TEXT, name TEXT, size INTEGER, mtime REAL, added REAL,
+  dur REAL DEFAULT 0, w INTEGER DEFAULT 0, h INTEGER DEFAULT 0, dar REAL DEFAULT 0, vcodec TEXT DEFAULT '', vprof TEXT DEFAULT '',
+  pixfmt TEXT DEFAULT '', fps REAL DEFAULT 0, acodec TEXT DEFAULT '', fmt TEXT DEFAULT '', tracks TEXT DEFAULT '{}',
+  probed INTEGER DEFAULT 0, thumb INTEGER DEFAULT 0, thumb_t REAL DEFAULT 0, err TEXT DEFAULT '');
+CREATE INDEX IF NOT EXISTS files_dir ON files(dir);
+CREATE TABLE IF NOT EXISTS dirs(path TEXT PRIMARY KEY, parent TEXT, name TEXT, n INTEGER, newest REAL, thumbs TEXT);
+CREATE INDEX IF NOT EXISTS dirs_parent ON dirs(parent);
+''')
+
+
+def q(sql, args=()):
+    with _db_lock:
+        return _db.execute(sql, args).fetchall()
+
+
+def q1(sql, args=()):
+    r = q(sql, args)
+    return r[0] if r else None
+
+
+def ex(sql, args=()):
+    with _db_lock:
+        _db.execute(sql, args)
+
+
+def fid(path):
+    return hashlib.sha1(path.encode('utf-8', 'surrogateescape')).hexdigest()[:12]
+
+
+def abspath(rel):
+    return os.path.join(ROOT, rel)
+
+
+def natkey(s):
+    return [int(x) if x.isdigit() else x.lower() for x in re.split(r'(\d+)', s)]
+
+
+# ---------------------------------------------------------------- names
+TAGS = re.compile(r'\b(2160p|1080p|1080i|720p|576p|480p|4k|uhd|bluray|blu-ray|bdrip|brrip|bdremux|remux|web-?dl|webrip|web|hdtv|hdrip|dvdrip|dvd5|dvd9|'
+                  r'xvid|divx|x264|x265|h\.?264|h\.?265|hevc|avc|aac|ac3|dts|dd5\.1|10bit|hdr|sdr|lostfilm|newstudio|rus|eng|ukr)\b.*$', re.I)
+
+
+def title_of(name):
+    """Readable title from a file name, without any lookup: 'StarGate.SG-1.S05E01.HEVC.mkv' -> 'StarGate SG-1 S05E01'."""
+    stem = os.path.splitext(name)[0]
+    t = stem
+    if ' ' not in t.strip():
+        t = re.sub(r'[._]', ' ', t)
+    t = re.sub(r'\s+', ' ', t).strip()
+    m = re.search(r'\bS\d{1,2}\s?E\d{1,3}\b', t, re.I)
+    cut = TAGS.sub('', t).strip(' -[(')
+    if m and m.end() > len(cut):          # keep the episode code even if a tag came first
+        cut = t[:m.end()]
+    return cut or stem
+
+
+def dir_title(name):
+    """Readable folder name: no [site] prefixes, dots/underscores as spaces, release tags cut off."""
+    t = re.sub(r'^\s*(\[[^\]]*\]\s*)+', '', name).strip() or name
+    if ' ' not in t:
+        t = re.sub(r'[._]', ' ', t)
+    t = re.sub(r'\s+', ' ', t).strip()
+    cut = TAGS.sub('', t).strip(' -[(')
+    return cut or t
+
+
+def episode(name):
+    m = re.search(r'\bS(\d{1,2})\s?E(\d{1,3})\b', name, re.I) or re.search(r'\b(\d{1,2})x(\d{2,3})\b', name)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+# ---------------------------------------------------------------- status shared with the UI
+STATUS = {'phase': 'idle', 'found': 0, 'probe_left': 0, 'thumb_left': 0, 'started': 0, 'finished': 0, 'err': ''}
+_scan_lock = threading.Lock()
+_thumb_q = collections.deque()
+QUIET = {'until': 0}       # somebody is watching: background reading of the library waits (slow network shares)
+
+
+def quiet(sec=30):
+    QUIET['until'] = time.time() + sec
+
+
+def yield_to_viewers():
+    while time.time() < QUIET['until']:
+        time.sleep(2)
+_thumb_ev = threading.Event()
+_probe_ev = threading.Event()
+
+
+def excluded(rel):
+    for e in EXCLUDE:
+        if rel == e or rel.startswith(e + '/') or ('/' not in e and os.path.basename(rel) == e):
+            return True
+    return False
+
+
+def walk():
+    """{relative path: (size, mtime)} of all video files under ROOT (os.scandir; a stat per file)."""
+    out = {}
+    stack = ['']
+    while stack:
+        rel = stack.pop()
+        try:
+            it = list(os.scandir(os.path.join(ROOT, rel)))
+        except OSError:
+            continue
+        for e in it:
+            if e.name.startswith('.') or e.name in SKIP_NAMES:
+                continue
+            r = (rel + '/' + e.name) if rel else e.name
+            if excluded(r):
+                continue
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    stack.append(r)
+                elif os.path.splitext(e.name)[1].lower() in VIDEO_EXT and e.is_file():
+                    st = e.stat()
+                    if st.st_size > 1024 * 1024:            # skip tiny samples/broken files
+                        out[r] = (st.st_size, st.st_mtime)
+            except OSError:
+                pass
+        STATUS['found'] = len(out)
+    return out
+
+
+def scan():
+    if not _scan_lock.acquire(blocking=False):
+        return
+    try:
+        STATUS.update(phase='scan', found=0, started=time.time(), err='')
+        files = walk()
+        if not files and not os.listdir(ROOT):
+            STATUS['err'] = 'library folder is empty or not mounted'
+        known = {r['path']: (r['size'], r['mtime']) for r in q('SELECT path,size,mtime FROM files')}
+        now = time.time()
+        with _db_lock:
+            _db.execute('BEGIN')
+            for p in set(known) - set(files):
+                _db.execute('DELETE FROM files WHERE path=?', (p,))
+            for p, (sz, mt) in files.items():
+                if p not in known:
+                    d = os.path.dirname(p)
+                    _db.execute('INSERT INTO files(id,path,dir,name,size,mtime,added) VALUES(?,?,?,?,?,?,?)',
+                                (fid(p), p, d, os.path.basename(p), sz, mt, now))
+                elif known[p] != (sz, mt):
+                    _db.execute('UPDATE files SET size=?,mtime=?,probed=0,thumb=0 WHERE path=?', (sz, mt, p))
+            _db.execute('COMMIT')
+        for old in set(known) - set(files):
+            try:
+                os.unlink(thumb_path(fid(old)))
+            except OSError:
+                pass
+        build_dirs()
+        STATUS.update(phase='idle', finished=time.time())
+        _probe_ev.set()
+        _thumb_ev.set()
+    except Exception as e:
+        STATUS.update(phase='idle', err=str(e)[:200])
+    finally:
+        _scan_lock.release()
+
+
+def build_dirs():
+    """Folder table: video count (recursive), newest file, up to 4 files for the preview collage."""
+    rows = q('SELECT id,path,dir,added,thumb FROM files')
+    agg = {}
+    for r in rows:
+        d = r['dir']
+        while True:
+            a = agg.setdefault(d, {'n': 0, 'newest': 0, 'files': []})
+            a['n'] += 1
+            a['newest'] = max(a['newest'], r['added'])
+            a['files'].append((r['path'], r['id']))
+            if not d:
+                break
+            d = os.path.dirname(d)
+    with _db_lock:
+        _db.execute('BEGIN')
+        _db.execute('DELETE FROM dirs')
+        for d, a in agg.items():
+            fs = sorted(a['files'], key=lambda x: natkey(x[0]))
+            # spread the collage over the folder (first files of different subfolders/seasons)
+            pick, seen = [], set()
+            for p, i in fs:
+                sub = p[len(d):].lstrip('/').split('/')[0]
+                if sub not in seen:
+                    seen.add(sub)
+                    pick.append(i)
+                if len(pick) == 4:
+                    break
+            for p, i in fs:
+                if len(pick) >= 4:
+                    break
+                if i not in pick:
+                    pick.append(i)
+            _db.execute('INSERT INTO dirs VALUES(?,?,?,?,?,?)', (d, os.path.dirname(d) if d else None, os.path.basename(d),
+                                                                   a['n'], a['newest'], json.dumps(pick)))
+        _db.execute('COMMIT')
+
+
+# ---------------------------------------------------------------- probing
+def probe(rel):
+    r = subprocess.run(['ffprobe', '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', abspath(rel)],
+                       capture_output=True, timeout=120)
+    j = json.loads(r.stdout or b'{}')
+    fmt = j.get('format') or {}
+    vs = [s for s in j.get('streams', []) if s.get('codec_type') == 'video' and not (s.get('disposition') or {}).get('attached_pic')]
+    aus = [s for s in j.get('streams', []) if s.get('codec_type') == 'audio']
+    sus = [s for s in j.get('streams', []) if s.get('codec_type') == 'subtitle']
+    if not vs:
+        raise RuntimeError('no video stream')
+    v = vs[0]
+    dur = float(fmt.get('duration') or v.get('duration') or 0)
+    w, h = int(v.get('width') or 0), int(v.get('height') or 0)
+    dar = 0.0
+    m = re.match(r'(\d+):(\d+)$', v.get('display_aspect_ratio') or '')
+    if m and int(m.group(2)):
+        dar = int(m.group(1)) / int(m.group(2))
+    if not dar or dar < 0.3 or dar > 4:
+        dar = w / h if h else 16 / 9
+    fps = 0.0
+    m = re.match(r'(\d+)/(\d+)$', v.get('avg_frame_rate') or '')
+    if m and int(m.group(2)):
+        fps = int(m.group(1)) / int(m.group(2))
+
+    def tags(s):
+        t = s.get('tags') or {}
+        return t.get('language', ''), t.get('title', '')
+    audio = [{'i': k, 'codec': s.get('codec_name', ''), 'ch': s.get('channels', 0), 'lang': tags(s)[0], 'title': tags(s)[1],
+              'def': (s.get('disposition') or {}).get('default', 0)} for k, s in enumerate(aus)]
+    subs = [{'i': k, 'codec': s.get('codec_name', ''), 'lang': tags(s)[0], 'title': tags(s)[1],
+             'forced': (s.get('disposition') or {}).get('forced', 0)} for k, s in enumerate(sus)]
+    ex('UPDATE files SET dur=?,w=?,h=?,dar=?,vcodec=?,vprof=?,pixfmt=?,fps=?,acodec=?,fmt=?,tracks=?,probed=1,err=\'\' WHERE path=?',
+       (dur, w, h, dar, v.get('codec_name', ''), v.get('profile', ''), v.get('pix_fmt', ''), fps,
+        aus[0].get('codec_name', '') if aus else '', fmt.get('format_name', ''), json.dumps({'audio': audio, 'subs': subs}), rel))
+
+
+def probe_one(path):
+    try:
+        probe(path)
+    except Exception as e:
+        ex('UPDATE files SET probed=2,err=? WHERE path=?', (str(e)[:200], path))
+
+
+def probe_loop():
+    while True:
+        _probe_ev.wait(600)
+        _probe_ev.clear()
+        while True:
+            with _db_lock:          # claim (probed=3: in progress)
+                r = q1('SELECT path FROM files WHERE probed=0 ORDER BY dir, name LIMIT 1')
+                if r:
+                    ex('UPDATE files SET probed=3 WHERE path=?', (r['path'],))
+            STATUS['probe_left'] = q1('SELECT count(*) c FROM files WHERE probed IN (0,3)')['c']
+            if not r:
+                break
+            yield_to_viewers()
+            probe_one(r['path'])
+            _thumb_ev.set()
+        STATUS['probe_left'] = q1('SELECT count(*) c FROM files WHERE probed IN (0,3)')['c']
+
+
+# ---------------------------------------------------------------- preview frames
+def thumb_path(i):
+    return os.path.join(THUMBS, i[:2], i + '.jpg')
+
+
+def frame_stats(gray, w, h):
+    """Mean brightness, contrast (std) and sharpness of a small grayscale frame; letterbox bars are ignored."""
+    rows = [gray[y * w:(y + 1) * w] for y in range(h)]
+    def dark(r):
+        return sum(r) / w < 18
+    top, bot = 0, h
+    while top < h // 3 and dark(rows[top]):
+        top += 1
+    while bot > h - h // 3 and dark(rows[bot - 1]):
+        bot -= 1
+    rows = rows[top:bot] or rows
+    px = [p for r in rows for p in r]
+    n = len(px)
+    mean = sum(px) / n
+    std = (sum((p - mean) ** 2 for p in px) / n) ** 0.5
+    sh = 0
+    for r in rows:
+        sh += sum(abs(r[x] - r[x + 1]) for x in range(0, w - 1))
+    for y in range(len(rows) - 1):
+        a, b = rows[y], rows[y + 1]
+        sh += sum(abs(a[x] - b[x]) for x in range(w))
+    sharp = sh / (2 * n)
+    return mean, std, sharp, top, bot
+
+
+def score(mean, std, sharp):
+    good = 50 <= mean <= 185 and std >= 22
+    return good, std + 2.5 * sharp - 0.7 * abs(mean - 112)
+
+
+def make_thumb(r):
+    """Look at several frames from the middle of the video (30-70 %), keep the best: not too dark,
+    not too bright, with contrast and detail (no fades, credits or motion blur)."""
+    dur = r['dur'] or 0
+    src = abspath(r['path'])
+    out = thumb_path(r['id'])
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    tmpd = out + '.d'
+    os.makedirs(tmpd, exist_ok=True)
+    pts = [dur * (0.30 + 0.05 * k) for k in range(9)] if dur > 30 else [min(5, dur / 2)]
+    # middle first, then outwards
+    pts.sort(key=lambda t: abs(t - dur / 2))
+    best = None
+    GW, GH = 96, 54
+    try:
+        for k, t in enumerate(pts):
+            jpg = os.path.join(tmpd, '%d.jpg' % k)
+            p = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-ss', '%.2f' % t, '-i', src, '-an', '-sn', '-dn',
+                                '-filter_complex', '[0:v:0]scale=480:trunc(480/dar/2)*2,setsar=1,split[a][b];[b]scale=%d:%d,format=gray[g]' % (GW, GH),
+                                '-map', '[a]', '-frames:v', '1', '-q:v', '4', '-y', jpg,
+                                '-map', '[g]', '-frames:v', '1', '-f', 'rawvideo', '-'], capture_output=True, timeout=90)
+            if p.returncode != 0 or len(p.stdout) < GW * GH or not os.path.exists(jpg):
+                continue
+            m, s, sh, top, bot = frame_stats(p.stdout[:GW * GH], GW, GH)
+            good, sc = score(m, s, sh)
+            if not best or (good, sc) > (best[0], best[1]):
+                best = (good, sc, jpg, t, top, bot)
+            if good and k >= 2 and s > 45 and sh > 9:     # good enough, stop early
+                break
+        if not best:
+            raise RuntimeError('no frame')
+        top, bot = best[4], best[5]
+        if (top + GH - bot) > GH * 0.08:          # letterbox: cut the black bars off the preview
+            cj = best[2] + '.c.jpg'
+            r = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', best[2], '-vf',
+                                'crop=iw:trunc(ih*%d/%d/2)*2:0:trunc(ih*%d/%d)' % (bot - top, GH, top, GH), '-q:v', '4', '-y', cj],
+                               capture_output=True, timeout=30)
+            if r.returncode == 0 and os.path.exists(cj):
+                os.replace(cj, best[2])
+        os.replace(best[2], out)
+        ex('UPDATE files SET thumb=1,thumb_t=? WHERE id=?', (best[3], r['id']))
+    finally:
+        for n in os.listdir(tmpd):
+            os.unlink(os.path.join(tmpd, n))
+        os.rmdir(tmpd)
+
+
+def want_thumbs(ids):
+    """Folder being viewed: make its previews first."""
+    for i in reversed(ids):
+        _thumb_q.appendleft(i)
+    _thumb_ev.set()
+
+
+def thumb_loop():
+    while True:
+        _thumb_ev.wait(600)
+        _thumb_ev.clear()
+        while True:
+            r = None
+            with _db_lock:          # claim a file (thumb=3: in progress) so the workers do not take the same one
+                while _thumb_q:
+                    i = _thumb_q.popleft()
+                    r = q1('SELECT * FROM files WHERE id=? AND probed IN (0,1) AND thumb=0', (i,))
+                    if r:
+                        break
+                if not r:
+                    r = q1('SELECT * FROM files WHERE probed=1 AND thumb=0 ORDER BY added DESC, path LIMIT 1')
+                if r:
+                    ex('UPDATE files SET thumb=3 WHERE id=?', (r['id'],))
+            STATUS['thumb_left'] = q1('SELECT count(*) c FROM files WHERE probed=1 AND thumb IN (0,3)')['c']
+            if not r:
+                break
+            yield_to_viewers()
+            if r['probed'] == 0:      # a folder being viewed: probe it right here
+                ex('UPDATE files SET probed=3 WHERE id=? AND probed=0', (r['id'],))
+                probe_one(r['path'])
+                r = q1('SELECT * FROM files WHERE id=?', (r['id'],))
+                if r['probed'] != 1:
+                    ex('UPDATE files SET thumb=2 WHERE id=?', (r['id'],))
+                    continue
+            try:
+                make_thumb(r)
+            except Exception as e:
+                ex('UPDATE files SET thumb=2,err=? WHERE id=?', (str(e)[:200], r['id']))
+        STATUS['thumb_left'] = 0
+
+
+def scan_loop():
+    while True:
+        scan()
+        time.sleep(max(600, RESCAN_H * 3600))
+
+
+THUMB_WORKERS = int(os.environ.get('MEDIA_THUMB_WORKERS', '2'))
+PROBE_WORKERS = int(os.environ.get('MEDIA_PROBE_WORKERS', '3'))
+
+
+def start():
+    ex('UPDATE files SET thumb=0 WHERE thumb=3')         # interrupted by a restart
+    ex('UPDATE files SET probed=0 WHERE probed=3')
+    threading.Thread(target=scan_loop, daemon=True).start()
+    for _ in range(PROBE_WORKERS):
+        threading.Thread(target=probe_loop, daemon=True).start()
+    for _ in range(THUMB_WORKERS):
+        threading.Thread(target=thumb_loop, daemon=True).start()
+
+
+def busy():
+    return STATUS['phase'] != 'idle' or STATUS['probe_left'] > 0 or STATUS['thumb_left'] > 0

@@ -55,6 +55,14 @@ Everything runs with one command via Docker Compose on a home Linux server.
   subscriptions, history, watch later, liked videos, your playlists, subscribe/like/add-to-playlist actions and
   the watch history go through your account. Without cookies, or when they expire, everything works locally as before.
 
+**Movies** (`/movies/`): your own movie and TV folders for the same browsers ([how it works](docs/movies.md))
+- the folders of your disks with 2×2 collages and a preview frame from the middle of each video, picked to be neither
+  too dark nor too bright; readable names from file names (no metadata from the internet), episode badges, natural sorting;
+- the original file when the browser can play it, otherwise on-demand HLS transcoding to 1080p/720p/480p/360p
+  (Intel GPU via VA-API, CPU fallback) with instant seeking; audio track and subtitle choice;
+- "Open in a player" (Android chooser, VLC on iOS, an `.m3u` for computers), link and download;
+- profiles with positions, "continue watching", watched marks, autoplay of the next episode.
+
 **Home Assistant panel for an old iPad**
 - `vnc-panel`: Chromium in kiosk mode on a virtual screen + a VNC server. The iPad connects with any VNC
   client; only changed screen regions are sent, the mouse cursor is hidden;
@@ -109,6 +117,7 @@ docker compose up -d --build
 
 - Library: `http://<server>:8080/books/`
 - YouTube client: `http://<server>:8080/tube/`
+- Movies: `http://<server>:8080/movies/`
 - Panel: VNC at `<server>:5900` (no password)
 - Web browser: VNC at `<server>:5901` (no password)
 
@@ -140,6 +149,7 @@ scp "Book.fb2" user@server:light-book-reader/books/"Author Name"/
 | `vnc-panel` | 5900 | Chromium kiosk + TigerVNC for the Home Assistant panel |
 | `vnc-browser` | 5901 | optional: ordinary Chromium (tabs, address bar) over VNC, `browser` profile |
 | `tube` | (8095) | YouTube client — `tube/`, Python stdlib + yt-dlp + FFmpeg |
+| `media` | (8096) | local movie library — `media/`, Python stdlib + FFmpeg (VA-API) |
 | `browservice` | (8080) | optional image-based panel for old Safari, `panel` profile |
 
 Data (not part of the repository):
@@ -152,6 +162,7 @@ Data (not part of the repository):
 | `vnc-data/` | browser profile of the panel (Home Assistant login) |
 | `web-data/` | profile of the VNC web browser (tabs, logins, downloads) |
 | `tube-data/` | `profiles.json` + `users/` (profiles: subscriptions, history, lists), `cookies/` (optional YouTube sign-in per profile), `cache/` (videos, size-limited), `saved/` (videos saved on the server), `img/` (thumbnails) |
+| `media-data/` | `media.db` (files, folders), `thumbs/` (preview frames), `cache/` (transcoded segments), `subs/`, `profiles.json` + `users/` (positions) |
 | `data/` | browser profile of Browservice |
 
 ## Configuration
@@ -171,6 +182,8 @@ Data (not part of the repository):
 | `TUBE_CACHE_GB` | `20` | video cache of the YouTube client; the oldest videos are deleted first |
 | `TUBE_CACHE_DAYS` | `30` | cached videos not watched for this many days are deleted (`0` — only the size limit) |
 | `TUBE_AUTOUPDATE` | `1` | update yt-dlp on every start of the `tube` container |
+| `MEDIA_DIR_1`, `MEDIA_DIR_2` | `/media/blackbox_video`, `/media/tower_video` | folders of the movie library (read-only) |
+| `MEDIA_EXCLUDE` | — | paths inside them to skip, comma-separated; more `MEDIA_*` settings in [docs/movies.md](docs/movies.md#configuration) |
 
 Reader appearance is configured inside the reader and stored in a cookie on each device.
 Defaults, fonts and themes are at the top of `reader/app.py` (`SPEC`, `FONTS`, `THEMES`).

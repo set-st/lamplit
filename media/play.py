@@ -1,0 +1,362 @@
+"""Transcoding to HLS on demand.
+
+The playlist is built at once from the duration: equal 6-second segments. ffmpeg encodes from the requested segment
+with key frames forced exactly at every 6 s, so every run (from the start or from a seek position) cuts the same
+segments with the same timestamps. A request for a segment that the running encoder will not reach soon restarts it
+there. The encoder is paused (SIGSTOP) when it is far ahead of the viewer and killed when nobody asks for segments."""
+import math, os, shutil, signal, subprocess, threading, time
+import lib
+
+CACHE = os.environ.get('MEDIA_CACHE_DIR') or os.path.join(lib.DATA, 'cache')   # may point to another mounted disk
+SEG = 6.0
+AHEAD = 30                 # segments the encoder may run ahead of the viewer (3 min)
+MAX_JOBS = int(os.environ.get('MEDIA_MAX_TRANSCODES', '2'))
+CACHE_BYTES = float(os.environ.get('MEDIA_CACHE_GB', '20')) * 1e9
+CACHE_DAYS = float(os.environ.get('MEDIA_CACHE_DAYS', '14'))
+VAAPI_DEV = os.environ.get('MEDIA_VAAPI', '/dev/dri/renderD128')
+PRESETS = {1080: 5000, 720: 2800, 480: 1400, 360: 800}      # height: video kbit/s
+os.makedirs(CACHE, exist_ok=True)
+
+HW = {'vaapi': False}
+
+
+def detect_hw():
+    """Use the GPU encoder (VA-API H.264) when it works, else libx264."""
+    if os.environ.get('MEDIA_HWACCEL', 'auto') == 'off' or not os.path.exists(VAAPI_DEV):
+        return
+    try:
+        r = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-vaapi_device', VAAPI_DEV, '-f', 'lavfi', '-i',
+                            'testsrc=size=320x240:rate=25', '-t', '1', '-vf', 'format=nv12,hwupload', '-c:v', 'h264_vaapi',
+                            '-f', 'null', '-'], capture_output=True, timeout=30)
+        HW['vaapi'] = r.returncode == 0
+        if r.returncode:
+            print('VA-API not usable:', r.stderr.decode(errors='replace')[-300:], flush=True)
+    except Exception as e:
+        print('VA-API check failed', e, flush=True)
+
+
+def qualities(f):
+    """Transcode sizes for a file: the standard ones not above its height, or its own height for small videos."""
+    h = f['h'] or 0
+    qs = [x for x in sorted(PRESETS, reverse=True) if x <= h + 16]
+    if h and (not qs or (h < 1080 and all(abs(h - x) > 40 for x in qs))):
+        qs.append(h - h % 2)
+        qs.sort(reverse=True)
+    return qs or [480]
+
+
+def nsegs(dur):
+    return max(1, int(math.ceil(dur / SEG - 0.01)))
+
+
+def playlist(f):
+    n = nsegs(f['dur'])
+    lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:%d' % int(SEG + 1), '#EXT-X-MEDIA-SEQUENCE:0',
+             '#EXT-X-PLAYLIST-TYPE:VOD']
+    for k in range(n):
+        d = SEG if k < n - 1 else max(0.1, f['dur'] - SEG * (n - 1))
+        lines += ['#EXTINF:%.3f,' % d, 's%05d.ts' % k]
+    lines.append('#EXT-X-ENDLIST')
+    return '\n'.join(lines) + '\n'
+
+
+jobs = {}
+jlock = threading.Lock()
+
+
+class Job:
+    def __init__(self, f, q, a):
+        self.f, self.q, self.a = dict(f), q, a
+        self.key = (f['id'], q, a)
+        self.dir = os.path.join(CACHE, '%s-%d-a%d' % (f['id'], q, a))
+        os.makedirs(self.dir, exist_ok=True)
+        self.proc, self.start, self.last_req, self.touched, self.paused = None, 0, 0, time.time(), False
+        self.lock = threading.Lock()
+        self.err = ''
+
+    def seg(self, k):
+        return os.path.join(self.dir, 's%05d.ts' % k)
+
+    def have(self, k):
+        return os.path.exists(self.seg(k))
+
+    def produced(self):
+        """Last segment made by the current run (contiguous from its start)."""
+        k = self.start
+        while self.have(k):
+            k += 1
+        return k - 1
+
+    def alive(self):
+        return self.proc and self.proc.poll() is None
+
+    def run_from(self, k):
+        self.kill()
+        f = self.f
+        t = k * SEG
+        h = self.q
+        w = int(round(h * (f['dar'] or 16 / 9) / 2)) * 2
+        kb = PRESETS.get(h) or max(500, int(2800 * h / 720))
+        audio = (lib.json.loads(f['tracks'] or '{}').get('audio') or [])
+        cmd = ['ffmpeg', '-nostdin', '-loglevel', 'error']
+        if HW['vaapi']:
+            cmd += ['-vaapi_device', VAAPI_DEV]
+        cmd += ['-ss', '%.3f' % t, '-i', lib.abspath(f['path']), '-map', '0:v:0']
+        if audio:
+            cmd += ['-map', '0:a:%d' % min(self.a, len(audio) - 1)]
+        cmd += ['-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1']
+        if HW['vaapi']:
+            cmd += ['-vf', 'format=nv12,hwupload,scale_vaapi=w=%d:h=%d' % (w, h), '-c:v', 'h264_vaapi', '-profile:v', 'high']
+        else:
+            cmd += ['-vf', 'scale=%d:%d,setsar=1,format=yuv420p' % (w, h), '-c:v', 'libx264', '-preset', 'veryfast',
+                    '-profile:v', 'high']
+        cmd += ['-level', '41', '-b:v', '%dk' % kb, '-maxrate', '%dk' % int(kb * 1.5), '-bufsize', '%dk' % (kb * 2),
+                '-force_key_frames', 'expr:gte(t,n_forced*%g)' % SEG]
+        if audio:
+            cmd += ['-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', '160k']
+        cmd += ['-output_ts_offset', '%.3f' % t, '-f', 'hls', '-hls_time', '%g' % SEG, '-hls_list_size', '0',
+                '-hls_flags', 'temp_file+independent_segments', '-hls_segment_type', 'mpegts', '-start_number', str(k),
+                '-hls_segment_filename', os.path.join(self.dir, 's%05d.ts'), os.path.join(self.dir, 'run.m3u8')]
+        self.start, self.paused, self.err = k, False, ''
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        threading.Thread(target=self._errs, args=(self.proc,), daemon=True).start()
+
+    def _errs(self, p):
+        e = p.stderr.read().decode(errors='replace').strip()
+        p.wait()
+        if e and p.returncode not in (0, -9, -15):
+            self.err = e[-300:]
+            print('ffmpeg', self.key, self.err, flush=True)
+
+    def kill(self):
+        p = self.proc
+        if p and p.poll() is None:
+            try:
+                p.send_signal(signal.SIGCONT)
+                p.kill()
+                p.wait(5)
+            except Exception:
+                pass
+        self.proc = None
+        for n in os.listdir(self.dir):          # half-written segment of the killed run
+            if n.endswith('.tmp'):
+                try:
+                    os.unlink(os.path.join(self.dir, n))
+                except OSError:
+                    pass
+
+    def pace(self):
+        """Pause the encoder when it is far ahead of the viewer, continue when the viewer comes closer."""
+        p = self.proc
+        if not p or p.poll() is not None:
+            return
+        ahead = self.produced() - self.last_req
+        if not self.paused and ahead > AHEAD:
+            p.send_signal(signal.SIGSTOP)
+            self.paused = True
+        elif self.paused and ahead < AHEAD - 5:
+            p.send_signal(signal.SIGCONT)
+            self.paused = False
+
+    def get(self, k, timeout=90):
+        """Path of segment k, starting/restarting the encoder when needed; None on timeout or error."""
+        with self.lock:
+            self.touched = time.time()
+            self.last_req = k
+            if self.have(k):
+                self.pace()
+                return self.seg(k)
+            near = self.alive() and self.start <= k <= self.produced() + 4
+            if not near:
+                self.run_from(k)
+            self.pace()
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if self.have(k):
+                return self.seg(k)
+            if not self.alive():
+                if self.have(k):
+                    return self.seg(k)
+                if self.err:
+                    return None
+                with self.lock:              # finished before k (end of file) or died: try once from k
+                    if not self.alive() and not self.have(k):
+                        if time.time() - t0 > 10:
+                            return None
+                        self.run_from(k)
+            time.sleep(0.15)
+        return None
+
+
+def job(f, q, a):
+    with jlock:
+        key = (f['id'], q, a)
+        j = jobs.get(key)
+        if not j:
+            # other qualities/tracks of the same video by the same viewer are dropped at once
+            for k2 in [k2 for k2 in jobs if k2[0] == f['id']]:
+                jobs[k2].kill()
+                del jobs[k2]
+            live = [x for x in jobs.values() if x.alive()]
+            while len(live) >= MAX_JOBS:
+                old = min(live, key=lambda x: x.touched)
+                old.kill()
+                live.remove(old)
+            j = jobs[key] = Job(f, q, a)
+        return j
+
+
+def watchdog():
+    while True:
+        time.sleep(15)
+        with jlock:
+            for k, j in list(jobs.items()):
+                idle = time.time() - j.touched
+                if j.alive():
+                    j.pace()
+                if idle > 600 or (idle > 120 and not j.paused and j.alive() and j.produced() >= nsegs(j.f['dur']) - 1):
+                    j.kill()
+                if idle > 3600:
+                    del jobs[k]
+
+
+def activity():
+    out = []
+    for j in list(jobs.values()):
+        if j.alive():
+            out.append({'id': j.f['id'], 'path': j.f['path'], 'q': j.q, 'done': j.produced() + 1, 'from': j.start,
+                        'total': nsegs(j.f['dur']), 'paused': j.paused, 'watch': j.last_req})
+    return out
+
+
+def cache_size():
+    t = 0
+    for root, _, fs in os.walk(CACHE):
+        for n in fs:
+            try:
+                t += os.path.getsize(os.path.join(root, n))
+            except OSError:
+                pass
+    return t
+
+
+def prune():
+    """Drop cached segments of videos not watched for CACHE_DAYS, then the oldest above CACHE_BYTES."""
+    active = {j.dir for j in jobs.values() if j.alive() or time.time() - j.touched < 600}
+    ds = []
+    for n in os.listdir(CACHE):
+        p = os.path.join(CACHE, n)
+        if not os.path.isdir(p) or p in active:
+            continue
+        try:
+            mt = max([os.path.getmtime(os.path.join(p, x)) for x in os.listdir(p)] or [os.path.getmtime(p)])
+            sz = sum(os.path.getsize(os.path.join(p, x)) for x in os.listdir(p))
+        except OSError:
+            continue
+        ds.append((mt, sz, p))
+    total = cache_size()
+    for mt, sz, p in sorted(ds):
+        if time.time() - mt > CACHE_DAYS * 86400 or total > CACHE_BYTES:
+            shutil.rmtree(p, ignore_errors=True)
+            total -= sz
+
+
+def clear():
+    with jlock:
+        for j in jobs.values():
+            j.kill()
+        jobs.clear()
+    shutil.rmtree(CACHE, ignore_errors=True)
+    os.makedirs(CACHE, exist_ok=True)
+
+
+def prune_loop():
+    while True:
+        try:
+            prune()
+        except Exception as e:
+            print('prune', e, flush=True)
+        time.sleep(3600)
+
+
+def start():
+    detect_hw()
+    print('encoder:', 'h264_vaapi' if HW['vaapi'] else 'libx264', flush=True)
+    threading.Thread(target=watchdog, daemon=True).start()
+    threading.Thread(target=prune_loop, daemon=True).start()
+
+
+# ---------------------------------------------------------------- subtitles
+SUBS = os.path.join(lib.DATA, 'subs')
+os.makedirs(SUBS, exist_ok=True)
+TEXT_SUBS = {'subrip', 'srt', 'ass', 'ssa', 'webvtt', 'mov_text', 'text'}
+
+
+def external_subs(f):
+    """Subtitle files next to the video: same name prefix (Movie.srt, Movie.en.srt, Movie.forced.rus.srt)."""
+    d = lib.abspath(f['dir'])
+    stem = os.path.splitext(f['name'])[0]
+    out = []
+    try:
+        for n in sorted(os.listdir(d)):
+            b, e = os.path.splitext(n)
+            if e.lower() in lib.SUB_EXT and (b == stem or b.startswith(stem + '.') or b.startswith(stem + '_')):
+                label = b[len(stem):].strip('._ ') or e[1:].upper()
+                out.append({'key': 'x' + lib.fid(n), 'file': n, 'label': label})
+    except OSError:
+        pass
+    return out
+
+
+def decode_text(b):
+    for enc in ('utf-8-sig', 'cp1251', 'latin-1'):
+        try:
+            return b.decode(enc)
+        except UnicodeDecodeError:
+            pass
+    return b.decode('utf-8', 'replace')
+
+
+def srt_to_vtt(s):
+    s = s.replace('\r\n', '\n').replace('\r', '\n')
+    s = lib.re.sub(r'(\d\d:\d\d:\d\d),(\d\d\d)', r'\1.\2', s)
+    s = lib.re.sub(r'(?m)^\d+\n(?=\d\d:\d\d)', '', s)
+    return 'WEBVTT\n\n' + s.strip() + '\n'
+
+
+_sub_locks = {}
+
+
+def subtitle(f, key):
+    """WebVTT for an external file ('x…') or an embedded text track ('e<n>'); cached."""
+    out = os.path.join(SUBS, '%s-%s.vtt' % (f['id'], key))
+    if os.path.exists(out):
+        return out
+    with jlock:
+        lk = _sub_locks.setdefault(out, threading.Lock())
+    with lk:
+        if os.path.exists(out):
+            return out
+        if key.startswith('x'):
+            ext = [x for x in external_subs(f) if x['key'] == key]
+            if not ext:
+                return None
+            src = os.path.join(lib.abspath(f['dir']), ext[0]['file'])
+            if src.lower().endswith('.srt'):
+                data = srt_to_vtt(decode_text(open(src, 'rb').read())).encode()
+            else:
+                raw = decode_text(open(src, 'rb').read()).encode()
+                r = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', os.path.splitext(src)[1][1:].lower().replace('vtt', 'webvtt'),
+                                    '-i', '-', '-f', 'webvtt', '-'], input=raw, capture_output=True, timeout=60)
+                data = r.stdout
+        else:
+            n = int(key[1:])
+            r = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', lib.abspath(f['path']), '-map', '0:s:%d' % n,
+                                '-f', 'webvtt', '-'], capture_output=True, timeout=600)
+            data = r.stdout
+        if not data:
+            return None
+        with open(out + '.tmp', 'wb') as fh:
+            fh.write(data)
+        os.replace(out + '.tmp', out)
+        return out
