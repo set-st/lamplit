@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -61,6 +62,21 @@ class MainActivity : Activity() {
         web.setBackgroundColor(Color.rgb(15, 15, 15))
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
+        // Android 15 draws apps under the status and navigation bars: keep the page clear of them
+        // (not in full-screen video, which should cover everything)
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            if (fullView != null) {
+                v.setPadding(0, 0, 0, 0)
+            } else if (Build.VERSION.SDK_INT >= 30) {
+                val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val ime = insets.getInsets(WindowInsets.Type.ime())     // the on-screen keyboard does not resize by itself any more
+                v.setPadding(b.left, b.top, b.right, maxOf(b.bottom, ime.bottom))
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            }
+            insets
+        }
 
         WebView.setWebContentsDebuggingEnabled(true)
         val st = web.settings
@@ -203,6 +219,7 @@ class MainActivity : Activity() {
             root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             web.visibility = View.GONE
             immersive(true)
+            root.requestApplyInsets()
         }
 
         override fun onHideCustomView() { exitFull() }
@@ -214,6 +231,7 @@ class MainActivity : Activity() {
         fullView = null
         web.visibility = View.VISIBLE
         immersive(false)
+        root.requestApplyInsets()
         fullCallback?.onCustomViewHidden()
         fullCallback = null
         web.requestFocus()

@@ -84,6 +84,7 @@ class SettingsActivity : Activity() {
         scroll.setBackgroundColor(Color.rgb(15, 15, 15))
         scroll.addView(box)
         setContentView(scroll)
+        scroll.fitsSystemWindows = true        // clear of the status and navigation bars (Android 15 draws under them)
         input.requestFocus()
     }
 }
