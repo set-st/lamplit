@@ -61,7 +61,9 @@ TEXT = {
               'Сколько постеров показывать (0–15; 0 — без постеров)'),
     'fan_deg': ('Розворот віяла, градусів між крайніми (0–60)', 'Fan spread, degrees between the outer cards (0–60)',
                 'Разворот веера, градусов между крайними (0–60)'),
-    'fan_help': ('Що більше постерів, то щільніше вони лягають.', 'The more posters, the tighter they lie.', 'Чем больше постеров, тем плотнее они ложатся.'),
+    'fan_help': ('Що більше постерів, то щільніше вони лягають. Якщо їх понад 6, вони йдуть рівним рядом на всю ширину картки без кадрів позаду.',
+                 'The more posters, the tighter they lie. Over 6, they go in a straight row across the whole card with no frames behind.',
+                 'Чем больше постеров, тем плотнее они ложатся. Если их больше 6, они идут ровным рядом во всю ширину карточки без кадров сзади.'),
     'art': ('Постер і фон', 'Poster and backdrop', 'Постер и фон'),
     'art_none': ('Немає. Вони беруться з TMDB, коли вибрати результат пошуку.', 'None. They come from TMDB when you pick a search result.',
                  'Нет. Они берутся с TMDB, когда выбрать результат поиска.'),
@@ -566,6 +568,8 @@ h2{font-size:18px;margin:16px 12px 8px}
 .th .fan{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.35)}
 .th .fan img{top:auto;bottom:8%;width:auto;height:80%;max-width:none;border-radius:5px;box-shadow:3px 3px 12px rgba(0,0,0,.85);
  -webkit-transform-origin:50% 100%;transform-origin:50% 100%}
+.th .strip{position:absolute;left:0;top:0;right:0;bottom:0;background:#181818}
+.th .strip img{width:37.5%;height:100%;object-fit:cover;box-shadow:4px 0 12px rgba(0,0,0,.85)}
 .th img.pso{width:auto;height:100%;max-width:45%;object-fit:cover;box-shadow:4px 0 14px rgba(0,0,0,.85);border-radius:10px 0 0 10px}
 .th .col{position:absolute;left:0;top:0;width:100%;height:100%;font-size:0}
 .th .col img{position:static;display:inline-block;width:50%;height:50%;object-fit:cover;border:1px solid #0f0f0f}
@@ -838,6 +842,7 @@ def file_card(s, f, sub='', sub_html=None):
 
 FAN = 4          # defaults of a profile's folder fan: posters at most, degrees between the outer cards
 FAN_DEG = 21
+STRIP_FROM = 6   # more posters than this: a straight overlapping row instead of the fan, without the frames behind
 
 
 def PREFS():
@@ -868,6 +873,10 @@ def poster_stack(rows):
     if len(urls) == 1:
         return '<img class="pso" src="%s" alt="" loading="lazy">' % urls[0]
     n = len(urls)
+    if n > STRIP_FROM:       # many: a straight row over the whole card, the newest on the left and on top
+        w = 37.5             # % of the card width a full-height 2:3 poster takes on a 16:9 card
+        return '<span class="strip">%s</span>' % ''.join(
+            '<img src="%s" alt="" loading="lazy" style="left:%.2f%%">' % (urls[k], k * (100 - w) / (n - 1)) for k in range(n - 1, -1, -1))
     span = min(45.0, 10.0 + 5.0 * (n - 1))   # % of the card width the left edges cover: denser with more posters
     out = ''
     for k, u in enumerate(urls):
@@ -888,7 +897,8 @@ def dir_card(s, d, title=None, sub=None, over=''):
     else:
         inner = ''
     sub_rows = lib.q("SELECT id, mtime FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'", (d['path'], like_prefix(d['path'])))
-    inner += poster_stack(sub_rows) or over
+    st = poster_stack(sub_rows)
+    inner = st if st.startswith('<span class="strip">') else inner + (st or over)
     seen = sum(1 for i in sub_rows if (POS().get(i['id']) or {}).get('w'))
     return ('<div class="card"><a class="th" href="%sd/%s">%s<span class="fic">%s</span></a>'
             '<a class="t" href="%sd/%s">%s</a><small>%d %s%s</small></div>') % (
