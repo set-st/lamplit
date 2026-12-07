@@ -557,6 +557,9 @@ h2{font-size:18px;margin:16px 12px 8px}
 @media (max-width:640px){.card{width:50%}}
 .th{display:block;position:relative;padding-top:56.25%;background:#222;border-radius:10px;overflow:hidden}
 .th img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+.th .fan{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.35)}
+.th .fan img{top:auto;bottom:8%;width:auto;height:80%;max-width:none;border-radius:5px;box-shadow:3px 3px 12px rgba(0,0,0,.85);
+ -webkit-transform-origin:50% 100%;transform-origin:50% 100%}
 .th img.pso{width:auto;height:100%;max-width:45%;object-fit:cover;box-shadow:4px 0 14px rgba(0,0,0,.85);border-radius:10px 0 0 10px}
 .th .col{position:absolute;left:0;top:0;width:100%;height:100%;font-size:0}
 .th .col img{position:static;display:inline-block;width:50%;height:50%;object-fit:cover;border:1px solid #0f0f0f}
@@ -827,6 +830,36 @@ def file_card(s, f, sub='', sub_html=None):
         P, f['id'], esc(meta.display_title(f)), sub_html if sub_html is not None else esc(sub))
 
 
+FAN = 4          # posters at most in a folder's fan
+
+
+def poster_stack(rows):
+    """Posters of the movies and series inside a folder (newest first, each poster once): one poster lies over the
+    left part of the collage like on a movie card; two or more are fanned out like slightly turned playing cards."""
+    seen, urls = set(), []
+    for r in sorted(rows, key=lambda r: -(r['mtime'] or 0)):
+        m = meta.get(r['id'])
+        if not m or not m.get('poster') or m['poster'] in seen:
+            continue
+        u = art_url('poster', m['poster'])
+        if u:
+            seen.add(m['poster'])
+            urls.append(u)
+            if len(urls) >= FAN:
+                break
+    if not urls:
+        return ''
+    if len(urls) == 1:
+        return '<img class="pso" src="%s" alt="" loading="lazy">' % urls[0]
+    n = len(urls)
+    out = ''
+    for k, u in enumerate(urls):
+        a = (k - (n - 1) / 2) * 7.0          # degrees: the fan opens around the middle card
+        out += ('<img src="%s" alt="" loading="lazy" style="left:%.1f%%;-webkit-transform:rotate(%.1fdeg);transform:rotate(%.1fdeg)">'
+                % (u, 5 + k * (30.0 / max(1, n - 1)), a, a))
+    return '<span class="fan">%s</span>' % out
+
+
 def dir_card(s, d, title=None, sub=None, over=''):
     ids = json.loads(d['thumbs'] or '[]')
     fs = {r['id']: r for r in lib.q('SELECT id,thumb,thumb_t FROM files WHERE id IN (%s)' % ','.join('?' * len(ids)), ids)} if ids else {}
@@ -837,9 +870,9 @@ def dir_card(s, d, title=None, sub=None, over=''):
         inner = thumb_img(imgs[0])
     else:
         inner = ''
-    inner += over
-    seen = sum(1 for i in lib.q("SELECT id FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'",
-                                   (d['path'], like_prefix(d['path']))) if (POS().get(i['id']) or {}).get('w'))
+    sub_rows = lib.q("SELECT id, mtime FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'", (d['path'], like_prefix(d['path'])))
+    inner += poster_stack(sub_rows) or over
+    seen = sum(1 for i in sub_rows if (POS().get(i['id']) or {}).get('w'))
     return ('<div class="card"><a class="th" href="%sd/%s">%s<span class="fic">%s</span></a>'
             '<a class="t" href="%sd/%s">%s</a><small>%d %s%s</small></div>') % (
         P, urllib.parse.quote(d['path']), inner, ICON['folder'], P, urllib.parse.quote(d['path']), esc(title or lib.dir_title(d['name'])),
