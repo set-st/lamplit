@@ -632,6 +632,7 @@ select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 .tv .card a.th:focus{outline:none;box-shadow:0 0 0 4px #fff;-webkit-transform:scale(1.06);transform:scale(1.06);z-index:2}
 .tv .btn:focus,.tv .chips a:focus,.tv .tabs a:focus,.tv #nav a:focus{background:#f1f1f1;color:#0f0f0f;outline:none}
 .tv #pbig:focus{background:#00897b;outline:none;box-shadow:0 0 0 4px #fff}
+.tv #pbig:focus i{border-left-color:#fff}
 .tv #pres{pointer-events:none}
 .tvp #hd{display:none}
 .tvp #pw{position:fixed;left:0;top:0;right:0;bottom:0;z-index:100;background:#000}
@@ -649,10 +650,13 @@ select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 #v.pl::-webkit-media-controls-start-playback-background{display:none!important}
 #pmsg,#pwait{display:none;position:absolute;left:50%;top:40%;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);background:rgba(0,0,0,.8);color:#fff;padding:10px 16px;border-radius:10px;text-align:center;font-size:15px;max-width:90%;white-space:normal}
 #pwait{pointer-events:none}
-#pbig{display:none;position:absolute;left:50%;top:45%;width:76px;height:76px;margin:-38px 0 0 -38px;border-radius:50%;background:rgba(0,0,0,.65)}
+/* looks like the browser's own button on pause (Chrome/WebView): a white disc, dark triangle */
+#pbig{display:none;position:absolute;left:50%;top:45%;width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 1px 6px rgba(0,0,0,.35)}
+/* while ours is shown the browser's own overlay button under it is hidden (it peeked out as a dark ring) */
+#v.big::-webkit-media-controls-overlay-play-button{display:none!important}
 /* the triangle is drawn, not a ▶ character: Android and iOS turn that into a grey emoji square */
-#pbig i{position:absolute;left:50%;top:50%;width:0;height:0;margin:-15px 0 0 -10px;border-style:solid;border-width:15px 0 15px 26px;border-color:transparent transparent transparent #fff}
-#pbig:hover{background:#00897b}
+#pbig i{position:absolute;left:50%;top:50%;width:0;height:0;margin:-14px 0 0 -9px;border-style:solid;border-width:14px 0 14px 24px;border-color:transparent transparent transparent #111}
+@media (hover:hover){#pbig:hover{background:#fff}}
 #pres{display:none;position:absolute;left:12px;top:12px;background:rgba(0,0,0,.75);color:#fff;padding:6px 12px;border-radius:16px;font-size:14px;cursor:pointer}
 #wt{max-width:1280px;margin:0 auto;padding:10px}
 #wt h1{font-size:20px;margin:10px 0 4px;word-wrap:break-word}
@@ -850,7 +854,7 @@ function load(m,t,go){mode=m;want=t||0;applied=!want;armed=!!go||m=='orig';var g
    h.on(Hls.Events.ERROR,function(e,d){if(!d.fatal||h!=hls)return;if(d.type==Hls.ErrorTypes.MEDIA_ERROR&&!h._r){h._r=1;h.recoverMediaError();return}fail()});
    h.loadSource(src);h.attachMedia(v);if(go)play()});return}
  v.src=src;v.load();if(go)play()}
-function big(on){var b=M.$('pbig');if(b)b.style.display=on?'block':'none'}
+function big(on){var b=M.$('pbig');if(b)b.style.display=on?'block':'none';v.className=v.className.replace(/(^| )big( |$)/g,' ')+(on?' big':'')}
 function go(){if(deferred){deferred=false;big(false);load(mode,want,true)}else play()}
 var pb=M.$('pbig');if(pb)pb.onclick=function(e){e.preventDefault();go()};
 v.addEventListener('play',function(){if(deferred){go();return}if(!armed){armed=true;if(hls&&!hls._go){hls._go=1;hls.startLoad(want>0?want:-1)}apply()}
