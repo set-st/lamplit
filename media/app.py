@@ -649,7 +649,9 @@ select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 #v.pl::-webkit-media-controls-start-playback-background{display:none!important}
 #pmsg,#pwait{display:none;position:absolute;left:50%;top:40%;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);background:rgba(0,0,0,.8);color:#fff;padding:10px 16px;border-radius:10px;text-align:center;font-size:15px;max-width:90%;white-space:normal}
 #pwait{pointer-events:none}
-#pbig{display:none;position:absolute;left:50%;top:45%;width:76px;height:76px;margin:-38px 0 0 -38px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:34px;line-height:76px;text-align:center;text-indent:6px}
+#pbig{display:none;position:absolute;left:50%;top:45%;width:76px;height:76px;margin:-38px 0 0 -38px;border-radius:50%;background:rgba(0,0,0,.65)}
+/* the triangle is drawn, not a ▶ character: Android and iOS turn that into a grey emoji square */
+#pbig i{position:absolute;left:50%;top:50%;width:0;height:0;margin:-15px 0 0 -10px;border-style:solid;border-width:15px 0 15px 26px;border-color:transparent transparent transparent #fff}
 #pbig:hover{background:#00897b}
 #pres{display:none;position:absolute;left:12px;top:12px;background:rgba(0,0,0,.75);color:#fff;padding:6px 12px;border-radius:16px;font-size:14px;cursor:pointer}
 #wt{max-width:1280px;margin:0 auto;padding:10px}
@@ -1714,7 +1716,7 @@ def p_watch(h, s, i, qs):
         '<a class="btn" href="%sedit/%s">&#9998; %s</a>' % (P, f['id'], T(s, 'edit_meta'))))
     fname = urllib.parse.quote(f['name'])
     body = ('<div id="wt"><div id="pw"><video id="v" controls preload="none" webkit-playsinline playsinline poster="%s"></video>'
-            '<div id="pmsg"></div><div id="pwait"></div><div id="pres"></div><a id="pbig" href="#">&#9654;</a></div>%s<h1>%s</h1>'
+            '<div id="pmsg"></div><div id="pwait"></div><div id="pres"></div><a id="pbig" href="#"><i></i></a></div>%s<h1>%s</h1>'
             '<div class="tools"><select class="btn" id="qsel" title="%s">%s</select>%s%s</div>'
             '<div class="tools"><a class="btn red" id="xpl" href="%sm3u/%s.m3u">&#9654; %s</a>'
             '<a class="btn" id="xcmp" href="#" title="%s">&#9654; %s</a>''<a class="btn" id="xvlc" href="#">%s</a><a class="btn" id="xlink" href="#">%s</a>'
