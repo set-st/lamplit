@@ -282,11 +282,18 @@ Settings show the space used by saved videos next to the cache size.
 | Unfinished downloads | deleted (also leftovers after a restart or crash) |
 | Cache size | `TUBE_CACHE_GB`, default 20 GB; above it the least recently watched videos are deleted |
 | Cache age | `TUBE_CACHE_DAYS`, default 30; videos not watched for that long are deleted (`0` turns this off) |
-| Cleanup | hourly and after every finished job; manual "Clear" in Settings |
+| Cleanup | hourly and after every finished job; manual "Clear" in Settings, or one video at a time in Library → "Cached on the server" |
 | Thumbnails | `tube-data/img/`; above 20,000 files the least recently used are trimmed to 15,000 (hourly) |
 
 A cached video directory `tube-data/cache/<id>-<quality>/` contains `index.m3u8`, `s00000.ts …`, `list.csv`
 and `done`. Watching a cached video refreshes its "last watched" time.
+
+`meta.json` (title, channel, duration) is written next to the segments so the Library can list cached videos without
+asking YouTube; for older entries without it the title is fetched once and stored.
+
+**Marks on thumbnails.** Every video card shows small round icons in the top-left corner: a green arrow when the
+video is saved on the server, a blue lightning bolt when it is fully in the cache (opens at once); both when both apply.
+The server re-reads the cache and `saved/` directories at most every 5 seconds for this.
 
 ## User data and settings
 
@@ -387,7 +394,7 @@ All routes are under `/tube/`.
 `api/sugg?q=` (suggestions) · `api/inpl?v=&c=` (author's playlist box) · `api/ytpl?v=` (account playlists for "add to playlist")
 
 **POST:** `api/profile` · `api/pos` · `api/set` · `api/settings` · `api/sub` · `api/list` · `api/newlist` · `api/renlist` · `api/dellist` · `api/savepl` ·
-`api/offline` · `api/histrm` · `api/histclear` · `api/clearcache` · `import` · `cookies` · `api/cookies_del`
+`api/offline` · `api/histrm` · `api/cachedel` · `api/histclear` · `api/clearcache` · `import` · `cookies` · `api/cookies_del`
 
 ## Configuration
 

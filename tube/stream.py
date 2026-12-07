@@ -1,6 +1,6 @@
 """Video jobs: download YouTube DASH streams in byte-range chunks (fast, not throttled) and remux them with
 ffmpeg (no re-encoding) into HLS that old iOS plays natively. Finished videos stay in a size-limited cache."""
-import math, os, shutil, struct, subprocess, threading, time, urllib.request
+import json, math, os, shutil, struct, subprocess, threading, time, urllib.request
 
 import yt
 
@@ -209,6 +209,13 @@ class Job:
             if os.path.isdir(self.dir):
                 shutil.rmtree(self.dir, ignore_errors=True)
             os.makedirs(self.dir)
+            try:   # title etc. for the cache list in the library
+                with open(os.path.join(self.dir, 'meta.json'), 'w') as fh:
+                    json.dump({'title': info.get('title') or '', 'ch': info.get('channel') or info.get('uploader') or '',
+                               'cid': info.get('channel_id') or '', 'len': info.get('duration') or 0,
+                               'live': bool(info.get('is_live'))}, fh)
+            except Exception:
+                pass
             segs = None
             if a:
                 try:
@@ -560,6 +567,7 @@ def clear_cache():
         jobs.clear()
     shutil.rmtree(CACHE, ignore_errors=True)
     os.makedirs(CACHE, exist_ok=True)
+    _lx['t'] = 0
 
 
 def cache_size():
@@ -571,6 +579,75 @@ def cache_size():
             except OSError:
                 pass
     return total
+
+
+_lx = {'t': 0, 'v': (set(), set())}
+
+
+def local_sets():
+    """(video ids finished in the cache, video ids saved on the server); re-read at most every 5 s."""
+    if time.time() - _lx['t'] > 5:
+        c = set()
+        try:
+            for n in os.listdir(CACHE):
+                if '-' in n and os.path.exists(os.path.join(CACHE, n, 'done')):
+                    c.add(n.rsplit('-', 1)[0])
+        except OSError:
+            pass
+        sv = set()
+        try:
+            sv = {n for n in os.listdir(SAVED) if os.path.exists(os.path.join(SAVED, n, 'done'))}
+        except OSError:
+            pass
+        _lx['v'], _lx['t'] = (c, sv), time.time()
+    return _lx['v']
+
+
+def cached_list():
+    """Finished videos in the cache, newest first: [{id, q, size, ts, meta}] (one entry per video, all qualities summed)."""
+    out = {}
+    for n in os.listdir(CACHE):
+        p = os.path.join(CACHE, n)
+        done = os.path.join(p, 'done')
+        if '-' not in n or not os.path.exists(done):
+            continue
+        vid, q = n.rsplit('-', 1)
+        sz = dir_size(p)
+        meta = {}
+        try:
+            with open(os.path.join(p, 'meta.json')) as fh:
+                meta = json.load(fh)
+        except Exception:
+            pass
+        e = out.setdefault(vid, {'id': vid, 'q': [], 'size': 0, 'ts': 0, 'meta': {}})
+        e['q'].append(q)
+        e['size'] += sz
+        e['ts'] = max(e['ts'], os.path.getmtime(done))
+        e['meta'] = e['meta'] or meta
+    return sorted(out.values(), key=lambda e: -e['ts'])
+
+
+def set_meta(vid, meta):
+    for n in os.listdir(CACHE):
+        if '-' in n and n.rsplit('-', 1)[0] == vid:
+            try:
+                with open(os.path.join(CACHE, n, 'meta.json'), 'w') as fh:
+                    json.dump(meta, fh)
+            except OSError:
+                pass
+
+
+def remove_cached(vid):
+    """Delete every cached quality of a video (saved copies are separate hard links and stay)."""
+    with jlock:
+        for k in [k for k in jobs if k[0] == vid]:
+            jobs[k].stop = True
+            jobs[k].kill()
+            del jobs[k]
+    for n in os.listdir(CACHE):
+        if '-' in n and n.rsplit('-', 1)[0] == vid:
+            shutil.rmtree(os.path.join(CACHE, n), ignore_errors=True)
+    _lx['t'] = 0
 
 
 # ---------------------------------------------------------------- saved videos and MP4 files
@@ -597,6 +674,7 @@ def save_copy(vid, src):
                 shutil.copy2(os.path.join(src, n), os.path.join(tmp, n))
     shutil.rmtree(dst, ignore_errors=True)
     os.replace(tmp, dst)
+    _lx['t'] = 0
     return dst
 
 
@@ -608,6 +686,7 @@ def save_when_done(j, vid):
 
 def remove_saved(vid):
     shutil.rmtree(os.path.join(SAVED, vid), ignore_errors=True)
+    _lx['t'] = 0
 
 
 _mp4_locks = {}

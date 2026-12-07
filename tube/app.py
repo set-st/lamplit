@@ -133,6 +133,11 @@ TEXT = {
                      'Выбранный профиль запоминается на этом устройстве.'),
     'del_profile': ('Видалити профіль з усіма його даними', 'Delete the profile with all its data', 'Удалить профиль со всеми его данными'),
     'me': ('Я', 'Me', 'Я'),
+    'b_cached': ('У кеші сервера: відкриється одразу', 'In the server cache: opens at once', 'В кеше сервера: откроется сразу'),
+    'cache_list': ('Кеш на сервері', 'Cached on the server', 'Кеш на сервере'),
+    'cache_help': ('Повністю завантажені відео, спільні для всіх профілів. Відкриваються одразу; старі видаляються автоматично.',
+                   'Fully downloaded videos, shared by all profiles. They open at once; old ones are removed automatically.',
+                   'Полностью загруженные видео, общие для всех профилей. Открываются сразу; старые удаляются автоматически.'),
     'offline_del': ('Видалити з сервера', 'Delete from the server', 'Удалить с сервера'),
     'allch': ('Усі канали', 'All channels', 'Все каналы'),
     'filter_ch': ('Знайти канал', 'Find a channel', 'Найти канал'),
@@ -409,6 +414,10 @@ SVG_BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 SVG_SEARCH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>'
 
 
+SVG_SAVED = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>'
+SVG_CACHED = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>'
+
+
 def card(s, v, row=False):
     if v['type'] == 'channel':
         return ('<a class="card ch" href="%schannel/%s"><span class="av"><img src="%s" alt=""></span>'
@@ -427,6 +436,12 @@ def card(s, v, row=False):
     dur = v.get('dur') or ''
     badge = '<span class="dur live">%s</span>' % T(s, 'live') if v.get('live') else \
         ('<span class="dur">%s</span>' % esc(dur) if dur else '')
+    cset, sset = stream.local_sets()
+    marks = ''.join(m for m in (
+        '<i class="mk sv" title="%s">%s</i>' % (T(s, 'offline_on'), SVG_SAVED) if v['id'] in sset else '',
+        '<i class="mk ca" title="%s">%s</i>' % (T(s, 'b_cached'), SVG_CACHED) if v['id'] in cset else ''))
+    if marks:
+        badge += '<span class="mks">%s</span>' % marks
     meta = ' · '.join(x for x in (v.get('views'), v.get('when')) if x)
     chl = ('<a class="c" href="%schannel/%s">%s</a>' % (P, esc(v['cid']), esc(v['ch'])) if v.get('cid') and v.get('ch')
            else ('<span class="c">%s</span>' % esc(v['ch']) if v.get('ch') else ''))
@@ -522,6 +537,14 @@ h2 a.all{float:right;font-size:14px;font-weight:normal;color:#3ea6ff}
 .card .c:hover{text-decoration:underline}
 .dur,.pl{position:absolute;right:5px;bottom:5px;background:rgba(0,0,0,.8);color:#fff;font-size:12px;padding:1px 4px;border-radius:4px;font-weight:600}
 .dur.live{background:#c00}
+.mks{position:absolute;left:5px;top:5px;line-height:0}
+.mk{display:inline-block;width:22px;height:22px;border-radius:50%;margin-right:3px;color:#fff;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.5)}
+.mk svg{margin-top:4px}
+.mk.sv{background:#2e9d4f}
+.mk.ca{background:#1a73e8}
+.plbox .card.row .mks{left:3px;top:3px}
+.plbox .card.row .mk{width:16px;height:16px;margin-right:2px}
+.plbox .card.row .mk svg{width:10px;height:10px;margin-top:3px}
 .pg{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.35)}
 .pg i{display:block;height:4px;background:#f00}
 .card.ch{text-align:center}
@@ -1506,7 +1529,34 @@ def p_library(h, s, qs):
             T(s, 'offline_list'), len(offl), T(s, 'offline_help'), grid(s, offl))
     sv = [dict(x, type='playlist', id=k) for k, x in U()['saved'].items()]
     body += '<h2>%s</h2>%s' % (T(s, 'saved'), grid(s, sv))
+    cl = stream.cached_list()
+    if cl:
+        known = {}
+        for u in db.d['users'].values():
+            for k, x in list(u.get('offline', {}).items()) + list(u.get('hist', {}).items()):
+                known.setdefault(k, x)
+        miss = [e for e in cl if not e['meta'].get('title') and not known.get(e['id'], {}).get('title')]
+        def look(e):   # cache made before titles were stored: ask YouTube once, keep the answer next to the video
+            v = _safe(lambda: yt.video_page(e['id'], esc, None, *hlg(s)), None)
+            if v and v.get('title'):
+                e['meta'] = {'title': v['title'], 'ch': v.get('ch', ''), 'cid': v.get('cid', '')}
+                stream.set_meta(e['id'], e['meta'])
+        list(pool.map(bind(look), miss[:12]))
+        its = []
+        for e in cl:
+            m, k = e['meta'], known.get(e['id'], {})
+            its.append({'type': 'video', 'id': e['id'], 'title': m.get('title') or k.get('title') or e['id'],
+                        'ch': m.get('ch') or k.get('ch', ''), 'cid': m.get('cid') or k.get('cid', ''),
+                        'dur': fmt_dur(m['len']) if m.get('len') else k.get('dur', ''),
+                        'views': '%s · %s' % (human_size(e['size']), ', '.join(q + 'p' for q in sorted(e['q'], key=int))),
+                        '_rm': '<a href="#" class="rm" data-a="cachedel" data-p="v=%s">&times;</a>' % esc(urllib.parse.quote(e['id']))})
+        body += '<h2>%s (%d, %s)</h2><p class="pad muted" style="padding-top:0;margin:0">%s</p>%s' % (
+            T(s, 'cache_list'), len(cl), human_size(sum(e['size'] for e in cl)), T(s, 'cache_help'), grid(s, its))
     return page(s, T(s, 'library'), body, 'library')
+
+
+def human_size(n):
+    return '%.1f GB' % (n / 1e9) if n >= 1e9 else '%d MB' % max(1, round(n / 1e6))
 
 
 def p_list(h, s, qs, key):
@@ -2292,6 +2342,12 @@ class H(BaseHTTPRequestHandler):
                     if not any(vid in u.get('offline', {}) for u in db.d['users'].values()):
                         stream.remove_saved(vid)
                 db.save()
+            return ok()
+        if p == 'api/cachedel':
+            vid = f.get('v', '')
+            if not re.match(r'^[\w-]{6,20}$', vid):
+                return self.send_error(400)
+            stream.remove_cached(vid)
             return ok()
         if p == 'api/histrm':
             with db.lock:
