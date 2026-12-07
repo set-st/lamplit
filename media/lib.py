@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS files(
   pixfmt TEXT DEFAULT '', fps REAL DEFAULT 0, acodec TEXT DEFAULT '', fmt TEXT DEFAULT '', tracks TEXT DEFAULT '{}',
   probed INTEGER DEFAULT 0, thumb INTEGER DEFAULT 0, thumb_t REAL DEFAULT 0, err TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS files_dir ON files(dir);
+CREATE TABLE IF NOT EXISTS subfiles(dir TEXT, name TEXT, src TEXT);
+CREATE INDEX IF NOT EXISTS subfiles_dir ON subfiles(dir);
 CREATE TABLE IF NOT EXISTS dirs(path TEXT PRIMARY KEY, parent TEXT, name TEXT, n INTEGER, newest REAL, thumbs TEXT);
 CREATE INDEX IF NOT EXISTS dirs_parent ON dirs(parent);
 ''')
@@ -167,6 +169,7 @@ def excluded(rel):
 def walk():
     """({relative path: (size, mtime)} of all video files, names of unavailable sources)."""
     out, down = {}, set()
+    subs = []            # (folder, file name) of subtitle files, so pages never list folders on the slow share
     stack = []
     for name, base in sources().items():
         if source_ok(base):
@@ -192,9 +195,16 @@ def walk():
                     st = e.stat()
                     if st.st_size > 1024 * 1024:            # skip tiny samples/broken files
                         out[r] = (st.st_size, st.st_mtime)
+                elif os.path.splitext(e.name)[1].lower() in SUB_EXT:
+                    subs.append((rel, e.name))
             except OSError:
                 pass
         STATUS['found'] = len(out)
+    with _db_lock:       # folders of an unavailable source keep their list
+        _db.execute('BEGIN')
+        _db.execute('DELETE FROM subfiles WHERE src NOT IN (%s)' % ','.join('?' * len(down)), sorted(down)) if down else _db.execute('DELETE FROM subfiles')
+        _db.executemany('INSERT INTO subfiles(dir, name, src) VALUES(?, ?, ?)', [(d, n, d.split('/')[0]) for d, n in subs])
+        _db.execute('COMMIT')
     return out, down
 
 

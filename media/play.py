@@ -448,11 +448,10 @@ TEXT_SUBS = {'subrip', 'srt', 'ass', 'ssa', 'webvtt', 'mov_text', 'text'}
 
 def external_subs(f):
     """Subtitle files next to the video: same name prefix (Movie.srt, Movie.en.srt, Movie.forced.rus.srt)."""
-    d = lib.abspath(f['dir'])
     stem = os.path.splitext(f['name'])[0]
     out = []
-    try:
-        for n in sorted(os.listdir(d)):
+    try:                 # the list comes from the last scan: listing a big folder on the NAS takes seconds
+        for n in sorted(r['name'] for r in lib.q('SELECT name FROM subfiles WHERE dir=?', (f['dir'],))):
             b, e = os.path.splitext(n)
             if e.lower() in lib.SUB_EXT and (b == stem or b.startswith(stem + '.') or b.startswith(stem + '_')):
                 label = b[len(stem):].strip('._ ') or e[1:].upper()

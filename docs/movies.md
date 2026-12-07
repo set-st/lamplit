@@ -211,7 +211,9 @@ anyway, the player switches to transcoding at the same position by itself.
 The player: iOS gets the playlist natively (`preload="none"`, `play()` inside the tap); desktop Safari and Chrome
 play HLS natively; Firefox and others get hls.js with long timeouts (a segment may wait for the encoder). Nothing that
 starts transcoding happens before Play, so browsing the library costs no encoder: hls.js loads only the playlist
-(`autoStartLoad: false`, `startLoad(position)` on Play), native HLS gets `preload="none"`, the original file only
+(`autoStartLoad: false`, `startLoad(position)` on Play), native HLS on iOS gets `preload="none"`; desktop Chrome and Safari, which play HLS
+themselves and fetch the first segments despite `preload="none"`, get the playlist address only on Play (a round
+button over the frame, or their own control); the original file only
 `preload="metadata"` on desktops. The resume point is shown as a label over the player ("▶ Resume from 25:00",
 also a Play button) until playback starts. The position is saved every 10 s, on pause and on
 leaving the page, only if it moved in this tab (a tab left open elsewhere does not overwrite a newer position when
@@ -328,6 +330,8 @@ Without Intel graphics remove the `devices:` lines of the `media` service; it th
 
 - Descriptions are added per video (or per series folder) on request; there is no automatic matching of the whole
   library.
+- External subtitle files are found by the scan (listing a big folder on the NAS takes seconds), so a new `.srt`
+  shows up after the next scan.
 - Image subtitles (PGS/VobSub) are not shown; embedded text subtitles take a while the first time.
 - Transcoding is limited by the CPU's decoding: two 1080p HEVC streams at once are about the maximum here.
 - Damaged AVI files without an index may seek slowly or not at all in transcoding mode.
