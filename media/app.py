@@ -1,6 +1,6 @@
 """Local movie and TV library for any browser (down to iOS 8 Safari): folders with preview frames,
 direct play when the browser can, on-demand HLS transcoding otherwise, and "open in an external player"."""
-import gzip, json, os, random, re, shutil, signal, sys, threading, time, urllib.parse
+import gzip, json, os, random, re, shutil, signal, subprocess, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import lib, meta, play
 
@@ -421,6 +421,7 @@ def POS():
 
 lib.ON_SCAN.append(move_positions)
 
+COMPAT = {}          # pid -> file id of the running "compatible" streams
 APK = os.path.join(lib.DATA, 'app', 'movies-app.apk')   # the Android app, put there by tools/fetch-android-apk.sh
 APK_VER = os.path.join(lib.DATA, 'app', 'movies-app.version')   # its versionName, written by the same script
 TAIL_DAYS = int(os.environ.get('MEDIA_TAIL_DAYS', '30'))
@@ -894,12 +895,11 @@ function leave(){var t=v.currentTime||want||0;save(true);try{v.pause()}catch(e){
 function at(){var t=v.currentTime||0;if(t<2)t=want||0;return Math.floor(t*1000)}
 function intent(extra,path){return 'intent://'+location.host+(path||D.P+'f/'+D.id+'/'+encodeURIComponent(D.name))+'#Intent;scheme='+location.protocol.replace(':','')+
  ';type=video/*;S.title='+encodeURIComponent(D.title)+';'+extra+'end'}
-/* "compatible": the transcoded HLS stream (H.264 + AAC) at the chosen quality and audio track, under its own session */
-function hpart(){return ((mode&&mode!='orig')?mode:fit())+'/a'+D.a+'/x'+SID}
-var xc=M.$('xcmp');if(xc)xc.onclick=function(){var h=D.P+'hls/'+D.id+'/'+hpart()+'/index.m3u8';
- if(AND)xc.href=intent('i.position='+at()+';',h);
+/* "compatible": one continuous stream from the current position (video copied when it is H.264, sound to AAC) */
+var xc=M.$('xcmp');if(xc)xc.onclick=function(){var t=Math.floor(at()/1000),h=D.P+'cmp/'+D.id+'/a'+D.a+'/t'+t+'/'+encodeURIComponent(D.title.replace(/[\/\\?#%]/g,' '))+'.ts';
+ if(AND)xc.href=intent('',h);
  else if(IOS)xc.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(location.protocol+'//'+location.host+h);
- else xc.href=D.P+'m3u/'+D.id+'.m3u?h='+encodeURIComponent(hpart());leave()};
+ else xc.href=D.P+'m3u/'+D.id+'.m3u?c='+D.a+'.'+t;leave()};
 var ex=M.$('xpl');if(ex){
  if(IOS)ex.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url);
  else if(!AND)ex.href=D.P+'m3u/'+D.id+'.m3u';
@@ -2063,6 +2063,12 @@ class H(BaseHTTPRequestHandler):
             lib.quiet()
             extra = {'Content-Disposition': "attachment; filename*=UTF-8''%s" % urllib.parse.quote(f['name'])} if qs.get('dl') else {}
             return self.send_file(lib.abspath(f['path']), MIME.get(ext, 'application/octet-stream'), extra)
+        m = re.match(r'^cmp/(\w{12})/a(\d+)/t(\d+)/[^/]*\.ts$', p)
+        if m:                                   # "In a player (compatible)": one continuous remuxed stream
+            f = lib.q1('SELECT * FROM files WHERE id=?', (m.group(1),))
+            if not f:
+                raise R(404, 'not found')
+            return self.send_compat(f, int(m.group(2)), min(int(m.group(3)), max(0, int(f['dur'] or 0) - 5)))
         m = re.match(r'^m3u/(\w{12})\.m3u$', p)
         if m:
             f = lib.q1('SELECT * FROM files WHERE id=?', (m.group(1),))
@@ -2070,9 +2076,9 @@ class H(BaseHTTPRequestHandler):
                 raise R(404, 'not found')
             host = self.headers.get('Host') or 'localhost'
             url = 'http://%s%sf/%s/%s' % (host, P, f['id'], urllib.parse.quote(f['name']))
-            hp = qs.get('h', '')
-            if re.match(r'^\d{3,4}/a\d+/\w{1,16}$', hp):          # "compatible": the transcoded stream
-                url = 'http://%s%shls/%s/%s/index.m3u8' % (host, P, f['id'], hp)
+            cm = re.match(r'^(\d+)\.(\d+)$', qs.get('c', ''))   # "compatible": the continuous stream
+            if cm:
+                url = 'http://%s%scmp/%s/a%s/t%s/%s.ts' % (host, P, f['id'], cm.group(1), cm.group(2), urllib.parse.quote(f['id']))
             body = '#EXTM3U\n#EXTINF:%d,%s\n%s\n' % (int(f['dur']), lib.title_of(f['name']), url)
             raise R(200, body.encode(), 'audio/x-mpegurl', {'Content-Disposition': "attachment; filename*=UTF-8''%s.m3u" % urllib.parse.quote(lib.title_of(f['name']))})
         m = re.match(r'^sub/(\w{12})/([\w]+)\.vtt$', p)
@@ -2115,6 +2121,35 @@ class H(BaseHTTPRequestHandler):
         if not fp:
             raise R(503, 'segment not ready', 'text/plain', {'Retry-After': '2'})
         self.send_file(fp, 'video/mp2t')
+
+    def send_compat(self, f, a, t):
+        self.send_response(200)
+        self.send_header('Content-Type', 'video/mp2t')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.close_connection = True
+        if self.command == 'HEAD':
+            return
+        proc = subprocess.Popen(play.compat_cmd(f, a, t), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL)
+        COMPAT[proc.pid] = f['id']
+        try:
+            while True:
+                chunk = proc.stdout.read(1 << 16)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                lib.quiet()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass                                # the player closed it (stop, seek, back)
+        finally:
+            COMPAT.pop(proc.pid, None)
+            try:
+                proc.kill()
+                proc.wait(5)
+            except Exception:
+                pass
 
     def send_file(self, fp, ctype, extra=None):
         try:

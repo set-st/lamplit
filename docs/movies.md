@@ -238,10 +238,12 @@ Opening an external player pauses the built-in one and stops its transcoding at 
 the NAS bandwidth goes to the external player; Play in the built-in player starts it again.
 "Link" shows the URL to copy into any player.
 
-"In a player (compatible)" gives the external player the transcoded HLS stream (H.264 + AAC, the quality and audio
-track chosen on the page, its own session) instead of the original file: for players that cannot play the original,
-such as MX Player or the Samsung player with Dolby AC3/E-AC3 sound. Android: the same intent with the `.m3u8` address;
-iOS: VLC; computers: an `.m3u` pointing at the stream. The server transcodes it like the built-in player does.
+"In a player (compatible)" gives the external player one continuous MPEG-TS stream from the current position
+(`/movies/cmp/<id>/a<track>/t<seconds>/<title>.ts`) instead of the original file: for players that cannot play the
+original, such as MX Player or the Samsung player with Dolby AC3/E-AC3 sound. H.264 video is copied unchanged (full
+quality, hardly any CPU), other video is encoded to H.264 on the GPU (up to 1080p); the sound becomes stereo AAC.
+The player cannot seek inside it: to jump, seek in the built-in player and press the button again. The ffmpeg
+process ends when the player closes the stream. Android: an intent with this address; iOS: VLC; computers: an `.m3u`.
 
 ## Subtitles and audio tracks
 

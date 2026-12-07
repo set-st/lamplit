@@ -327,6 +327,43 @@ def stop(fid, sess):
             del jobs[k]
 
 
+def compat_cmd(f, a, t):
+    """One continuous MPEG-TS stream for external players that choke on the original (Dolby sound) or on our HLS:
+    H.264 8-bit video is copied as is (no quality loss, hardly any CPU), anything else is encoded to H.264 on the
+    GPU at up to 1080p; the sound becomes stereo AAC. Starts at t seconds; no seeking inside (no Range)."""
+    audio = (lib.json.loads(f['tracks'] or '{}').get('audio') or [])
+    copy = (f['vcodec'] or '') == 'h264' and (f['pixfmt'] or '') in ('yuv420p', 'yuvj420p')
+    cmd = ['ffmpeg', '-nostdin', '-loglevel', 'error']
+    hwdec = not copy and HW['vaapi'] and (f['vcodec'] or '') in HW_DECODE and (f['pixfmt'] or '') in ('yuv420p', 'yuvj420p')
+    if hwdec:
+        cmd += ['-hwaccel', 'vaapi', '-hwaccel_device', VAAPI_DEV, '-hwaccel_output_format', 'vaapi']
+    elif not copy and HW['vaapi']:
+        cmd += ['-vaapi_device', VAAPI_DEV]
+    if t > 0:          # copied video starts at the keyframe before t: the sound starts there too (no silent gap)
+        cmd += ['-ss', '%.3f' % t] + (['-noaccurate_seek'] if copy else [])
+    cmd += ['-i', lib.abspath(f['path']), '-map', '0:v:0']
+    if audio:
+        cmd += ['-map', '0:a:%d' % min(a, len(audio) - 1)]
+    cmd += ['-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1']
+    if copy:
+        cmd += ['-c:v', 'copy']
+    else:
+        h = min(1080, f['h'] or 1080)
+        w = int(round(h * (f['dar'] or 16 / 9) / 2)) * 2
+        kb = PRESETS.get(h) or max(500, int(2800 * h / 720))
+        if hwdec:
+            cmd += ['-vf', 'scale_vaapi=w=%d:h=%d:format=nv12' % (w, h), '-c:v', 'h264_vaapi']
+        elif HW['vaapi']:
+            cmd += ['-vf', 'format=nv12,hwupload,scale_vaapi=w=%d:h=%d' % (w, h), '-c:v', 'h264_vaapi']
+        else:
+            cmd += ['-vf', 'scale=%d:%d,setsar=1,format=yuv420p' % (w, h), '-c:v', 'libx264', '-preset', 'veryfast']
+        cmd += ['-profile:v', 'high', '-level', '41', '-b:v', '%dk' % kb, '-maxrate', '%dk' % int(kb * 1.5),
+                '-bufsize', '%dk' % (kb * 2), '-g', '96']
+    if audio:
+        cmd += ['-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', '192k']
+    return cmd + ['-f', 'mpegts', '-muxdelay', '0', 'pipe:1']
+
+
 IDLE_STOP = 180     # seconds without segment requests before an encoder is stopped (viewer paused or left)
 DONE_STOP = 120     # the same once the end of the video is ready
 
