@@ -341,6 +341,7 @@ def compat_cmd(f, a, t):
         cmd += ['-vaapi_device', VAAPI_DEV]
     if t > 0:          # copied video starts at the keyframe before t: the sound starts there too (no silent gap)
         cmd += ['-ss', '%.3f' % t] + (['-noaccurate_seek'] if copy else [])
+
     cmd += ['-i', lib.abspath(f['path']), '-map', '0:v:0']
     if audio:
         cmd += ['-map', '0:a:%d' % min(a, len(audio) - 1)]
@@ -361,7 +362,134 @@ def compat_cmd(f, a, t):
                 '-bufsize', '%dk' % (kb * 2), '-g', '96']
     if audio:
         cmd += ['-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', '192k']
-    return cmd + ['-f', 'mpegts', '-muxdelay', '0', 'pipe:1']
+    # timestamps start exactly at t (copied video really starts at the keyframe before it, a few seconds early):
+    # byte offset and time stay proportional, so a player seeking by bytes finds its spot in a few requests
+    return cmd + ['-output_ts_offset', '%.3f' % t, '-f', 'mpegts', '-muxdelay', '0', '-muxpreload', '0', 'pipe:1']
+
+
+class CompatStream:
+    """One running remux (compat_cmd) and a window of its output, addressed by the byte offsets of the stream the
+    player sees. Requests close to it (a player reading on, re-opening a bit further, probing while it seeks) are
+    served from the window instead of starting ffmpeg again; the byte stream stays the same for all of them."""
+    WINDOW = 24 << 20       # bytes kept behind the newest read position
+    AHEAD = 24 << 20        # bytes produced ahead of it before ffmpeg is held back
+
+    def __init__(self, f, a, off, size):
+        self.f, self.a, self.size = f, a, size
+        dur = max(1.0, f['dur'] or 1.0)
+        self.base = self.end = self.hi = off
+        self.buf = bytearray()
+        self.eof = False
+        self.used = time.time()
+        self.cv = threading.Condition()
+        self.proc = subprocess.Popen(compat_cmd(f, a, min(dur - 1, off * dur / size)), stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def _pump(self):
+        out = self.proc.stdout
+        while True:
+            with self.cv:
+                while not self.eof and self.end - self.hi > self.AHEAD:
+                    self.cv.wait(5)
+                if self.eof:
+                    return
+            chunk = out.read(1 << 16)
+            with self.cv:
+                if not chunk:
+                    self.eof = True
+                else:
+                    self.buf += chunk
+                    self.end += len(chunk)
+                    cut = (self.hi - self.WINDOW) - self.base
+                    if cut > (4 << 20):
+                        del self.buf[:cut]
+                        self.base += cut
+                self.cv.notify_all()
+
+    def near(self, off):
+        return self.base <= off <= self.end + (2 << 20) and not (self.eof and off >= self.end)
+
+    def read(self, off, n, timeout=60):
+        """Bytes at off (waits for them); b'' at the end of the stream; None if off has left the window."""
+        with self.cv:
+            self.used = time.time()
+            if off > self.hi:
+                self.hi = off
+                self.cv.notify_all()
+            t0 = time.time()
+            while off >= self.end and not self.eof:
+                if time.time() - t0 > timeout:
+                    return b''
+                self.cv.wait(1)
+            if off < self.base:
+                return None
+            if off >= self.end:
+                return b''
+            i = off - self.base
+            data = bytes(self.buf[i:i + n])
+            if off + len(data) > self.hi:
+                self.hi = off + len(data)
+                self.cv.notify_all()
+            return data
+
+    def kill(self):
+        with self.cv:
+            self.eof = True
+            self.cv.notify_all()
+        try:
+            self.proc.kill()
+            self.proc.wait(5)
+        except Exception:
+            pass
+
+
+compat_streams = []
+clock = threading.Lock()
+
+
+def compat_stream(f, a, off, size):
+    with clock:
+        for st in compat_streams:
+            if st.f['id'] == f['id'] and st.a == a and st.near(off):
+                st.used = time.time()
+                return st
+        mine = [st for st in compat_streams if st.f['id'] == f['id'] and st.a == a]
+        if len(mine) >= 3:                       # a seeking player leaves old ones behind
+            old = min(mine, key=lambda x: x.used)
+            old.kill()
+            compat_streams.remove(old)
+        st = CompatStream(f, a, off, size)
+        compat_streams.append(st)
+        return st
+
+
+def compat_reaper():
+    while True:
+        time.sleep(5)
+        with clock:
+            for st in list(compat_streams):
+                if time.time() - st.used > 30:
+                    st.kill()
+                    compat_streams.remove(st)
+
+
+def compat_ids():
+    return {st.f['id'] for st in list(compat_streams) if not st.eof}
+
+
+def compat_size(f):
+    """The size the remuxed stream claims (players need one to seek): the copied video's share of the file plus
+    192 kb/s sound, or the encoder's bit rate; TS packets add about 4%."""
+    dur = max(1.0, f['dur'] or 1.0)
+    audio = (lib.json.loads(f['tracks'] or '{}').get('audio') or [])
+    if (f['vcodec'] or '') == 'h264' and (f['pixfmt'] or '') in ('yuv420p', 'yuvj420p'):
+        kbps = (f['size'] or 0) * 8 / 1000 / dur - 448 * len(audio)      # the original sound tracks, roughly
+        kbps = max(kbps, 500)
+    else:
+        h = min(1080, f['h'] or 1080)
+        kbps = PRESETS.get(h) or max(500, int(2800 * h / 720))
+    return int((kbps + (192 if audio else 0)) * 1000 / 8 * dur * 1.04)
 
 
 IDLE_STOP = 180     # seconds without segment requests before an encoder is stopped (viewer paused or left)
@@ -383,7 +511,7 @@ def watchdog():
 
 
 def busy_ids():
-    return {j.f['id'] for j in list(jobs.values()) if j.alive()}
+    return {j.f['id'] for j in list(jobs.values()) if j.alive()} | compat_ids()
 
 
 def activity():
@@ -483,6 +611,7 @@ def start():
     print('encoder:', 'h264_vaapi' if HW['vaapi'] else 'libx264', flush=True)
     threading.Thread(target=watchdog, daemon=True).start()
     threading.Thread(target=prune_loop, daemon=True).start()
+    threading.Thread(target=compat_reaper, daemon=True).start()
 
 
 # ---------------------------------------------------------------- subtitles

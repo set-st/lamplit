@@ -238,12 +238,14 @@ Opening an external player pauses the built-in one and stops its transcoding at 
 the NAS bandwidth goes to the external player; Play in the built-in player starts it again.
 "Link" shows the URL to copy into any player.
 
-"In a player (compatible)" gives the external player one continuous MPEG-TS stream from the current position
-(`/movies/cmp/<id>/a<track>/t<seconds>/<title>.ts`) instead of the original file: for players that cannot play the
+"In a player (compatible)" gives the external player one MPEG-TS stream of the whole film (opened at the current position)
+(`/movies/cmp/<id>/a<track>/<title>.ts`) instead of the original file: for players that cannot play the
 original, such as MX Player or the Samsung player with Dolby AC3/E-AC3 sound. H.264 video is copied unchanged (full
 quality, hardly any CPU), other video is encoded to H.264 on the GPU (up to 1080p); the sound becomes stereo AAC.
-The player cannot seek inside it: to jump, seek in the built-in player and press the button again. The ffmpeg
-process ends when the player closes the stream. Android: an intent with this address; iOS: VLC; computers: an `.m3u`.
+The stream claims an estimated size and supports Range: a byte offset is turned into a time (offset / size x
+duration) and ffmpeg starts there, with timestamps starting exactly at that time, so players can seek (a seek takes
+a few seconds). The output is kept in a 24 MB window, so a player reading on or probing nearby does not restart
+ffmpeg; a stream nobody reads for 30 s is stopped. Android: an intent with this address; iOS: VLC; computers: an `.m3u`.
 
 ## Subtitles and audio tracks
 

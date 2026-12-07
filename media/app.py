@@ -421,7 +421,6 @@ def POS():
 
 lib.ON_SCAN.append(move_positions)
 
-COMPAT = {}          # pid -> file id of the running "compatible" streams
 APK = os.path.join(lib.DATA, 'app', 'movies-app.apk')   # the Android app, put there by tools/fetch-android-apk.sh
 APK_VER = os.path.join(lib.DATA, 'app', 'movies-app.version')   # its versionName, written by the same script
 TAIL_DAYS = int(os.environ.get('MEDIA_TAIL_DAYS', '30'))
@@ -895,11 +894,11 @@ function leave(){var t=v.currentTime||want||0;save(true);try{v.pause()}catch(e){
 function at(){var t=v.currentTime||0;if(t<2)t=want||0;return Math.floor(t*1000)}
 function intent(extra,path){return 'intent://'+location.host+(path||D.P+'f/'+D.id+'/'+encodeURIComponent(D.name))+'#Intent;scheme='+location.protocol.replace(':','')+
  ';type=video/*;S.title='+encodeURIComponent(D.title)+';'+extra+'end'}
-/* "compatible": one continuous stream from the current position (video copied when it is H.264, sound to AAC) */
-var xc=M.$('xcmp');if(xc)xc.onclick=function(){var t=Math.floor(at()/1000),h=D.P+'cmp/'+D.id+'/a'+D.a+'/t'+t+'/'+encodeURIComponent(D.title.replace(/[\/\\?#%]/g,' '))+'.ts';
- if(AND)xc.href=intent('',h);
+/* "compatible": the film remuxed for any player (video copied when it is H.264, sound to AAC), seekable */
+var xc=M.$('xcmp');if(xc)xc.onclick=function(){var h=D.P+'cmp/'+D.id+'/a'+D.a+'/'+encodeURIComponent(D.title.replace(/[\/\\?#%]/g,' '))+'.ts';
+ if(AND)xc.href=intent('i.position='+at()+';',h);
  else if(IOS)xc.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(location.protocol+'//'+location.host+h);
- else xc.href=D.P+'m3u/'+D.id+'.m3u?c='+D.a+'.'+t;leave()};
+ else xc.href=D.P+'m3u/'+D.id+'.m3u?c='+D.a;leave()};
 var ex=M.$('xpl');if(ex){
  if(IOS)ex.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url);
  else if(!AND)ex.href=D.P+'m3u/'+D.id+'.m3u';
@@ -2063,12 +2062,12 @@ class H(BaseHTTPRequestHandler):
             lib.quiet()
             extra = {'Content-Disposition': "attachment; filename*=UTF-8''%s" % urllib.parse.quote(f['name'])} if qs.get('dl') else {}
             return self.send_file(lib.abspath(f['path']), MIME.get(ext, 'application/octet-stream'), extra)
-        m = re.match(r'^cmp/(\w{12})/a(\d+)/t(\d+)/[^/]*\.ts$', p)
+        m = re.match(r'^cmp/(\w{12})/a(\d+)/[^/]*\.ts$', p)
         if m:                                   # "In a player (compatible)": one continuous remuxed stream
             f = lib.q1('SELECT * FROM files WHERE id=?', (m.group(1),))
             if not f:
                 raise R(404, 'not found')
-            return self.send_compat(f, int(m.group(2)), min(int(m.group(3)), max(0, int(f['dur'] or 0) - 5)))
+            return self.send_compat(f, int(m.group(2)))
         m = re.match(r'^m3u/(\w{12})\.m3u$', p)
         if m:
             f = lib.q1('SELECT * FROM files WHERE id=?', (m.group(1),))
@@ -2076,9 +2075,9 @@ class H(BaseHTTPRequestHandler):
                 raise R(404, 'not found')
             host = self.headers.get('Host') or 'localhost'
             url = 'http://%s%sf/%s/%s' % (host, P, f['id'], urllib.parse.quote(f['name']))
-            cm = re.match(r'^(\d+)\.(\d+)$', qs.get('c', ''))   # "compatible": the continuous stream
+            cm = re.match(r'^(\d+)$', qs.get('c', ''))   # "compatible": the remuxed stream of that audio track
             if cm:
-                url = 'http://%s%scmp/%s/a%s/t%s/%s.ts' % (host, P, f['id'], cm.group(1), cm.group(2), urllib.parse.quote(f['id']))
+                url = 'http://%s%scmp/%s/a%s/%s.ts' % (host, P, f['id'], cm.group(1), urllib.parse.quote(f['id']))
             body = '#EXTM3U\n#EXTINF:%d,%s\n%s\n' % (int(f['dur']), lib.title_of(f['name']), url)
             raise R(200, body.encode(), 'audio/x-mpegurl', {'Content-Disposition': "attachment; filename*=UTF-8''%s.m3u" % urllib.parse.quote(lib.title_of(f['name']))})
         m = re.match(r'^sub/(\w{12})/([\w]+)\.vtt$', p)
@@ -2122,34 +2121,46 @@ class H(BaseHTTPRequestHandler):
             raise R(503, 'segment not ready', 'text/plain', {'Retry-After': '2'})
         self.send_file(fp, 'video/mp2t')
 
-    def send_compat(self, f, a, t):
-        self.send_response(200)
+    def send_compat(self, f, a):
+        """The whole film as one MPEG-TS of an estimated size. A Range request is turned into a time (offset / size
+        x duration) and ffmpeg starts there with the real timestamps (-copyts), so players can seek: they jump by
+        bytes and check the timestamps they land on."""
+        size, dur = play.compat_size(f), max(1.0, f['dur'] or 1.0)
+        a0, b0, code = 0, size - 1, 200
+        m = re.match(r'bytes=(\d*)-(\d*)', self.headers.get('Range') or '')
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                a0 = int(m.group(1))
+                b0 = min(int(m.group(2)) if m.group(2) else size - 1, size - 1)
+            else:
+                a0 = max(0, size - int(m.group(2)))
+            if a0 >= size:
+                raise R(416, b'', headers={'Content-Range': 'bytes */%d' % size})
+            code = 206
+        self.send_response(code)
         self.send_header('Content-Type', 'video/mp2t')
+        self.send_header('Accept-Ranges', 'bytes')
+        self.send_header('Content-Length', str(b0 - a0 + 1))
+        if code == 206:
+            self.send_header('Content-Range', 'bytes %d-%d/%d' % (a0, b0, size))
         self.send_header('Cache-Control', 'no-store')
-        self.send_header('Connection', 'close')
         self.end_headers()
-        self.close_connection = True
         if self.command == 'HEAD':
             return
-        proc = subprocess.Popen(play.compat_cmd(f, a, t), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL)
-        COMPAT[proc.pid] = f['id']
+        self.close_connection = True            # a short stream (the size is only an estimate) must end the connection
+        st = play.compat_stream(f, a, a0, size)
+        pos, left = a0, b0 - a0 + 1
         try:
-            while True:
-                chunk = proc.stdout.read(1 << 16)
-                if not chunk:
+            while left > 0:
+                chunk = st.read(pos, min(1 << 16, left))
+                if not chunk:                   # end of the film, or this part has left the window
                     break
                 self.wfile.write(chunk)
+                pos += len(chunk)
+                left -= len(chunk)
                 lib.quiet()
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass                                # the player closed it (stop, seek, back)
-        finally:
-            COMPAT.pop(proc.pid, None)
-            try:
-                proc.kill()
-                proc.wait(5)
-            except Exception:
-                pass
 
     def send_file(self, fp, ctype, extra=None):
         try:
