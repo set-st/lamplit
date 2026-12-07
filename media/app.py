@@ -2,7 +2,7 @@
 direct play when the browser can, on-demand HLS transcoding otherwise, and "open in an external player"."""
 import gzip, json, os, re, signal, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import lib, play
+import lib, meta, play
 
 P = '/movies/'
 PORT = int(os.environ.get('PORT', '8096'))
@@ -55,6 +55,63 @@ TEXT = {
                  'Название пустое, занято или содержит недопустимые символы'),
     'bad_value': ('Неправильне число', 'Not a number', 'Неверное число'),
     'saved': ('Збережено', 'Saved', 'Сохранено'),
+    'edit_meta': ('Редагувати опис', 'Edit description', 'Редактировать описание'),
+    'meta_h': ('Опис відео', 'Video description', 'Описание видео'),
+    'k_movie': ('Фільм', 'Movie', 'Фильм'),
+    'k_tv': ('Серія серіалу', 'TV episode', 'Серия сериала'),
+    'f_kind': ('Тип', 'Type', 'Тип'),
+    'f_title': ('Назва', 'Title', 'Название'),
+    'f_otitle': ('Оригінальна назва', 'Original title', 'Оригинальное название'),
+    'f_year': ('Рік', 'Year', 'Год'),
+    'f_genres': ('Жанри (через кому)', 'Genres (comma separated)', 'Жанры (через запятую)'),
+    'f_overview': ('Опис', 'Overview', 'Описание'),
+    'f_show': ('Назва серіалу', 'Series title', 'Название сериала'),
+    'f_season': ('Сезон', 'Season', 'Сезон'),
+    'f_episode': ('Серія', 'Episode', 'Серия'),
+    'f_ep_title': ('Назва серії', 'Episode title', 'Название серии'),
+    'f_directors': ('Режисери чи автори (через кому)', 'Directors or creators (comma separated)', 'Режиссёры или авторы (через запятую)'),
+    'f_cast': ('Акторський склад: по одному в рядку, «Ім\u02bcя — роль»', 'Cast: one per line, "Name — role"', 'Актёры: по одному в строке, «Имя — роль»'),
+    'tmdb_h': ('Пошук на TMDB', 'Search TMDB', 'Поиск на TMDB'),
+    'tmdb_find': ('Шукати на TMDB', 'Search TMDB', 'Искать на TMDB'),
+    'tmdb_nokey': ('Щоб шукати на TMDB, додайте ключ API в налаштуваннях.', 'To search TMDB, add an API key in Settings.',
+                   'Чтобы искать на TMDB, добавьте ключ API в настройках.'),
+    'tmdb_none': ('Нічого не знайдено. Спробуйте іншу назву чи без року.', 'Nothing found. Try another title or no year.',
+                  'Ничего не найдено. Попробуйте другое название или без года.'),
+    'tmdb_pick': ('Оберіть результат: поля нижче заповняться, перевірте їх і збережіть.', 'Pick a result: the fields below are filled in, check them and save.',
+                  'Выберите результат: поля ниже заполнятся, проверьте их и сохраните.'),
+    'tmdb_filled': ('Заповнено з TMDB. Перевірте й збережіть.', 'Filled in from TMDB. Check and save.', 'Заполнено с TMDB. Проверьте и сохраните.'),
+    'tmdb_err': ('Помилка TMDB', 'TMDB error', 'Ошибка TMDB'),
+    'series_all': ('Застосувати й до інших серій цього серіалу в папці (сезон і серія з імен файлів, назви серій з TMDB)',
+                   'Apply to the other episodes of this series in the folder too (season and episode from file names, episode titles from TMDB)',
+                   'Применить и к другим сериям этого сериала в папке (сезон и серия из имён файлов, названия серий с TMDB)'),
+    'meta_saved_n': ('Опис збережено; оновлено інших серій: %d', 'Description saved; other episodes updated: %d', 'Описание сохранено; обновлено других серий: %d'),
+    'meta_del': ('Видалити опис', 'Delete description', 'Удалить описание'),
+    'meta_del_q': ('Видалити опис цього відео? Файл не чіпається.', 'Delete the description of this video? The file stays.',
+                   'Удалить описание этого видео? Файл не трогается.'),
+    'cast': ('У ролях', 'Cast', 'В ролях'),
+    'directors': ('Режисер', 'Director', 'Режиссёр'),
+    'creators': ('Автори', 'Created by', 'Авторы'),
+    'genres': ('Жанри', 'Genres', 'Жанры'),
+    'series': ('Серіал', 'Series', 'Сериал'),
+    'people': ('Люди', 'People', 'Люди'),
+    'cancel': ('Скасувати', 'Cancel', 'Отмена'),
+    'n_eps': ('серій: %d', 'episodes: %d', 'серий: %d'),
+    'tmdb_key': ('Ключ TMDB API', 'TMDB API key', 'Ключ TMDB API'),
+    'tmdb_help': ('Потрібен лише для кнопки «Шукати на TMDB» у формі опису відео; без нього описи можна вводити вручну. '
+                  'Як отримати ключ (безкоштовно): <a href="https://developer.themoviedb.org/docs/getting-started" target="_blank" rel="noopener">developer.themoviedb.org/docs/getting-started</a>. '
+                  'Підходить «API Key» або «API Read Access Token».',
+                  'Only needed for the "Search TMDB" button in the video description form; without it descriptions can be typed in by hand. '
+                  'How to get a key (free): <a href="https://developer.themoviedb.org/docs/getting-started" target="_blank" rel="noopener">developer.themoviedb.org/docs/getting-started</a>. '
+                  'Either the "API Key" or the "API Read Access Token" works.',
+                  'Нужен только для кнопки «Искать на TMDB» в форме описания видео; без него описания можно вводить вручную. '
+                  'Как получить ключ (бесплатно): <a href="https://developer.themoviedb.org/docs/getting-started" target="_blank" rel="noopener">developer.themoviedb.org/docs/getting-started</a>. '
+                  'Подходит «API Key» или «API Read Access Token».'),
+    'tmdb_note': ('Цей продукт використовує TMDB API, але не схвалений і не сертифікований TMDB.',
+                  'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+                  'Этот продукт использует TMDB API, но не одобрен и не сертифицирован TMDB.'),
+    'key_ok': ('Ключ збережено й він працює', 'Key saved, it works', 'Ключ сохранён и работает'),
+    'key_bad': ('Ключ збережено, але TMDB його не приймає: %s', 'Key saved, but TMDB does not accept it: %s', 'Ключ сохранён, но TMDB его не принимает: %s'),
+    'key_none': ('Ключ видалено', 'Key removed', 'Ключ удалён'),
     'th_other': ('Інше прев\u02bcю', 'Another preview', 'Другое превью'),
     'th_here': ('Прев\u02bcю з цього кадру', 'Preview from this frame', 'Превью из этого кадра'),
     'th_pick': ('Вибрати прев\u02bcю…', 'Choose preview…', 'Выбрать превью…'),
@@ -377,6 +434,22 @@ select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 #wt{max-width:1280px;margin:0 auto;padding:10px}
 #wt h1{font-size:20px;margin:10px 0 4px;word-wrap:break-word}
 .tools{margin:8px 0}
+.meta{margin:8px 0 4px;font-size:14px;line-height:1.55}
+.meta .ln{color:#aaa}.meta .ln a{color:#3ea6ff}
+.meta p.ov{margin:8px 0;color:#ddd;max-width:900px}
+.chips{margin:6px 0 2px}
+.chips a{display:inline-block;padding:5px 12px;border-radius:16px;background:#272727;margin:3px 4px 3px 0;font-size:13.5px;line-height:1.35}
+.chips a small{color:#aaa;margin-left:4px}
+.chips.pad{padding:0 12px}
+form.ed{padding:8px 12px;max-width:760px}
+form.ed label{display:block;margin:12px 0 4px;color:#aaa;font-size:14px}
+form.ed input[type=text],form.ed textarea,form.ed select{width:100%;box-sizing:border-box}
+form.ed .row{display:-webkit-flex;display:flex}form.ed .row>div{-webkit-flex:1;flex:1;margin-right:8px}form.ed .row>div:last-child{margin-right:0}
+#tres .r{display:-webkit-flex;display:flex;padding:8px;border-radius:8px;background:#1d1d1d;margin:6px 0;cursor:pointer}
+#tres .r:hover{background:#262626}
+#tres .r img,#tres .r i.np{width:46px;height:69px;border-radius:4px;margin-right:10px;-webkit-flex-shrink:0;flex-shrink:0;background:#333;object-fit:cover}
+#tres .r small{display:block;color:#aaa;font-size:12.5px;line-height:1.4;margin-top:2px}
+.tbox{background:#181818;border-radius:10px;padding:10px 12px;margin:10px 0}
 .info{font-size:13px;color:#aaa;line-height:1.6;margin-top:10px;word-wrap:break-word}
 .info b{color:#ddd;font-weight:600}
 .nav2{margin-top:6px}
@@ -573,7 +646,7 @@ def file_card(s, f, sub='', sub_html=None):
         '<span class="dur">%s</span>' % fmt_dur(f['dur']) if f['dur'] else '',
         '<i class="pg"><i style="width:%d%%"></i></i>' % pct if pct else '',
         '<span class="wd">&#10003;</span>' if watched else '',
-        P, f['id'], esc(lib.title_of(f['name'])), sub_html if sub_html is not None else esc(sub))
+        P, f['id'], esc(meta.display_title(f)), sub_html if sub_html is not None else esc(sub))
 
 
 def dir_card(s, d):
@@ -623,6 +696,7 @@ def p_home(h, s, qs):
             body += '<h2>%s</h2>%s' % (T(s, 'continue'), grid(s, cards, 'hrow'))
     roots = sorted(lib.q("SELECT * FROM dirs WHERE parent=''"), key=lambda d: lib.natkey(d['name']))
     body += '<h2>%s</h2>%s' % (T(s, 'folders'), grid(s, [dir_card(s, d) for d in roots]))
+    body += genre_chips(s)
     ids, trs = trs_block(s)
     body += '<div id="trs" data-ids="%s">%s</div>' % (','.join(ids), trs)
     new = lib.q('SELECT * FROM files ORDER BY mtime DESC LIMIT ?', (NEW_PAGE,))
@@ -707,19 +781,25 @@ def p_search(h, s, qs):
     qq = (qs.get('q') or '').strip()
     words = qq.casefold().split()
     res = []
+    ppl = []
     if words:
+        names = {r['fid']: r['n'].casefold() for r in lib.q('SELECT c.fid, group_concat(p.name, \' \') n FROM credits c '
+                                                             'JOIN people p ON p.id=c.pid GROUP BY c.fid')}
         for r in lib.q('SELECT * FROM files'):
-            hay = r['path'].casefold().replace('.', ' ').replace('_', ' ')
+            hay = r['path'].casefold().replace('.', ' ').replace('_', ' ') + ' ' + meta.search_text(r['id']) + ' ' + names.get(r['id'], '')
             if all(w in hay for w in words):
                 res.append(r)
+        ppl = [r for r in lib.q('SELECT * FROM people ORDER BY name') if all(w in r['name'].casefold() for w in words)][:40]
         res.sort(key=lambda f: lib.natkey(f['path']))
     dres = [d for d in lib.q("SELECT * FROM dirs WHERE path!=''") if words and all(w in d['path'].casefold() for w in words)
             and all(w in d['name'].casefold() for w in words)]
     body = '<div class="crumbs"><b>%s: %s</b></div>' % (T(s, 'search'), esc(qq))
+    if ppl:
+        body += '<div class="chips pad">%s</div>' % ''.join('<a href="%sperson/%d">%s</a>' % (P, r['id'], esc(r['name'])) for r in ppl)
     if dres:
         body += grid(s, [dir_card(s, d) for d in sorted(dres, key=lambda d: lib.natkey(d['path']))[:40]])
     body += grid(s, [file_card(s, f, os.path.dirname(f['path'])) for f in res[:300]]) if res else (
-        '' if dres else '<p class="pad muted">%s</p>' % T(s, 'nores'))
+        '' if dres or ppl else '<p class="pad muted">%s</p>' % T(s, 'nores'))
     lib.want_thumbs([f['id'] for f in res[:60] if f['thumb'] == 0])
     return page(s, qq, body, data={'sq': qq})
 
@@ -781,6 +861,170 @@ def cands_json(i):
                        'cur': r['thumb_t'] if r else -1})
 
 
+def meta_block(s, f):
+    """Year, genres, overview, directors and cast under the title of the watch page."""
+    m = meta.get(f['id'])
+    if not m:
+        return ''
+    ln = []
+    if m['kind'] == 'tv' and m['show']:
+        ln.append('%s: <b>%s</b>' % (T(s, 'series'), esc(m['show'])))
+    if m['year']:
+        ln.append('%d' % m['year'])
+    if m['otitle'] and m['otitle'] not in (m['title'], m['show']):
+        ln.append(esc(m['otitle']))
+    if m['genres']:
+        ln.append(', '.join('<a href="%sgenre/%s">%s</a>' % (P, urllib.parse.quote(g), esc(g)) for g in m['genres']))
+    if m['tmdb']:
+        ln.append('<a href="https://www.themoviedb.org/%s/%d" target="_blank" rel="noopener">TMDB</a>' % ('tv' if m['kind'] == 'tv' else 'movie', m['tmdb']))
+    cr = meta.credits(f['id'])
+    dirs = [c for c in cr if c['job'] == 'director']
+    cast = [c for c in cr if c['job'] == 'cast']
+    out = '<div class="meta"><div class="ln">%s</div>' % ' · '.join(ln)
+    if m['overview']:
+        out += '<p class="ov">%s</p>' % esc(m['overview'])
+    if dirs:
+        out += '<div class="ln">%s: %s</div>' % (T(s, 'creators' if m['kind'] == 'tv' else 'directors'), ', '.join(
+            '<a href="%sperson/%d">%s</a>' % (P, c['id'], esc(c['name'])) for c in dirs))
+    if cast:
+        out += '<div class="ln" style="margin-top:6px">%s:</div><div class="chips">%s</div>' % (T(s, 'cast'), ''.join(
+            '<a href="%sperson/%d">%s%s</a>' % (P, c['id'], esc(c['name']), ('<small>%s</small>' % esc(c['role'])) if c['role'] else '')
+            for c in cast))
+    return out + '</div>'
+
+
+def media_cards(s, fids):
+    """Cards for a person or genre page: movies one by one, a series once (its folder) however many episodes."""
+    if not fids:
+        return []
+    rows = []
+    for k in range(0, len(fids), 500):
+        part = fids[k:k + 500]
+        rows += lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(part)), part)
+    movies, shows = [], {}
+    for f in rows:
+        m = meta.get(f['id']) or {}
+        if m.get('kind') == 'tv':
+            shows.setdefault(m.get('tmdb') or m.get('show') or f['dir'], []).append(f)
+        else:
+            movies.append(f)
+    cards = []
+    for key, eps in shows.items():
+        base = os.path.commonpath([e['dir'] for e in eps]) if len(eps) > 1 else eps[0]['dir']
+        d = lib.q1('SELECT * FROM dirs WHERE path=?', (base,))
+        m = meta.get(eps[0]['id']) or {}
+        if d and len(eps) > 1:
+            cards.append(((m.get('show') or '').casefold(), dir_card(s, d)))
+        else:
+            cards += [((m.get('show') or '').casefold(), file_card(s, e, m.get('show') or '')) for e in eps]
+    for f in movies:
+        m = meta.get(f['id']) or {}
+        cards.append((meta.display_title(f).casefold(), file_card(s, f, str(m.get('year') or ''))))
+    cards.sort(key=lambda c: lib.natkey(c[0]))
+    return [c for _, c in cards]
+
+
+def p_person(h, s, pid):
+    pr = meta.person(pid)
+    if not pr:
+        return None
+    body = '<div class="crumbs"><b>%s</b>%s</div>' % (esc(pr['name']), (
+        ' · <a href="https://www.themoviedb.org/person/%d" target="_blank" rel="noopener">TMDB</a>' % pr['tmdb']) if pr['tmdb'] else '')
+    body += grid(s, media_cards(s, meta.files_of_person(pid)))
+    return page(s, pr['name'], body)
+
+
+def p_genre(h, s, name):
+    body = '<div class="crumbs"><a href="%s">%s</a> / <b>%s</b></div>' % (P, T(s, 'genres'), esc(name))
+    body += grid(s, media_cards(s, meta.files_of_genre(name)))
+    return page(s, name, body)
+
+
+def genre_chips(s):
+    gs = meta.all_genres()
+    if not gs:
+        return ''
+    return '<h2>%s</h2><div class="chips pad">%s</div>' % (T(s, 'genres'), ''.join(
+        '<a href="%sgenre/%s">%s<small>%d</small></a>' % (P, urllib.parse.quote(g), esc(g), n) for g, n in gs))
+
+
+def p_edit(h, s, i, qs):
+    f = lib.q1('SELECT * FROM files WHERE id=?', (i,))
+    if not f:
+        return None
+    d = meta.form_of(i)
+    g = meta.guess(f)
+    have = bool(meta.get(i))
+    if not have:                     # an empty form starts from what the file name says
+        d.update(kind=g['kind'], title=g['title'] if g['kind'] == 'movie' else '', year=g['year'] or '',
+                 show=g['title'] if g['kind'] == 'tv' else '', season=g['season'] or '', episode=g['episode'] or '')
+    v = lambda k: esc(str(d.get(k) if d.get(k) is not None else ''))
+    people = {p['name']: p['tmdb'] for p in d['cast'] + d['directors'] if p.get('tmdb')}
+    tv = d['kind'] == 'tv'
+    srch = ('<div class="tbox"><b>%s</b><div class="row" style="margin-top:8px"><div style="-webkit-flex:3;flex:3"><input type="text" id="tq" value="%s"></div>'
+            '<div><input type="text" id="ty" value="%s" placeholder="%s"></div></div>'
+            '<p><a class="btn red" href="#" id="tgo">%s</a></p><p class="muted" id="tst"></p><div id="tres"></div></div>') % (
+        T(s, 'tmdb_h'), esc(g['title']), g['year'] or '', T(s, 'f_year'), T(s, 'tmdb_find')) if meta.key() else \
+        '<p class="tbox muted">%s <a href="%ssettings">%s</a></p>' % (T(s, 'tmdb_nokey'), P, T(s, 'settings'))
+    body = ('<div class="crumbs"><a href="%swatch/%s">%s</a> / <b>%s</b></div>'
+            '<form class="ed" method="post" action="%sapi/meta_save"><input type="hidden" name="id" value="%s">'
+            '<input type="hidden" name="tmdb" id="m_tmdb" value="%s"><input type="hidden" name="people" id="m_people" value="%s">'
+            '<p class="muted" style="margin:0">%s</p>%s'
+            '<label>%s</label><select class="btn" name="kind" id="m_kind"><option value="movie"%s>%s</option><option value="tv"%s>%s</option></select>'
+            '<div id="tvf"%s><div class="row"><div><label>%s</label><input type="text" name="show" id="m_show" value="%s"></div></div>'
+            '<div class="row"><div><label>%s</label><input type="text" name="season" id="m_season" value="%s"></div>'
+            '<div><label>%s</label><input type="text" name="episode" id="m_episode" value="%s"></div></div>'
+            '<label>%s</label><input type="text" name="ep_title" id="m_ep_title" value="%s"></div>'
+            '<div class="row"><div style="-webkit-flex:3;flex:3"><label>%s</label><input type="text" name="title" id="m_title" value="%s"></div>'
+            '<div><label>%s</label><input type="text" name="year" id="m_year" value="%s"></div></div>'
+            '<label>%s</label><input type="text" name="otitle" id="m_otitle" value="%s">'
+            '<label>%s</label><input type="text" name="genres" id="m_genres" value="%s">'
+            '<label>%s</label><textarea name="overview" id="m_overview" rows="5">%s</textarea>'
+            '<label>%s</label><input type="text" name="directors" id="m_directors" value="%s">'
+            '<label>%s</label><textarea name="cast" id="m_cast" rows="8">%s</textarea>'
+            '<label id="sall"%s><input type="checkbox" name="series" value="1"%s> %s</label>'
+            '<p style="margin-top:14px"><button class="btn red">%s</button> <a class="btn" href="%swatch/%s">%s</a></p></form>') % (
+        P, i, esc(meta.display_title(f)), T(s, 'edit_meta'), P, i, d['tmdb'] or '', esc(json.dumps(people, ensure_ascii=False)),
+        esc(f['path']), srch,
+        T(s, 'f_kind'), '' if tv else ' selected', T(s, 'k_movie'), ' selected' if tv else '', T(s, 'k_tv'),
+        '' if tv else ' style="display:none"', T(s, 'f_show'), v('show'), T(s, 'f_season'), v('season'), T(s, 'f_episode'), v('episode'),
+        T(s, 'f_ep_title'), v('ep_title'),
+        T(s, 'f_title'), v('title'), T(s, 'f_year'), v('year'), T(s, 'f_otitle'), v('otitle'),
+        T(s, 'f_genres'), esc(', '.join(d['genres'])), T(s, 'f_overview'), v('overview'),
+        T(s, 'f_directors'), esc(', '.join(p['name'] for p in d['directors'])),
+        T(s, 'f_cast'), esc('\n'.join(p['name'] + ((' — ' + p['role']) if p.get('role') else '') for p in d['cast'])),
+        '' if tv else ' style="display:none"', '' if have else ' checked', T(s, 'series_all'),
+        T(s, 'save'), P, i, T(s, 'cancel'))
+    if have:
+        body += ('<form class="ed" method="post" action="%sapi/meta_del"><input type="hidden" name="id" value="%s">'
+                 '<button class="btn" onclick="return confirm(\'%s\')">%s</button></form>') % (P, i, esc(T(s, 'meta_del_q')), T(s, 'meta_del'))
+    js = r'''<script>(function(){var M=window.M$,D=window.D;function $(i){return M.$(i)}
+var kd=$('m_kind');function kshow(){var tv=kd.value=='tv';$('tvf').style.display=tv?'':'none';$('sall').style.display=tv?'':'none'}kd.onchange=kshow;
+function put(k,v){var e=$('m_'+k);if(e)e.value=(v===null||v===undefined)?'':v}
+function fill(d){kd.value=d.kind;kshow();put('tmdb',d.tmdb);put('title',d.title);put('otitle',d.otitle);put('year',d.year||'');
+ put('genres',(d.genres||[]).join(', '));put('overview',d.overview);if(d.kind=='tv'){put('show',d.show);if(d.ep_title)put('ep_title',d.ep_title)}
+ var ppl={},c=[],i;for(i=0;i<d.cast.length;i++){c.push(d.cast[i].name+(d.cast[i].role?' — '+d.cast[i].role:''));ppl[d.cast[i].name]=d.cast[i].tmdb}
+ var ds=[];for(i=0;i<d.directors.length;i++){ds.push(d.directors[i].name);ppl[d.directors[i].name]=d.directors[i].tmdb}
+ put('cast',c.join('\n'));put('directors',ds.join(', '));put('people',JSON.stringify(ppl))}
+function esc(t){var e=document.createElement('div');e.appendChild(document.createTextNode(t||''));return e.innerHTML}
+var go=$('tgo'),st=$('tst'),res=$('tres'),found=[];
+if(go)go.onclick=function(e){e.preventDefault();st.innerHTML='…';res.innerHTML='';
+ M.xhr('GET',D.P+'api/tmdb_search?q='+encodeURIComponent($('tq').value)+'&y='+encodeURIComponent($('ty').value)+'&k='+kd.value,null,function(code,t){
+  var r={};try{r=JSON.parse(t)}catch(x){}if(code!=200){st.innerHTML=D.t.tmdb_err+': '+esc(r.err||code);return}
+  found=r.items||[];if(!found.length){st.innerHTML=D.t.tmdb_none;return}st.innerHTML=D.t.tmdb_pick;var h='';
+  for(var i=0;i<found.length;i++){var x=found[i];h+='<div class="r" data-i="'+i+'">'+(x.poster?'<img src="'+x.poster+'" alt="">':'<i class="np"></i>')+
+   '<div><b>'+esc(x.title)+'</b>'+(x.year?' ('+x.year+')':'')+'<small>'+(x.kind=='tv'?D.t.k_tv_s:D.t.k_movie)+(x.otitle&&x.otitle!=x.title?' · '+esc(x.otitle):'')+'</small><small>'+esc(x.overview)+'</small></div></div>'}
+  res.innerHTML=h})};
+if(res)res.onclick=function(e){var n=e.target;while(n&&n!=res&&!n.getAttribute('data-i'))n=n.parentNode;if(!n||n==res)return;
+ var x=found[+n.getAttribute('data-i')];st.innerHTML='…';
+ M.xhr('GET',D.P+'api/tmdb_get?k='+x.kind+'&id='+x.id+'&s='+encodeURIComponent($('m_season').value)+'&e='+encodeURIComponent($('m_episode').value),null,function(code,t){
+  var r={};try{r=JSON.parse(t)}catch(y){}if(code!=200){st.innerHTML=D.t.tmdb_err+': '+esc(r.err||code);return}
+  fill(r);res.innerHTML='';st.innerHTML=D.t.tmdb_filled;window.scrollTo(0,$('m_kind').getBoundingClientRect().top+window.pageYOffset-80)})};
+})();</script>'''
+    data = {'t': {k: T(s, k) for k in ('tmdb_err', 'tmdb_none', 'tmdb_pick', 'tmdb_filled', 'k_movie')} | {'k_tv_s': T(s, 'series')}}
+    return page(s, T(s, 'edit_meta'), body, data=data, scripts=js)
+
+
 def p_watch(h, s, i, qs):
     f = lib.q1('SELECT * FROM files WHERE id=?', (i,))
     if not f:
@@ -793,7 +1037,7 @@ def p_watch(h, s, i, qs):
     pos = POS().get(f['id']) or {}
     start = 0 if pos.get('w') else pos.get('p', 0)
     prev, nxt = siblings(f)
-    title = lib.title_of(f['name'])
+    title = meta.display_title(f)
     mime = codec_mime(f)
 
     def lbl(x):
@@ -817,7 +1061,8 @@ def p_watch(h, s, i, qs):
         '<a class="btn" href="%swatch/%s">%s &#9654;</a>' % (P, nxt, T(s, 'next')) if nxt else '',
         '<label class="btn"><input type="checkbox" id="ap"%s> %s</label>' % (' checked' if s['ap'] == '1' else '', T(s, 'autoplay')) if nxt else '',
         '<a class="btn" href="#" id="wbtn" data-w="%d">%s</a>' % (0 if pos.get('w') else 1, T(s, 'mark_u') if pos.get('w') else T(s, 'mark_w')),
-        '<a class="btn" href="#" id="thpick">%s</a><a class="btn rth" href="#" data-m="here">%s</a>' % (T(s, 'th_pick'), T(s, 'th_here'))))
+        '<a class="btn" href="#" id="thpick">%s</a><a class="btn rth" href="#" data-m="here">%s</a>' % (T(s, 'th_pick'), T(s, 'th_here')),
+        '<a class="btn" href="%sedit/%s">&#9998; %s</a>' % (P, f['id'], T(s, 'edit_meta'))))
     fname = urllib.parse.quote(f['name'])
     body = ('<div id="wt"><div id="pw"><video id="v" controls preload="none" webkit-playsinline playsinline poster="%s"></video>'
             '<div id="pmsg"></div><div id="pwait"></div></div>%s<h1>%s</h1>'
@@ -825,10 +1070,10 @@ def p_watch(h, s, i, qs):
             '<div class="tools"><a class="btn red" id="xpl" href="%sm3u/%s.m3u">&#9654; %s</a>'
             '<a class="btn" id="xvlc" href="#">%s</a><a class="btn" id="xlink" href="#">%s</a>'
             '<a class="btn" href="%sf/%s/%s?dl=1" download>&#8595; %s</a></div>'
-            '<div class="tools nav2">%s</div>%s</div>') % (
+            '%s%s<div class="tools nav2">%s</div>%s</div>') % (
         (P + 'th/%s.jpg' % f['id']) if f['thumb'] == 1 else '', crumbs(s, f['dir'], True), esc(title),
         T(s, 'quality'), qopts, asel, csel, P, f['id'], T(s, 'ext_player'), T(s, 'vlc'), T(s, 'link'), P, f['id'], fname,
-        T(s, 'download'), navb, info)
+        T(s, 'download'), ('<p style="color:#3ea6ff;margin:8px 0">%s</p>' % esc(qs['msg'])) if qs.get('msg') else '', meta_block(s, f), navb, info)
     wjs = r'''<script>(function(){var b=M$.$('wbtn');if(b)b.onclick=function(e){e.preventDefault();var w=b.getAttribute('data-w');
 M$.xhr('POST',D.P+'api/watched',M$.enc({id:D.id,w:w,d:Math.floor(D.dur||0)}),function(){location.reload()})};
 /* regenerate the preview: other frames, or exactly the frame on screen */
@@ -902,6 +1147,12 @@ def p_settings(h, s, qs):
     body += ('<form class="set" method="post" action="%sapi/exclude"><label>%s</label><p class="muted" style="margin:4px 0">%s</p>'
              '<textarea name="ex" rows="6" style="width:100%%">%s</textarea><p><button class="btn">%s</button></p></form>') % (
         P, T(s, 'exclude'), T(s, 'exclude_help'), esc('\n'.join(lib.CFG['exclude'])), T(s, 'save'))
+    # TMDB key
+    body += ('<form class="set" method="post" action="%sapi/tmdb_key"><label>%s</label>'
+             '<input type="text" name="key" value="%s" style="width:100%%;box-sizing:border-box" autocomplete="off" spellcheck="false">'
+             '<p class="muted" style="font-size:13px;margin:6px 0">%s</p><p><button class="btn">%s</button></p>'
+             '<p class="muted" style="font-size:12px">%s</p></form>') % (
+        P, T(s, 'tmdb_key'), esc(lib.CFG.get('tmdb_key') or ''), T(s, 'tmdb_help'), T(s, 'save'), T(s, 'tmdb_note'))
     # library status and rescan
     body += ('<div class="set"><label>%s</label><p>%s<br><span class="muted">%s: %s%s</span></p>'
              '<form method="post" action="%sapi/rescan" style="display:inline"><button class="btn red">%s</button></form>'
@@ -1003,7 +1254,7 @@ def activity_html(s):
             T(s, 'act_thumb'), T(s, 'left'), st['thumb_left'], 100 - 100 * st['thumb_left'] // tot))
     for a in play.activity():
         f = lib.q1('SELECT * FROM files WHERE id=?', (a['id'],))
-        name = lib.title_of(f['name']) if f else a['id']
+        name = meta.display_title(f) if f else a['id']
         rows.append('<div class="ar"><a href="%swatch/%s"><b>%s</b></a><small>%s %dp · %s / %s%s</small><span class="pb"><i style="width:%d%%"></i></span></div>' % (
             P, a['id'], esc(name), T(s, 'act_tr'), a['q'], fmt_dur(a['done'] * play.SEG), fmt_dur(a['total'] * play.SEG),
             ((' · ' + T(s, 'act_paused')) if a['paused'] else '') +
@@ -1092,6 +1343,31 @@ class H(BaseHTTPRequestHandler):
             self.html(p_watch(self, s, m.group(1), qs))
         if p == 'settings':
             self.html(p_settings(self, s, qs))
+        m = re.match(r'^edit/(\w{12})$', p)
+        if m:
+            self.html(p_edit(self, s, m.group(1), qs))
+        m = re.match(r'^person/(\d+)$', p)
+        if m:
+            self.html(p_person(self, s, int(m.group(1))))
+        if p.startswith('genre/'):
+            self.html(p_genre(self, s, p[6:]))
+        if p == 'api/tmdb_search':
+            try:
+                y = int(qs.get('y') or 0)
+            except ValueError:
+                y = 0
+            try:
+                items = meta.search((qs.get('q') or '').strip(), y, qs.get('k', 'movie'), s['lg'])
+            except meta.TmdbError as e:
+                raise R(502, json.dumps({'err': str(e)}), 'application/json')
+            raise R(200, json.dumps({'items': items}), 'application/json')
+        if p == 'api/tmdb_get':
+            try:
+                d = meta.details(qs.get('k', 'movie'), int(qs.get('id') or 0), s['lg'], int(qs.get('s') or 0) if (qs.get('s') or '').isdigit() else 0,
+                                 int(qs.get('e') or 0) if (qs.get('e') or '').isdigit() else 0)
+            except meta.TmdbError as e:
+                raise R(502, json.dumps({'err': str(e)}), 'application/json')
+            raise R(200, json.dumps(d), 'application/json')
         if p == 'settings/browse':
             self.html(p_browse(self, s, qs))
         if p == 'who':
@@ -1319,6 +1595,49 @@ class H(BaseHTTPRequestHandler):
             lib.save_config()
             threading.Thread(target=play.prune, daemon=True).start()
             raise back(T(s, 'saved'))
+        if p == 'api/meta_save':
+            i = f.get('id', '')
+            if not re.match(r'^\w{12}$', i) or not lib.q1('SELECT 1 FROM files WHERE id=?', (i,)):
+                raise R(404, 'no file')
+            try:
+                ppl = json.loads(f.get('people') or '{}')
+            except ValueError:
+                ppl = {}
+            num = lambda k: int(f.get(k)) if (f.get(k) or '').strip().isdigit() else 0
+            cast = []
+            for line in (f.get('cast') or '').splitlines():
+                parts = re.split(r'\s+[—–-]\s+|\s*[—–]\s*', line.strip(), maxsplit=1)
+                name, role = parts[0].strip(), (parts[1].strip() if len(parts) > 1 else '')
+                if name:
+                    cast.append({'name': name, 'role': role, 'tmdb': ppl.get(name, 0)})
+            data = {'kind': 'tv' if f.get('kind') == 'tv' else 'movie', 'title': f.get('title', ''), 'otitle': f.get('otitle', ''),
+                    'year': num('year'), 'genres': (f.get('genres') or '').split(','), 'overview': f.get('overview', ''),
+                    'show': f.get('show', ''), 'season': num('season'), 'episode': num('episode'), 'ep_title': f.get('ep_title', ''),
+                    'tmdb': num('tmdb'), 'cast': cast,
+                    'directors': [{'name': x.strip(), 'tmdb': ppl.get(x.strip(), 0)} for x in (f.get('directors') or '').split(',') if x.strip()]}
+            if data['kind'] == 'movie':
+                data.update(show='', season=0, episode=0, ep_title='')
+            meta.save(i, data)
+            n = meta.apply_series(i, data, s['lg']) if data['kind'] == 'tv' and f.get('series') == '1' else -1
+            note = T(s, 'meta_saved_n') % n if n >= 0 else T(s, 'saved')
+            raise R(303, b'', headers={'Location': P + 'watch/' + i + '?msg=' + urllib.parse.quote(note)})
+        if p == 'api/meta_del':
+            i = f.get('id', '')
+            if re.match(r'^\w{12}$', i):
+                meta.remove(i)
+            raise R(303, b'', headers={'Location': P + 'watch/' + i})
+        if p == 'api/tmdb_key':
+            lib.CFG['tmdb_key'] = (f.get('key') or '').strip()
+            lib.save_config()
+            if not lib.CFG['tmdb_key']:
+                note = T(s, 'key_none')
+            else:
+                try:
+                    meta._get('configuration', s['lg'])
+                    note = T(s, 'key_ok')
+                except meta.TmdbError as e:
+                    note = T(s, 'key_bad') % e
+            raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(note)})
         if p == 'api/cands':
             i = f.get('id', '')
             if not re.match(r'^\w{12}$', i) or not lib.start_cands(i, f.get('more') == '1'):

@@ -57,7 +57,9 @@ Everything runs with one command via Docker Compose on a home Linux server.
 
 **Movies** (`/movies/`): your own movie and TV folders for the same browsers ([how it works](docs/movies.md))
 - the folders of your disks with 2×2 collages and a preview frame from the middle of each video, picked to be neither
-  too dark nor too bright; readable names from file names (no metadata from the internet), episode badges, natural sorting;
+  too dark nor too bright; readable names from file names, episode badges, natural sorting;
+- descriptions per video or series (title, year, genres, overview, cast) typed in or filled from TMDB on request
+  (GuessIt reads the file name for the search), with pages of a person and a genre;
 - the original file when the browser can play it, otherwise on-demand HLS transcoding to 1080p/720p/480p/360p
   (Intel GPU via VA-API, CPU fallback) with instant seeking; audio track and subtitle choice;
 - "Open in a player" (Android chooser, VLC on iOS, an `.m3u` for computers), link and download;

@@ -1,0 +1,338 @@
+"""Hand-edited descriptions of videos: title, year, genres, overview, cast and directors, kept in the local database.
+The edit form can fill them from TMDB (themoviedb.org, with the key from Settings), the search query comes from the
+file name (GuessIt). Nothing is fetched by itself: only when somebody presses "Search" or "Apply to the series"."""
+import json, os, re, threading, time, urllib.parse, urllib.request
+import lib
+
+try:
+    import guessit as _guessit
+except Exception:          # the image without GuessIt still works: the search query is the readable file name
+    _guessit = None
+
+_lock = threading.RLock()
+lib._db.executescript('''
+CREATE TABLE IF NOT EXISTS meta(
+  fid TEXT PRIMARY KEY, kind TEXT DEFAULT 'movie', title TEXT DEFAULT '', otitle TEXT DEFAULT '', year INTEGER DEFAULT 0,
+  genres TEXT DEFAULT '[]', overview TEXT DEFAULT '', show TEXT DEFAULT '', season INTEGER DEFAULT 0, episode INTEGER DEFAULT 0,
+  ep_title TEXT DEFAULT '', tmdb INTEGER DEFAULT 0, updated REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, tmdb INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS people_tmdb ON people(tmdb);
+CREATE INDEX IF NOT EXISTS people_name ON people(name);
+CREATE TABLE IF NOT EXISTS credits(fid TEXT, pid INTEGER, job TEXT, role TEXT DEFAULT '', ord INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS credits_fid ON credits(fid);
+CREATE INDEX IF NOT EXISTS credits_pid ON credits(pid);
+''')
+
+CACHE = {}                 # fid -> meta row as a dict (all of them: a few thousand at most), for cards and search
+
+
+def _load():
+    with _lock:
+        CACHE.clear()
+        for r in lib.q('SELECT * FROM meta'):
+            CACHE[r['fid']] = _row(r)
+
+
+def _row(r):
+    d = dict(r)
+    d['genres'] = json.loads(d.get('genres') or '[]')
+    return d
+
+
+def get(fid):
+    return CACHE.get(fid)
+
+
+def credits(fid):
+    return [dict(r) for r in lib.q('SELECT c.job, c.role, c.ord, p.id, p.name, p.tmdb FROM credits c JOIN people p ON p.id=c.pid '
+                                   'WHERE c.fid=? ORDER BY c.job DESC, c.ord', (fid,))]
+
+
+def names_of(fid):
+    return ' '.join(r['name'] for r in lib.q('SELECT p.name FROM credits c JOIN people p ON p.id=c.pid WHERE c.fid=?', (fid,)))
+
+
+# ---------------------------------------------------------------- display
+def display_title(f, with_year=False):
+    """Title for cards and pages: the edited one when there is one, else the readable file name."""
+    m = CACHE.get(f['id'])
+    if not m or not (m['title'] or m['show'] or m['ep_title']):
+        return lib.title_of(f['name'])
+    if m['kind'] == 'tv':
+        code = 'S%02dE%02d' % (m['season'], m['episode']) if m['episode'] else ''
+        base = m['show'] or m['title']
+        if m['ep_title']:
+            return '%s%s' % ((code + ' · ') if code else '', m['ep_title'])
+        return ' '.join(x for x in (base, code) if x)
+    t = m['title']
+    return '%s (%d)' % (t, m['year']) if with_year and m['year'] else t
+
+
+def search_text(fid):
+    m = CACHE.get(fid)
+    if not m:
+        return ''
+    return ' '.join([m['title'], m['otitle'], m['show'], m['ep_title'], str(m['year'] or '')] + m['genres']).casefold()
+
+
+# ---------------------------------------------------------------- saving
+def _person(name, tmdb=0):
+    name = name.strip()
+    if tmdb:
+        r = lib.q1('SELECT id, name FROM people WHERE tmdb=?', (tmdb,))
+        if r:
+            if r['name'] != name:
+                lib.ex('UPDATE people SET name=? WHERE id=?', (name, r['id']))
+            return r['id']
+    r = lib.q1('SELECT id, tmdb FROM people WHERE name=? COLLATE NOCASE ORDER BY tmdb DESC LIMIT 1', (name,))
+    if r and (not tmdb or not r['tmdb']):
+        if tmdb:
+            lib.ex('UPDATE people SET tmdb=? WHERE id=?', (tmdb, r['id']))
+        return r['id']
+    with lib._db_lock:
+        cur = lib._db.execute('INSERT INTO people(name, tmdb) VALUES(?, ?)', (name, tmdb or 0))
+        return cur.lastrowid
+
+
+def save(fid, d):
+    """d: kind, title, otitle, year, genres [..], overview, show, season, episode, ep_title, tmdb,
+    cast [{name, role, tmdb}], directors [{name, tmdb}]."""
+    genres = [g.strip() for g in d.get('genres') or [] if g.strip()]
+    row = (fid, d.get('kind') or 'movie', (d.get('title') or '').strip(), (d.get('otitle') or '').strip(), int(d.get('year') or 0),
+           json.dumps(genres, ensure_ascii=False), (d.get('overview') or '').strip(), (d.get('show') or '').strip(),
+           int(d.get('season') or 0), int(d.get('episode') or 0), (d.get('ep_title') or '').strip(), int(d.get('tmdb') or 0), time.time())
+    with _lock, lib._db_lock:
+        lib.ex('INSERT OR REPLACE INTO meta(fid,kind,title,otitle,year,genres,overview,show,season,episode,ep_title,tmdb,updated) '
+               'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', row)
+        lib.ex('DELETE FROM credits WHERE fid=?', (fid,))
+        for job, lst in (('director', d.get('directors') or []), ('cast', d.get('cast') or [])):
+            for k, p in enumerate(lst):
+                if (p.get('name') or '').strip():
+                    lib.ex('INSERT INTO credits(fid,pid,job,role,ord) VALUES(?,?,?,?,?)',
+                           (fid, _person(p['name'], int(p.get('tmdb') or 0)), job, (p.get('role') or '').strip(), k))
+        lib.ex('DELETE FROM people WHERE id NOT IN (SELECT pid FROM credits)')
+        CACHE[fid] = _row(lib.q1('SELECT * FROM meta WHERE fid=?', (fid,)))
+
+
+def remove(fid):
+    with _lock, lib._db_lock:
+        lib.ex('DELETE FROM meta WHERE fid=?', (fid,))
+        lib.ex('DELETE FROM credits WHERE fid=?', (fid,))
+        lib.ex('DELETE FROM people WHERE id NOT IN (SELECT pid FROM credits)')
+        CACHE.pop(fid, None)
+
+
+def form_of(fid):
+    """Everything the edit form shows, as plain data."""
+    m = CACHE.get(fid) or {}
+    cr = credits(fid)
+    return {'kind': m.get('kind', ''), 'title': m.get('title', ''), 'otitle': m.get('otitle', ''), 'year': m.get('year') or '',
+            'genres': m.get('genres', []), 'overview': m.get('overview', ''), 'show': m.get('show', ''),
+            'season': m.get('season') or '', 'episode': m.get('episode') or '', 'ep_title': m.get('ep_title', ''),
+            'tmdb': m.get('tmdb') or 0,
+            'cast': [{'name': c['name'], 'role': c['role'], 'tmdb': c['tmdb']} for c in cr if c['job'] == 'cast'],
+            'directors': [{'name': c['name'], 'tmdb': c['tmdb']} for c in cr if c['job'] == 'director']}
+
+
+# ---------------------------------------------------------------- guessing from the file name
+def guess(f):
+    """{title, year, kind, season, episode} from the file name and its folders."""
+    rel = f['path'].split('/', 1)[-1]
+    out = {'title': lib.title_of(f['name']), 'year': 0, 'kind': 'movie', 'season': 0, 'episode': 0}
+    ep = lib.episode(f['name'])
+    if _guessit:
+        try:
+            g = _guessit.guessit(rel)
+            if g.get('title'):
+                out['title'] = str(g['title'])
+            if isinstance(g.get('year'), int):
+                out['year'] = g['year']
+            if g.get('type') == 'episode':
+                out['kind'] = 'tv'
+                out['season'] = g.get('season') if isinstance(g.get('season'), int) else 0
+                out['episode'] = g.get('episode') if isinstance(g.get('episode'), int) else 0
+        except Exception:
+            pass
+    if ep:                  # our own S01E02 / 1x02 reading is the more reliable one
+        out['kind'], out['season'], out['episode'] = 'tv', ep[0], ep[1]
+        if not _guessit:
+            out['title'] = re.sub(r'\s*\bS\d{1,2}\s?E\d{1,3}\b.*$', '', out['title'], flags=re.I) or lib.dir_title(f['dir'].split('/')[-1])
+    return out
+
+
+# ---------------------------------------------------------------- TMDB
+API = 'https://api.themoviedb.org/3/'
+IMG = 'https://image.tmdb.org/t/p/w92'
+LANG = {'uk': 'uk-UA', 'ru': 'ru-RU', 'en': 'en-US'}
+
+
+def key():
+    return (lib.CFG.get('tmdb_key') or os.environ.get('TMDB_API_KEY') or '').strip()
+
+
+class TmdbError(Exception):
+    pass
+
+
+def _get(path, lang, **params):
+    k = key()
+    if not k:
+        raise TmdbError('no key')
+    params = {a: b for a, b in params.items() if b not in (None, '', 0)}
+    params['language'] = LANG.get(lang, 'en-US')
+    headers = {'Accept': 'application/json', 'User-Agent': 'media-library'}
+    if len(k) > 40:         # a v4 "read access token"
+        headers['Authorization'] = 'Bearer ' + k
+    else:                   # a v3 "API key"
+        params['api_key'] = k
+    req = urllib.request.Request(API + path + '?' + urllib.parse.urlencode(params), headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise TmdbError('401: wrong key' if e.code == 401 else 'HTTP %d' % e.code)
+    except Exception as e:
+        raise TmdbError(str(e)[:120])
+
+
+def _year(s):
+    return int(s[:4]) if s and s[:4].isdigit() else 0
+
+
+def search(query, year, kind, lang):
+    """Up to 12 movies and series, the guessed kind first."""
+    out, seen = [], set()
+    kinds = ['tv', 'movie'] if kind == 'tv' else ['movie', 'tv']
+    for kd in kinds:
+        for y in ([year, 0] if year else [0]):
+            ypar = {'year': y} if kd == 'movie' else {'first_air_date_year': y}
+            res = _get('search/' + kd, lang, query=query, include_adult='false', **ypar).get('results') or []
+            for r in res:
+                if (kd, r['id']) in seen:
+                    continue
+                seen.add((kd, r['id']))
+                out.append({'kind': kd, 'id': r['id'], 'title': r.get('title') or r.get('name') or '',
+                            'otitle': r.get('original_title') or r.get('original_name') or '',
+                            'year': _year(r.get('release_date') or r.get('first_air_date') or ''),
+                            'overview': (r.get('overview') or '')[:220],
+                            'poster': (IMG + r['poster_path']) if r.get('poster_path') else ''})
+            if res:
+                break
+    return out[:12]
+
+
+def details(kind, tid, lang, season=0, episode=0):
+    """Form data of one TMDB movie or series (and the episode, when season/episode are given)."""
+    if kind == 'tv':
+        d = _get('tv/%d' % tid, lang, append_to_response='aggregate_credits')
+        cast = [{'name': c['name'], 'tmdb': c['id'], 'role': ', '.join(x.get('character') or '' for x in c.get('roles') or [] if x.get('character'))[:80]}
+                for c in (d.get('aggregate_credits') or {}).get('cast', [])[:15]]
+        dirs = [{'name': c['name'], 'tmdb': c['id']} for c in d.get('created_by') or []]
+        out = {'kind': 'tv', 'tmdb': tid, 'show': d.get('name') or '', 'title': d.get('name') or '',
+               'otitle': d.get('original_name') or '', 'year': _year(d.get('first_air_date') or ''),
+               'genres': [g['name'] for g in d.get('genres') or []], 'overview': d.get('overview') or '',
+               'cast': cast, 'directors': dirs, 'season': season or '', 'episode': episode or '', 'ep_title': ''}
+        if season and episode:
+            e = episode_names(tid, season, lang).get(episode)
+            if e:
+                out['ep_title'] = e
+        if not out['overview'] and lang != 'en':
+            out['overview'] = _get('tv/%d' % tid, 'en').get('overview') or ''
+        return out
+    d = _get('movie/%d' % tid, lang, append_to_response='credits')
+    cr = d.get('credits') or {}
+    out = {'kind': 'movie', 'tmdb': tid, 'title': d.get('title') or '', 'otitle': d.get('original_title') or '',
+           'year': _year(d.get('release_date') or ''), 'genres': [g['name'] for g in d.get('genres') or []],
+           'overview': d.get('overview') or '', 'show': '', 'season': '', 'episode': '', 'ep_title': '',
+           'cast': [{'name': c['name'], 'tmdb': c['id'], 'role': (c.get('character') or '')[:80]} for c in cr.get('cast', [])[:15]],
+           'directors': [{'name': c['name'], 'tmdb': c['id']} for c in cr.get('crew', []) if c.get('job') == 'Director']}
+    if not out['overview'] and lang != 'en':
+        out['overview'] = _get('movie/%d' % tid, 'en').get('overview') or ''
+    return out
+
+
+_seasons = {}
+
+
+def episode_names(tid, season, lang):
+    """{episode number: title}; a title TMDB has only as a placeholder in this language ("Серія 21") is taken in English."""
+    k = (tid, season, lang)
+    if k not in _seasons:
+        def fetch(lg):
+            try:
+                d = _get('tv/%d/season/%d' % (tid, season), lg)
+                return {e['episode_number']: (e.get('name') or '').strip() for e in d.get('episodes') or []}
+            except TmdbError:
+                return {}
+        names = fetch(lang)
+        if lang != 'en' and any(_GENERIC.match(t) or not t for t in names.values()):
+            en = fetch('en')
+            for n, t in names.items():
+                if (_GENERIC.match(t) or not t) and en.get(n) and not _GENERIC.match(en[n]):
+                    names[n] = en[n]
+        _seasons[k] = {n: ('' if _GENERIC.match(t) else t) for n, t in names.items()}
+    return _seasons[k]
+
+
+_GENERIC = re.compile(r'^(серія|серия|episode|эпизод|епізод)\s*\d+$', re.I)
+
+
+def apply_series(fid, data, lang):
+    """Copy the series part of a saved description to every episode in the same folder tree of the series,
+    each with its own season/episode and (from TMDB, when the series came from there) its episode title.
+    Returns the number of episodes updated."""
+    f = lib.q1('SELECT * FROM files WHERE id=?', (fid,))
+    if not f:
+        return 0
+    # the series folder: the parent of "Season NN" folders, else the file's own folder
+    base = f['dir']
+    if re.match(r'^(season|сезон|s)\s*\d+$', base.split('/')[-1].strip(), re.I) and '/' in base:
+        base = base.rsplit('/', 1)[0]
+    like = re.sub(r'([\\%_])', r'\\\1', base) + '/%'
+    rows = lib.q("SELECT * FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'", (base, like))
+    n = 0
+    for r in rows:
+        if r['id'] == fid:
+            continue
+        g = guess(r)
+        if not g['episode']:
+            continue
+        d = dict(data)
+        d['season'], d['episode'] = g['season'], g['episode']
+        d['ep_title'] = ''
+        if data.get('tmdb') and g['season']:
+            try:
+                d['ep_title'] = episode_names(int(data['tmdb']), g['season'], lang).get(g['episode'], '')
+            except Exception:
+                pass
+        old = CACHE.get(r['id'])
+        if old and old.get('ep_title') and not d['ep_title'] and not data.get('tmdb'):
+            d['ep_title'] = old['ep_title']          # keep a title typed by hand
+        save(r['id'], d)
+        n += 1
+    return n
+
+
+# ---------------------------------------------------------------- browsing by people and genres
+def person(pid):
+    return lib.q1('SELECT * FROM people WHERE id=?', (pid,))
+
+
+def files_of_person(pid):
+    return [r['fid'] for r in lib.q('SELECT DISTINCT fid FROM credits WHERE pid=?', (pid,))]
+
+
+def files_of_genre(name):
+    n = name.casefold()
+    return [fid for fid, m in list(CACHE.items()) if any(g.casefold() == n for g in m['genres'])]
+
+
+def all_genres():
+    c = {}
+    for m in list(CACHE.values()):
+        for g in m['genres']:
+            c[g] = c.get(g, 0) + 1
+    return sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))
+
+
+_load()

@@ -3,9 +3,9 @@
 # Movies: a local video library for any browser
 
 `media/` is a small service that shows the movies and TV shows from your disks as folders with preview frames and
-plays them in any browser, from iOS 8 Safari on an old iPad to current desktop browsers. It uses nothing from the
-internet: no metadata, posters or accounts. What you see is your folder tree, with readable names and a frame picked
-from the middle of each video.
+plays them in any browser, from iOS 8 Safari on an old iPad to current desktop browsers. It needs nothing from the
+internet: what you see is your folder tree, with readable names and a frame picked from the middle of each video.
+Descriptions (title, year, genres, cast) can be added per video, typed in or looked up on TMDB on request.
 
 Address: `http://<server>:8080/movies/`.
 
@@ -16,6 +16,7 @@ Address: `http://<server>:8080/movies/`.
 - [Scanning the library](#scanning-the-library)
 - [Preview frames](#preview-frames)
 - [Names without metadata](#names-without-metadata)
+- [Descriptions (TMDB or by hand)](#descriptions-tmdb-or-by-hand)
 - [Playback: original or transcoded](#playback-original-or-transcoded)
 - [External players](#external-players)
 - [Subtitles and audio tracks](#subtitles-and-audio-tracks)
@@ -34,6 +35,8 @@ Address: `http://<server>:8080/movies/`.
 - Watch page: the player, quality (original or 1080p/720p/480p/360p, never above the source), audio track,
   subtitles, previous/next file in the folder, autoplay of the next one, mark as watched/unwatched, file details.
 - "Open in a player": the original file in VLC, MX Player, mpv, IINA, Infuse etc. Also a plain link and a download.
+- Descriptions: title, year, genres, overview, cast and directors, typed in or filled from TMDB; pages of a person
+  and a genre with their videos.
 - Profiles without passwords ("Who is watching?"), each with its own positions and watched marks.
 - A header indicator with a panel of background work (scanning, analysis, preview frames, transcodes).
 
@@ -97,6 +100,35 @@ when it is ready (`api/thumbs`). Previews are stored in `media-data/thumbs/` (~3
   `[TorrentCouch.com].The.IT.Crowd.S01…Complete.WEB-DL` → "The IT Crowd S01 S02 S03 S04 S05 Complete".
 - Episode badge: `S05E01`, `s02e12`, `1x05`.
 - Sorting is natural (2 before 10). The full path is shown on the watch page.
+
+## Descriptions (TMDB or by hand)
+
+Every video can get a description kept in the local database (`media.db`, tables `meta`, `people`, `credits`):
+title, original title, year, genres, overview, directors (creators for series) and cast with roles; for an episode
+also the series title, season, episode and episode title. Nothing is fetched by itself: the library works without it,
+and TMDB is asked only when you press a button.
+
+- **Watch page → "Edit description"** opens a form. The search box is filled from the file name by
+  [GuessIt](https://github.com/guessit-io/guessit) (title, year, movie or episode, season and episode; our own
+  `S01E02`/`1x02` reading wins for the episode code). "Search TMDB" lists movies and series (the guessed kind first,
+  with the year first, then without it) with small posters; picking one fills the form (in the interface language;
+  an overview missing in that language is taken in English). Everything can be changed or typed in by hand before
+  saving; cast is one per line, `Name — role`.
+- **Series:** with "Apply to the other episodes of this series in the folder" (on by default for the first save), the
+  series part (title, year, genres, overview, creators, cast) is copied to every episode in the series folder (the
+  parent of `Season NN` folders, else the file's folder); season and episode come from each file name, episode titles
+  from TMDB (one request per season; a title TMDB has only as a placeholder like "Серія 21" is taken in English).
+  212 StarGate SG-1 episodes took 16 s.
+- **Shown:** the title on cards and pages (`S05E01 · Enemies (2)` for episodes); on the watch page year, original
+  title, genres, a TMDB link, overview, directors and cast with roles. Genres and people are links: a person page and
+  a genre page list their videos, a series once (its folder) however many episodes. Genres are listed on the home
+  page; search also looks in titles, genres and names, and shows matching people first.
+- **People** are matched by TMDB id, else by name, so the same actor in different videos is one person.
+- The key is set in Settings (or `TMDB_API_KEY`); a v3 "API Key" goes as `api_key`, a v4 "Read Access Token" as a
+  Bearer header. It is checked on saving. Posters in the search results are loaded by the browser from
+  `image.tmdb.org`; previews stay the frames from the videos.
+- Descriptions belong to the file id (its path): rescans and the full rebuild keep them; a moved or renamed file
+  loses its description.
 
 ## Playback: original or transcoded
 
@@ -201,14 +233,17 @@ right away, folders get their previews as you open them.
 
 All under `/movies/`.
 
-**Pages:** `/` · `d/<folder path>` · `watch/<id>[?play=1]` · `search?q=` · `new?o=` (more recent files) · `settings` · `settings/browse?m=src|cache&p=` · `who[?m=1]`
+**Pages:** `/` · `d/<folder path>` · `watch/<id>[?play=1]` · `search?q=` · `new?o=` (more recent files) · `settings` · `settings/browse?m=src|cache&p=` · `who[?m=1]` · `edit/<id>` ·
+`person/<id>` · `genre/<name>`
 
 **Media:** `f/<id>/<name>[?dl=1]` (original, Range) · `hls/<id>/<quality>/a<track>/index.m3u8`, `…/sNNNNN.ts` ·
 `m3u/<id>.m3u` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` · `hls.min.js` · `icon.png`
 
-**API:** GET `api/activity` (count and panel HTML), `api/thumbs?ids=` (ready previews), `api/use?u=` (switch profile);
+**API:** GET `api/activity` (count and panel HTML), `api/thumbs?ids=` (ready previews), `api/use?u=` (switch profile),
+`api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
-`api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, optional `t`)
+`api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, optional `t`),
+`api/meta_save`, `api/meta_del`, `api/tmdb_key`
 
 ## Configuration
 
@@ -220,6 +255,7 @@ POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/reb
 | Do not scan | one per line: a path starting with the source name (`tower_video/appdata`) or a bare folder name skipped everywhere |
 | Cache folder | picked inside `/host` or `/data`; must be writable by the service (uid 1000). Switching stops encoders and deletes the old segments. Only folders named like `<id>-<quality>-a<track>` are ever deleted there |
 | Cache limits | size (GB) and days to keep |
+| TMDB API key | only for the "Search TMDB" button of the description form; checked on saving |
 | Rescan | new/changed/deleted files; also clears the transcoding and subtitle caches |
 | Full rebuild | additionally forgets the analysis and all previews (a few hours to redo) |
 
@@ -251,13 +287,14 @@ Without Intel graphics remove the `devices:` lines of the `media` service; it th
 
 ## Data
 
-`media-data/`: `config.json` (sources, exclusions, cache folder and limits), `media.db` (SQLite: files and folders),
+`media-data/`: `config.json` (sources, exclusions, cache folder and limits), `media.db` (SQLite: files, folders and descriptions),
 `thumbs/`, `cache/` (HLS segments), `subs/`, `profiles.json`, `users/`. Worth a backup: `config.json`, `profiles.json`,
-`users/`; everything else is rebuilt.
+`users/`, `media.db` (descriptions); everything else is rebuilt.
 
 ## Limitations
 
-- No metadata from the internet by design: no posters, descriptions or series grouping beyond folders and names.
+- Descriptions are added per video (or per series folder) on request; there is no automatic matching of the whole
+  library, and no posters (previews are frames from the videos).
 - Image subtitles (PGS/VobSub) are not shown; embedded text subtitles take a while the first time.
 - Transcoding is limited by the CPU's decoding: two 1080p HEVC streams at once are about the maximum here.
 - Damaged AVI files without an index may seek slowly or not at all in transcoding mode.
