@@ -247,6 +247,10 @@ duration) and ffmpeg starts there, with timestamps starting exactly at that time
 a few seconds). The output is kept in a 24 MB window, so a player reading on or probing nearby does not restart
 ffmpeg; a stream nobody reads for 30 s is stopped. Android: an intent with this address; iOS: VLC; computers: an `.m3u`.
 
+On Android "Open in a player" itself switches to this stream when the chosen audio track is Dolby or DTS (AC3,
+E-AC3, DTS, TrueHD): MX Player and the Samsung player cannot play that sound and keep reloading the original.
+"VLC" always gets the original.
+
 ## Subtitles and audio tracks
 
 - **External** `.srt`, `.vtt`, `.ass`, `.ssa` next to the video whose names start with the video's name

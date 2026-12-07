@@ -895,14 +895,18 @@ function at(){var t=v.currentTime||0;if(t<2)t=want||0;return Math.floor(t*1000)}
 function intent(extra,path){return 'intent://'+location.host+(path||D.P+'f/'+D.id+'/'+encodeURIComponent(D.name))+'#Intent;scheme='+location.protocol.replace(':','')+
  ';type=video/*;S.title='+encodeURIComponent(D.title)+';'+extra+'end'}
 /* "compatible": the film remuxed for any player (video copied when it is H.264, sound to AAC), seekable */
-var xc=M.$('xcmp');if(xc)xc.onclick=function(){var h=D.P+'cmp/'+D.id+'/a'+D.a+'/'+encodeURIComponent(D.title.replace(/[\/\\?#%]/g,' '))+'.ts';
+var xc=M.$('xcmp');if(xc)xc.onclick=function(){var h=cmpPath();
  if(AND)xc.href=intent('i.position='+at()+';',h);
  else if(IOS)xc.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(location.protocol+'//'+location.host+h);
  else xc.href=D.P+'m3u/'+D.id+'.m3u?c='+D.a;leave()};
+/* Android players (MX Player, Samsung's) cannot play Dolby / DTS sound: for such a track the plain button gives the
+   compatible stream too; VLC (its own button) plays the original */
+function dolby(){return /^(ac3|eac3|dts|truehd|mlp)$/.test((D.ac||[])[D.a]||'')}
+function cmpPath(){return D.P+'cmp/'+D.id+'/a'+D.a+'/'+encodeURIComponent(D.title.replace(/[\/\\?#%]/g,' '))+'.ts'}
 var ex=M.$('xpl');if(ex){
  if(IOS)ex.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url);
  else if(!AND)ex.href=D.P+'m3u/'+D.id+'.m3u';
- ex.onclick=function(){if(AND)ex.href=intent('i.position='+at()+';');leave()}}
+ ex.onclick=function(){if(AND)ex.href=intent('i.position='+at()+';',dolby()?cmpPath():'');leave()}}
 var vl=M.$('xvlc');if(vl){
  if(IOS)vl.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url);
  else if(!AND)vl.href='vlc://'+url;
@@ -1716,6 +1720,7 @@ if(pk)pk.onclick=function(e){e.preventDefault();shut();gen=0;box=document.create
    pv.innerHTML='<p class="muted" style="margin:6px 0">'+D.t.th_done+'</p><img src="'+u+'" style="width:240px;max-width:100%;border-radius:8px">'})}}
 })();</script>'''
     data = {'id': f['id'], 'name': f['name'], 'title': title, 'dur': f['dur'], 'qs': qsl, 'a': a0, 'mime': mime,
+            'ac': [x.get('codec') or '' for x in (json.loads(f['tracks'] or '{}').get('audio') or [])],
             'pref': s['q'], 'pos': start if start > 5 else 0, 'next': nxt, 'prev': prev, 'autoplay': qs.get('play') == '1',
             't': {k: T(s, k) for k in ('prep', 'loading', 'err', 'retry', 'orig_fail', 'orig_no', 'th_done', 'th_pick_h', 'th_more', 'th_wait', 'resume')} | {'copy': T(s, 'copy_hint')}}
     return page(s, title, body, data=data, scripts='<script>%s</script>%s' % (PLAYER_JS, wjs))
