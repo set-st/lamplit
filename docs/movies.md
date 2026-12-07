@@ -120,7 +120,7 @@ anyway, the player switches to transcoding at the same position by itself.
 - A request for a segment the running encoder will not reach soon (more than 4 ahead, or behind its start) restarts
   it there. A far seek in a 1080p HEVC 10-bit episode returns the segment in ~4 s.
 - The encoder is paused (SIGSTOP) when it is more than 3 minutes ahead of the viewer and continues when the viewer
-  comes within 2.5 minutes. It is stopped after 10 minutes without requests (2 minutes once the end is done).
+  comes within 2.5 minutes. It is stopped after 3 minutes without requests (2 minutes once the end is done); the activity panel shows when.
 - Video: H.264 High, level 4.1, bitrate 5 / 2.8 / 1.4 / 0.8 Mbit/s for 1080p / 720p / 480p / 360p, scaled by the
   display aspect ratio. Encoded on the Intel GPU (VA-API `h264_vaapi`) when it works, else `libx264 veryfast`.
   Decoding is on the CPU: HEVC 10-bit 1080p → 720p runs at about 3× real time on the i5-4590T.

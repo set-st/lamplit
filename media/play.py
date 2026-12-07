@@ -228,6 +228,10 @@ def job(f, q, a):
         return j
 
 
+IDLE_STOP = 180     # seconds without segment requests before an encoder is stopped (viewer paused or left)
+DONE_STOP = 120     # the same once the end of the video is ready
+
+
 def watchdog():
     while True:
         time.sleep(15)
@@ -236,7 +240,7 @@ def watchdog():
                 idle = time.time() - j.touched
                 if j.alive():
                     j.pace()
-                if idle > 600 or (idle > 120 and not j.paused and j.alive() and j.produced() >= nsegs(j.f['dur']) - 1):
+                if idle > IDLE_STOP or (idle > DONE_STOP and not j.paused and j.alive() and j.produced() >= nsegs(j.f['dur']) - 1):
                     j.kill()
                 if idle > 3600:
                     del jobs[k]
@@ -247,7 +251,8 @@ def activity():
     for j in list(jobs.values()):
         if j.alive():
             out.append({'id': j.f['id'], 'path': j.f['path'], 'q': j.q, 'done': j.produced() + 1, 'from': j.start,
-                        'total': nsegs(j.f['dur']), 'paused': j.paused, 'watch': j.last_req})
+                        'total': nsegs(j.f['dur']), 'paused': j.paused, 'watch': j.last_req,
+                        'idle': int(time.time() - j.touched), 'left': max(0, int(IDLE_STOP - (time.time() - j.touched)))})
     return out
 
 

@@ -106,6 +106,7 @@ TEXT = {
     'act_thumb': ('Підбір кадрів для превʼю', 'Picking preview frames', 'Подбор кадров для превью'),
     'act_tr': ('Перекодування', 'Transcoding', 'Перекодирование'),
     'act_paused': ('пауза: попереду глядача', 'paused: ahead of the viewer', 'пауза: впереди зрителя'),
+    'act_closes': ('глядач не дивиться, закриється через %s', 'nobody is watching, stops in %s', 'зритель не смотрит, закроется через %s'),
     'left': ('залишилось', 'left', 'осталось'),
     'found': ('знайдено', 'found', 'найдено'),
     'who': ('Хто дивиться?', 'Who is watching?', 'Кто смотрит?'),
@@ -908,7 +909,8 @@ def activity_html(s):
         name = lib.title_of(f['name']) if f else a['id']
         rows.append('<div class="ar"><a href="%swatch/%s"><b>%s</b></a><small>%s %dp · %s / %s%s</small><span class="pb"><i style="width:%d%%"></i></span></div>' % (
             P, a['id'], esc(name), T(s, 'act_tr'), a['q'], fmt_dur(a['done'] * play.SEG), fmt_dur(a['total'] * play.SEG),
-            (' · ' + T(s, 'act_paused')) if a['paused'] else '', min(100, 100 * a['done'] // max(1, a['total']))))
+            ((' · ' + T(s, 'act_paused')) if a['paused'] else '') +
+            ((' · ' + T(s, 'act_closes') % fmt_dur(a['left'])) if a['idle'] >= 30 else ''), min(100, 100 * a['done'] // max(1, a['total']))))
     return '<a href="#" class="x">&times;</a><h4>%s</h4>%s' % (T(s, 'act'), ''.join(rows) or '<p class="muted">%s</p>' % T(s, 'act_none'))
 
 
