@@ -143,8 +143,9 @@ and TMDB is asked only when you press a button.
 - **Poster and backdrop.** Picking a TMDB result also takes its poster and backdrop; on saving, the server downloads
   them once (`w342` poster, `w1280` backdrop, ~100–400 KB) to `media-data/art/poster|backdrop/`, so pages never load
   images from the internet. Episodes of a series share the same files. The watch page shows the description over the
-  dimmed backdrop with the poster on the left; the edit form shows both with a "Remove" button. Previews on cards stay
-  the frames from the videos.
+  dimmed backdrop with the poster on the left; the edit form shows both with a "Remove" button. On cards the poster of a movie (and of a
+  series, on its catalogue card) covers the left part of the preview frame, with a soft shadow on its right edge
+  (`box-shadow`, which every supported browser down to iOS 8 Safari draws); episode cards keep just their frames.
 - **Leftovers of removed files** (Settings → "Leftovers of removed files"): descriptions and every profile's
   positions of files that are no longer in the library, their transcode segments and subtitles, and posters/backdrops
   no description uses. Files of an unavailable source are not counted (the scan keeps them in the library). Each

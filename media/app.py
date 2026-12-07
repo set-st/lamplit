@@ -557,6 +557,7 @@ h2{font-size:18px;margin:16px 12px 8px}
 @media (max-width:640px){.card{width:50%}}
 .th{display:block;position:relative;padding-top:56.25%;background:#222;border-radius:10px;overflow:hidden}
 .th img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+.th img.pso{width:auto;height:100%;max-width:45%;object-fit:cover;box-shadow:4px 0 14px rgba(0,0,0,.85);border-radius:10px 0 0 10px}
 .th .col{position:absolute;left:0;top:0;width:100%;height:100%;font-size:0}
 .th .col img{position:static;display:inline-block;width:50%;height:50%;object-fit:cover;border:1px solid #0f0f0f}
 .th .fic{position:absolute;left:8px;bottom:6px;color:#fff;text-shadow:0 1px 3px #000;line-height:0}
@@ -801,13 +802,22 @@ def res_label(f):
     return '4K' if h >= 1600 else ('1080p' if h >= 1000 else ('720p' if h >= 700 else ('SD' if h else '')))
 
 
+def poster_over(fid, series=False):
+    """A movie's TMDB poster over the left part of its preview frame (episodes keep just their frames)."""
+    m = meta.get(fid)
+    if not m or (m['kind'] == 'tv') != series:
+        return ''
+    u = art_url('poster', m.get('poster'))
+    return '<img class="pso" src="%s" alt="" loading="lazy">' % u if u else ''
+
+
 def file_card(s, f, sub='', sub_html=None):
     pos = POS().get(f['id']) or {}
     watched = pos.get('w')
     pct = int(100 * pos['p'] / f['dur']) if pos.get('p') and f['dur'] and not watched else 0
     ep = lib.episode(f['name'])
-    return ('<div class="card%s%s" data-id="%s"><a class="th" href="%swatch/%s">%s%s%s%s%s%s%s</a><a class="t" href="%swatch/%s">%s</a><small>%s</small></div>') % (
-        ' w' if watched else '', ' tr' if f['id'] in play.busy_ids() else '', f['id'], P, f['id'], thumb_img(f),
+    return ('<div class="card%s%s" data-id="%s"><a class="th" href="%swatch/%s">%s%s%s%s%s%s%s%s</a><a class="t" href="%swatch/%s">%s</a><small>%s</small></div>') % (
+        ' w' if watched else '', ' tr' if f['id'] in play.busy_ids() else '', f['id'], P, f['id'], thumb_img(f), poster_over(f['id']),
         '<span class="trc" title="%s">%s</span>' % (T(s, 'act_tr'), ICON['act']),
         '<span class="ep">S%02dE%02d</span>' % ep if ep else '',
         '<span class="res">%s</span>' % res_label(f) if res_label(f) else '',
@@ -817,7 +827,7 @@ def file_card(s, f, sub='', sub_html=None):
         P, f['id'], esc(meta.display_title(f)), sub_html if sub_html is not None else esc(sub))
 
 
-def dir_card(s, d, title=None, sub=None):
+def dir_card(s, d, title=None, sub=None, over=''):
     ids = json.loads(d['thumbs'] or '[]')
     fs = {r['id']: r for r in lib.q('SELECT id,thumb,thumb_t FROM files WHERE id IN (%s)' % ','.join('?' * len(ids)), ids)} if ids else {}
     imgs = [fs[i] for i in ids if i in fs]
@@ -827,6 +837,7 @@ def dir_card(s, d, title=None, sub=None):
         inner = thumb_img(imgs[0])
     else:
         inner = ''
+    inner += over
     seen = sum(1 for i in lib.q("SELECT id FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'",
                                    (d['path'], like_prefix(d['path']))) if (POS().get(i['id']) or {}).get('w'))
     return ('<div class="card"><a class="th" href="%sd/%s">%s<span class="fic">%s</span></a>'
@@ -1099,7 +1110,7 @@ def item_card(s, it, files):
         if d:
             seen = item_watched(it)
             sub.append(T(s, 'n_eps') % len(it['fids']) + ((' · %s: %d' % (T(s, 'watched').lower(), seen)) if seen else ''))
-            return dir_card(s, d, it['title'], esc(' · '.join(sub)))
+            return dir_card(s, d, it['title'], esc(' · '.join(sub)), poster_over(it['fids'][0], True))
     f = files.get(it['fids'][0])
     if not f:
         return ''
