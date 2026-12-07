@@ -573,7 +573,9 @@ html.sa #thp .bx{margin-top:46px}
 .pb i{display:block;height:4px;background:#3ea6ff}
 @media (max-width:420px){#actp{left:6px;right:6px;width:auto}}
 @media (max-width:760px){#nav a span{display:none}#nav a{padding:6px 7px}#nav a i{margin-right:0}}
-@media (max-width:480px){.logo span{display:none}#hd{padding:6px 4px}}
+@media (max-width:480px){.logo span{display:none}#hd{padding:6px 10px 6px 6px}#nav{margin-left:4px}#nav a{padding:6px 5px}#who{margin-left:8px}}
+/* phones: the logo only repeats the Home button, leave its room to the search */
+@media (max-width:440px){.logo{display:none}#bk{padding-right:4px}#sf{margin-left:2px}}
 h2{font-size:18px;margin:16px 12px 8px}
 .crumbs{padding:12px 12px 0;font-size:14px;color:#aaa;white-space:normal}
 .crumbs a{color:#3ea6ff}.crumbs b{color:#f1f1f1;font-size:20px;display:block;margin-top:4px}
