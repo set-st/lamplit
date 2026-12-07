@@ -490,7 +490,9 @@ v.addEventListener('waiting',wOn,false);v.addEventListener('seeking',wOn,false);
 ['playing','seeked'].forEach(function(n){v.addEventListener(n,function(){if(M.act)setTimeout(M.act,1500)},false)});
 ['playing','pause','seeked','canplay','error','ended'].forEach(function(n){v.addEventListener(n,function(){if((n=='seeked'||n=='canplay')&&v.readyState<3)return;wOff()},false)});
 /* position */
-function save(f){var t=v.currentTime||0,now=+new Date;if(!f&&now-lastSave<10000)return;lastSave=now;if(t<2)return;
+/* only a position that moved here is saved: a tab left open elsewhere does not overwrite a newer one on leaving */
+var lastT=D.pos||0;
+function save(f){var t=v.currentTime||0,now=+new Date;if(!f&&now-lastSave<10000)return;if(t<2||Math.abs(t-lastT)<1)return;lastSave=now;lastT=t;
  M.xhr('POST',D.P+'api/pos',M.enc({id:D.id,p:Math.floor(t),d:Math.floor(D.dur||v.duration||0)}))}
 v.addEventListener('timeupdate',function(){save(false)},false);
 v.addEventListener('pause',function(){save(true)},false);

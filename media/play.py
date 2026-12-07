@@ -34,6 +34,7 @@ def writable(d):
 
 SEG_DIR = re.compile(r'^\w{12}-\d+-a\d+$')     # our segment folders; nothing else in a cache folder is touched
 SEG = 6.0
+HW_DECODE = ('h264', 'mpeg2video', 'vc1')   # what the Haswell GPU decodes (8-bit 4:2:0); HEVC stays on the CPU
 AHEAD = 30                 # segments the encoder may run ahead of the viewer (3 min)
 MAX_JOBS = int(os.environ.get('MEDIA_MAX_TRANSCODES', '2'))
 VAAPI_DEV = os.environ.get('MEDIA_VAAPI', '/dev/dri/renderD128')
@@ -83,7 +84,7 @@ def playlist(f):
 
 
 jobs = {}
-jlock = threading.Lock()
+jlock = threading.RLock()        # re-entered: the watchdog holds it while pace() may restart an encoder
 
 
 class Job:
@@ -98,6 +99,7 @@ class Job:
         self.proc, self.start, self.last_req, self.touched, self.paused = None, 0, 0, time.time(), False
         self.lock = threading.Lock()
         self.err = ''
+        self.hwdec = HW['vaapi'] and (f['vcodec'] or '') in HW_DECODE and (f['pixfmt'] or '') in ('yuv420p', 'yuvj420p')
 
     def seg(self, k):
         return os.path.join(self.dir, 's%05d.ts' % k)
@@ -126,6 +128,12 @@ class Job:
 
     def run_from(self, k):
         self.kill()
+        with jlock:          # the limit of encoders at once counts every viewer's encoder
+            live = [x for x in jobs.values() if x is not self and x.alive()]
+            while len(live) >= MAX_JOBS:
+                old = min(live, key=lambda x: x.touched)
+                old.kill()
+                live.remove(old)
         try:
             os.unlink(self.runpl)
         except OSError:
@@ -137,13 +145,17 @@ class Job:
         kb = PRESETS.get(h) or max(500, int(2800 * h / 720))
         audio = (lib.json.loads(f['tracks'] or '{}').get('audio') or [])
         cmd = ['ffmpeg', '-nostdin', '-loglevel', 'error']
-        if HW['vaapi']:
+        if self.hwdec:       # decode on the GPU too: frames stay in video memory, the CPU only demuxes
+            cmd += ['-hwaccel', 'vaapi', '-hwaccel_device', VAAPI_DEV, '-hwaccel_output_format', 'vaapi']
+        elif HW['vaapi']:
             cmd += ['-vaapi_device', VAAPI_DEV]
         cmd += ['-ss', '%.3f' % t, '-i', lib.abspath(f['path']), '-map', '0:v:0']
         if audio:
             cmd += ['-map', '0:a:%d' % min(self.a, len(audio) - 1)]
         cmd += ['-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1']
-        if HW['vaapi']:
+        if self.hwdec:
+            cmd += ['-vf', 'scale_vaapi=w=%d:h=%d:format=nv12' % (w, h), '-c:v', 'h264_vaapi', '-profile:v', 'high']
+        elif HW['vaapi']:
             cmd += ['-vf', 'format=nv12,hwupload,scale_vaapi=w=%d:h=%d' % (w, h), '-c:v', 'h264_vaapi', '-profile:v', 'high']
         else:
             cmd += ['-vf', 'scale=%d:%d,setsar=1,format=yuv420p' % (w, h), '-c:v', 'libx264', '-preset', 'veryfast',
@@ -163,6 +175,10 @@ class Job:
         e = p.stderr.read().decode(errors='replace').strip()
         p.wait()
         if e and p.returncode not in (0, -9, -15):
+            if self.hwdec:               # the GPU could not decode this file: retry with decoding on the CPU
+                self.hwdec = False
+                print('hw decode failed, CPU decode', self.key, e[-200:], flush=True)
+                return
             self.err = e[-300:]
             print('ffmpeg', self.key, self.err, flush=True)
 
@@ -212,11 +228,24 @@ class Job:
             else:
                 self.run_from(m)
             return
-        ahead = pos - self.last_req
-        if not self.paused and ahead > AHEAD:
+        self.throttle()
+
+    def starving(self):
+        """Someone else is waiting for a segment this encoder is not about to make."""
+        return any(w is not self and not (self.start <= k <= self.produced() + 4) for w, k in list(WAITING.items()))
+
+    def throttle(self):
+        """SIGSTOP when far ahead of the viewer, or when another viewer waits and ours has a buffer
+        (the NAS gives ~7-11 MB/s, so a waiting start must not share it); SIGCONT otherwise."""
+        p = self.proc
+        if not p or p.poll() is not None:
+            return
+        ahead = self.produced() - self.last_req
+        hold = ahead > AHEAD or (ahead >= YIELD_AHEAD and self.starving())
+        if not self.paused and hold:
             p.send_signal(signal.SIGSTOP)
             self.paused = True
-        elif self.paused and ahead < AHEAD - 5:
+        elif self.paused and not hold and ahead < AHEAD - 5:
             p.send_signal(signal.SIGCONT)
             self.paused = False
 
@@ -236,6 +265,15 @@ class Job:
                 return self.seg(k)
             self._ensure(k)
             self.pace()
+        WAITING[self] = k
+        throttle_all()
+        try:
+            return self._wait(k, timeout)
+        finally:
+            WAITING.pop(self, None)
+            throttle_all()
+
+    def _wait(self, k, timeout):
         t0, chk = time.time(), time.time()
         while time.time() - t0 < timeout:
             if self.have(k):
@@ -259,6 +297,15 @@ class Job:
         return None
 
 
+WAITING = {}         # job -> segment its viewer is waiting for right now
+YIELD_AHEAD = 4      # an encoder with at least this many segments (24 s) of buffer pauses for a waiting viewer
+
+
+def throttle_all():
+    for j in list(jobs.values()):
+        j.throttle()
+
+
 def job(f, q, a, sess='-'):
     with jlock:
         key = (f['id'], q, a, sess)
@@ -268,11 +315,6 @@ def job(f, q, a, sess='-'):
             for k2 in [k2 for k2 in jobs if k2[0] == f['id'] and k2[3] == sess]:
                 jobs[k2].kill()
                 del jobs[k2]
-            live = [x for x in jobs.values() if x.alive()]
-            while len(live) >= MAX_JOBS:
-                old = min(live, key=lambda x: x.touched)
-                old.kill()
-                live.remove(old)
             j = jobs[key] = Job(f, q, a, sess)
         return j
 

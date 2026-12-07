@@ -124,9 +124,16 @@ anyway, the player switches to transcoding at the same position by itself.
   comes within 2.5 minutes. It is stopped after 3 minutes without requests (2 minutes once the end is done); the activity panel shows when.
 - Video: H.264 High, level 4.1, bitrate 5 / 2.8 / 1.4 / 0.8 Mbit/s for 1080p / 720p / 480p / 360p, scaled by the
   display aspect ratio. Encoded on the Intel GPU (VA-API `h264_vaapi`) when it works, else `libx264 veryfast`.
-  Decoding is on the CPU: HEVC 10-bit 1080p → 720p runs at about 3× real time on the i5-4590T.
+  H.264, MPEG-2 and VC-1 (8-bit) are decoded on the GPU too (`-hwaccel vaapi`, frames stay in video memory), so the
+  CPU only demuxes: 1080p H.264 → 720p runs at ~3.4× real time under load instead of ~1.9×. If the GPU cannot decode
+  a file, the encoder is restarted with CPU decoding. HEVC is decoded on the CPU (Haswell has no HEVC decoder):
+  HEVC 10-bit 1080p → 720p runs at about 3× real time on the i5-4590T.
 - Audio: the selected track, AAC stereo 160 kbit/s, 48 kHz (5.1 and AC3/DTS are downmixed).
-- At most `MEDIA_MAX_TRANSCODES` (2) encoders run at once; a new one stops the least recently used.
+- At most `MEDIA_MAX_TRANSCODES` (2) encoders run at once, counting every viewer's; a new one stops the least
+  recently used.
+- The NAS gives only ~7–11 MB/s and an encoder reads at ~3× the video bitrate, so a viewer waiting for a segment
+  (start, seek) gets the disk first: other encoders with at least 4 segments (24 s) of buffer are paused while they
+  wait. A start with another encoder running went from 6–8 s to ~2.5–3.5 s.
   Switching quality or audio track stops the previous encoder of that video in the same player tab.
 - **Several viewers of one video.** Every player tab has its own session id in the HLS path
   (`hls/<id>/<q>/a<track>/<session>/…`) and its own job; the segment folder is shared. Viewers at different places get
@@ -143,7 +150,8 @@ anyway, the player switches to transcoding at the same position by itself.
 The player: iOS gets the playlist natively (`preload="none"`, `play()` inside the tap); desktop Safari and Chrome
 play HLS natively; Firefox and others get hls.js with long timeouts (a segment may wait for the encoder). Desktop
 browsers preload, so the resume position shows before Play. The position is saved every 10 s, on pause and on
-leaving the page; ≥93 % watched or the end marks the video as watched. Autoplay opens the next file of the folder.
+leaving the page, only if it moved in this tab (a tab left open elsewhere does not overwrite a newer position when
+it is closed); ≥93 % watched or the end marks the video as watched. Autoplay opens the next file of the folder.
 
 ## External players
 
@@ -176,7 +184,8 @@ The watch page has "Open in a player", "VLC", "Link" and "Download". All of them
 `media-data/profiles.json` lists the profiles (name, colour); `media-data/users/<id>.json` holds each profile's
 positions: `{file id: {p: seconds, d: duration, t: time, w: 1 if watched}}`. Writes are atomic and deferred
 (every 30 s and on exit). The first visit creates a profile "Viewer" in the browser's language. The profile is
-selected per device (cookie `mu`); settings (language, default quality, autoplay) are a cookie `ms` per device.
+selected per device (cookie `mu`); positions belong to the profile, not the device, so two devices playing the same
+video in one profile at once overwrite each other's position (the last save wins); settings (language, default quality, autoplay) are a cookie `ms` per device.
 
 ## Background work and the slow network share
 
