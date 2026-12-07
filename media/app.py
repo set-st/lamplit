@@ -56,6 +56,7 @@ TEXT = {
     'bad_value': ('Неправильне число', 'Not a number', 'Неверное число'),
     'saved': ('Збережено', 'Saved', 'Сохранено'),
     'catalog': ('Каталог', 'Catalogue', 'Каталог'),
+    'resume': ('&#9654; Продовжити з', '&#9654; Resume from', '&#9654; Продолжить с'),
     'fan_h': ('Постери на картках папок (профіль «%s»)', 'Posters on folder cards (profile "%s")', 'Постеры на карточках папок (профиль «%s»)'),
     'fan_n': ('Скільки постерів показувати (0–15; 0 — без постерів)', 'How many posters to show (0–15; 0 — none)',
               'Сколько постеров показывать (0–15; 0 — без постеров)'),
@@ -601,6 +602,7 @@ select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 #pw video{display:block;width:100%;max-height:78vh;background:#000}
 #pmsg,#pwait{display:none;position:absolute;left:50%;top:40%;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);background:rgba(0,0,0,.8);color:#fff;padding:10px 16px;border-radius:10px;text-align:center;font-size:15px;max-width:90%;white-space:normal}
 #pwait{pointer-events:none}
+#pres{display:none;position:absolute;left:12px;top:12px;background:rgba(0,0,0,.75);color:#fff;padding:6px 12px;border-radius:16px;font-size:14px;cursor:pointer}
 #wt{max-width:1280px;margin:0 auto;padding:10px}
 #wt h1{font-size:20px;margin:10px 0 4px;word-wrap:break-word}
 .tools{margin:8px 0}
@@ -713,7 +715,7 @@ PLAYER_JS = r'''
 var D=window.D,M=window.M$,v=M.$('v'),msg=M.$('pmsg'),pw=M.$('pwait');if(!v)return;
 var IOS=/iP(ad|hone|od)/.test(navigator.userAgent),AND=/Android/i.test(navigator.userAgent);
 var NOHLS=!IOS&&!v.canPlayType('application/vnd.apple.mpegurl')&&!!(window.MediaSource||window.ManagedMediaSource);
-var hls=null,gen=0,want=0,applied=true,lastSave=0,mode='',origFailed=false;
+var hls=null,gen=0,want=0,applied=true,armed=false,lastSave=0,mode='',origFailed=false;
 function canOrig(){if(!D.mime)return false;var r=v.canPlayType(D.mime);return r=='probably'||r=='maybe'}
 function fit(){var s=Math.min(screen.width,screen.height)*(window.devicePixelRatio||1),cap=s>=1000?1080:(s>=700?720:480);
  for(var i=0;i<D.qs.length;i++)if(D.qs[i]<=cap)return ''+D.qs[i];return ''+D.qs[D.qs.length-1]}
@@ -724,15 +726,20 @@ var SID=Math.random().toString(36).slice(2,10)||'x';
 function useHls(cb){if(window.Hls)return cb();var sc=document.createElement('script');sc.src=D.P+'hls.min.js';sc.onload=cb;document.head.appendChild(sc)}
 function detach(){if(hls){try{hls.destroy()}catch(e){}hls=null}}
 function play(){var p=v.play();if(p&&p.catch)p.catch(function(){})}
-function load(m,t,go){mode=m;want=t||0;applied=!want;var g=++gen;detach();var src=srcOf(m);msg.style.display='none';
+/* nothing that starts transcoding happens before Play: hls.js loads only the playlist (autoStartLoad off),
+   native HLS gets preload=none, the original only its metadata; the resume point is shown as a label meanwhile */
+function load(m,t,go){mode=m;want=t||0;applied=!want;armed=!!go||m=='orig';var g=++gen;detach();var src=srcOf(m);msg.style.display='none';
+ v.preload=(m=='orig'&&!IOS)?'metadata':'none';
  var qs=M.$('qsel');if(qs)qs.value=m;
  if(m!='orig'&&NOHLS){useHls(function(){if(g!=gen)return;
    var pol={default:{maxTimeToFirstByteMs:100000,maxLoadTimeMs:160000,timeoutRetry:{maxNumRetry:2,retryDelayMs:1000,maxRetryDelayMs:4000},errorRetry:{maxNumRetry:6,retryDelayMs:1000,maxRetryDelayMs:8000}}};
-   var h=hls=new Hls({startPosition:want>0?want:-1,maxBufferLength:30,fragLoadPolicy:pol,playlistLoadPolicy:pol,manifestLoadPolicy:pol});
+   var h=hls=new Hls({startPosition:want>0?want:-1,autoStartLoad:!!go,maxBufferLength:30,fragLoadPolicy:pol,playlistLoadPolicy:pol,manifestLoadPolicy:pol});
    h.on(Hls.Events.ERROR,function(e,d){if(!d.fatal||h!=hls)return;if(d.type==Hls.ErrorTypes.MEDIA_ERROR&&!h._r){h._r=1;h.recoverMediaError();return}fail()});
    h.loadSource(src);h.attachMedia(v);if(go)play()});return}
  v.src=src;v.load();if(go)play()}
-function apply(){if(applied)return;var ok=false;try{var s=v.seekable;ok=s&&s.length&&s.end(s.length-1)>=want-1}catch(e){}
+v.addEventListener('play',function(){if(!armed){armed=true;if(hls&&!hls._go){hls._go=1;hls.startLoad(want>0?want:-1)}apply()}
+ var r=M.$('pres');if(r)r.style.display='none'},false);
+function apply(){if(applied||!armed)return;var ok=false;try{var s=v.seekable;ok=s&&s.length&&s.end(s.length-1)>=want-1}catch(e){}
  if(ok||v.readyState>=1&&isFinite(v.duration)&&v.duration>=want){try{v.currentTime=want;applied=true}catch(e){}}}
 ['loadedmetadata','durationchange','canplay','progress'].forEach(function(n){v.addEventListener(n,apply,false)});
 function fail(){if(mode=='orig'&&!origFailed){origFailed=true;msg.innerHTML=D.t.orig_fail;msg.style.display='block';
@@ -776,8 +783,10 @@ var ex=M.$('xpl');if(ex){
 var vl=M.$('xvlc');if(vl)vl.href=(IOS?'vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url):'vlc://'+url);
 var lk=M.$('xlink');if(lk)lk.onclick=function(e){e.preventDefault();window.prompt(D.t.copy,url)};
 /* start */
-if(!IOS)v.preload='auto';
 load(pick(),D.pos,D.autoplay);
+function ptm(x){x=Math.floor(x);var h=Math.floor(x/3600),m=Math.floor(x/60)%60,s=x%60;return (h?h+':'+(m<10?'0':''):'')+m+':'+(s<10?'0':'')+s}
+var pr=M.$('pres');if(pr){if(D.pos>0&&!D.autoplay){pr.innerHTML=D.t.resume+' '+ptm(D.pos);pr.style.display='block';
+ pr.onclick=function(){play()}}}
 })();
 '''
 
@@ -1506,7 +1515,7 @@ def p_watch(h, s, i, qs):
         '<a class="btn" href="%sedit/%s">&#9998; %s</a>' % (P, f['id'], T(s, 'edit_meta'))))
     fname = urllib.parse.quote(f['name'])
     body = ('<div id="wt"><div id="pw"><video id="v" controls preload="none" webkit-playsinline playsinline poster="%s"></video>'
-            '<div id="pmsg"></div><div id="pwait"></div></div>%s<h1>%s</h1>'
+            '<div id="pmsg"></div><div id="pwait"></div><div id="pres"></div></div>%s<h1>%s</h1>'
             '<div class="tools"><select class="btn" id="qsel" title="%s">%s</select>%s%s</div>'
             '<div class="tools"><a class="btn red" id="xpl" href="%sm3u/%s.m3u">&#9654; %s</a>'
             '<a class="btn" id="xvlc" href="#">%s</a><a class="btn" id="xlink" href="#">%s</a>'
@@ -1556,7 +1565,7 @@ if(pk)pk.onclick=function(e){e.preventDefault();shut();gen=0;box=document.create
 })();</script>'''
     data = {'id': f['id'], 'name': f['name'], 'title': title, 'dur': f['dur'], 'qs': qsl, 'a': a0, 'mime': mime,
             'pref': s['q'], 'pos': start if start > 5 else 0, 'next': nxt, 'autoplay': qs.get('play') == '1',
-            't': {k: T(s, k) for k in ('prep', 'loading', 'err', 'retry', 'orig_fail', 'orig_no', 'th_done', 'th_pick_h', 'th_more', 'th_wait')} | {'copy': T(s, 'copy_hint')}}
+            't': {k: T(s, k) for k in ('prep', 'loading', 'err', 'retry', 'orig_fail', 'orig_no', 'th_done', 'th_pick_h', 'th_more', 'th_wait', 'resume')} | {'copy': T(s, 'copy_hint')}}
     return page(s, title, body, data=data, scripts='<script>%s</script>%s' % (PLAYER_JS, wjs))
 
 

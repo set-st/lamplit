@@ -209,8 +209,11 @@ anyway, the player switches to transcoding at the same position by itself.
   folders not used for `MEDIA_CACHE_DAYS` (14), then the oldest above `MEDIA_CACHE_GB` (20).
 
 The player: iOS gets the playlist natively (`preload="none"`, `play()` inside the tap); desktop Safari and Chrome
-play HLS natively; Firefox and others get hls.js with long timeouts (a segment may wait for the encoder). Desktop
-browsers preload, so the resume position shows before Play. The position is saved every 10 s, on pause and on
+play HLS natively; Firefox and others get hls.js with long timeouts (a segment may wait for the encoder). Nothing that
+starts transcoding happens before Play, so browsing the library costs no encoder: hls.js loads only the playlist
+(`autoStartLoad: false`, `startLoad(position)` on Play), native HLS gets `preload="none"`, the original file only
+`preload="metadata"` on desktops. The resume point is shown as a label over the player ("▶ Resume from 25:00",
+also a Play button) until playback starts. The position is saved every 10 s, on pause and on
 leaving the page, only if it moved in this tab (a tab left open elsewhere does not overwrite a newer position when
 it is closed); ≥93 % watched or the end marks the video as watched. Autoplay opens the next file of the folder.
 
