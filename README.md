@@ -63,7 +63,8 @@ Everything runs with one command via Docker Compose on a home Linux server.
 - the original file when the browser can play it, otherwise on-demand HLS transcoding to 1080p/720p/480p/360p
   (Intel GPU via VA-API, CPU fallback) with instant seeking; audio track and subtitle choice;
 - "Open in a player" (Android chooser, VLC on iOS, an `.m3u` for computers), link and download;
-- profiles with positions, "continue watching", watched marks, autoplay of the next episode.
+- profiles with positions, "continue watching", watched marks, autoplay of the next episode;
+- an [Android app](docs/android.md) for Android TV / Google TV (remote control) and phones, built on GitHub Actions.
 
 **Home Assistant panel for an old iPad**
 - `vnc-panel`: Chromium in kiosk mode on a virtual screen + a VNC server. The iPad connects with any VNC

@@ -1,0 +1,54 @@
+*English | [Українська](android.uk.md)*
+
+# Movies app for Android TV / Google TV and phones
+
+`android/` is a small app that opens the [Movies](movies.md) page of your server in a full-screen WebView. On a TV it
+is driven by the remote; on a phone it is the usual touch interface. Everything you see is the same web interface
+the browsers get, so the app does not need updating when the service changes.
+
+## Install
+
+1. Settings → "App for Android and Android TV" → "Download the APK", or open `http://<server>:8080/movies/app.apk`
+   on the device. On Google TV use the Downloader app (or any file manager) and allow it to install apps.
+2. On the first start enter the address of the Movies page, for example `http://192.168.1.10:8080/movies/`.
+
+Later the address is changed with the Menu key of the remote, in the page's Settings ("Server address in the app",
+shown only inside the app) or on the "Cannot open" screen.
+
+The APK is signed with one key (`android-signing/`, not in git, and the repository secrets), so a newer version
+installs over the old one and keeps the address.
+
+## On a TV
+
+The app adds `MediaLibApp/<version> (tv)` to its user agent; the page then switches to TV mode (`html.tv`):
+
+- **Arrows** move a clearly visible focus to the nearest control in that direction (cards grow and get a white
+  frame); inside an open window (preview picker, activity panel) only its controls are reachable. In text fields
+  left/right move the cursor until its end. OK opens, Back goes back.
+- **The player** has no browser controls: a round ▶ button over the frame (and "Resume from …"). While playing it
+  takes the whole screen; OK pauses/continues, left/right seek 10 s (holding: 30 s, 60 s, 120 s), up/down show the
+  bar with the title, time and progress; Back leaves the full screen (the page stays, ▶ continues).
+- **Media keys** of the remote: play/pause, fast forward / rewind 30 s, next/previous file.
+- Nothing is loaded before Play, so walking through the library does not start transcoding.
+
+TV mode can be tried in any browser with a keyboard: add `?tv=1` to any page (and `?tv=0` to leave it).
+
+## On a phone
+
+The normal interface; video goes full screen with the player's own button. "Open in a player" hands the file to
+VLC, MX Player etc.; links to other sites (TMDB) open in the browser.
+
+## Build
+
+GitHub Actions (`.github/workflows/android.yml`) builds a signed APK on every change in `android/` (or by hand: Actions
+→ "Android app" → "Run workflow") and keeps it as the `movies-app` artifact for 90 days. On the server,
+`tools/fetch-android-apk.sh` (needs the GitHub CLI) downloads the newest one to `media-data/app/movies-app.apk`, from
+where the Movies service offers it.
+
+Signing uses the repository secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+`ANDROID_KEY_PASSWORD`; without them the APK gets a throwaway debug key (an update signed with another key cannot
+replace it). Keep a backup of `android-signing/`: losing the key means uninstalling the app before the next update.
+
+The app itself: Kotlin, no libraries, Android 5.0+ (`minSdk 21`), `android.software.leanback` and the touch screen
+optional, a 320×180 banner for the TV launcher, cleartext HTTP allowed for the home network. `MainActivity` (the
+WebView, keys, links, full-screen video, the error screen) and `SettingsActivity` (the address).

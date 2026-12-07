@@ -56,6 +56,15 @@ TEXT = {
     'bad_value': ('Неправильне число', 'Not a number', 'Неверное число'),
     'saved': ('Збережено', 'Saved', 'Сохранено'),
     'catalog': ('Каталог', 'Catalogue', 'Каталог'),
+    'app_h': ('Додаток для Android і Android TV', 'App for Android and Android TV', 'Приложение для Android и Android TV'),
+    'app_dl': ('Завантажити APK', 'Download the APK', 'Скачать APK'),
+    'app_help': ('Відкрийте цю адресу на телевізорі чи телефоні (на Google TV — у застосунку Downloader) і встановіть файл; '
+                 'під час першого запуску вкажіть адресу цієї сторінки «Фільми».',
+                 'Open this address on the TV or phone (on Google TV in the Downloader app) and install the file; '
+                 'on the first start enter the address of this Movies page.',
+                 'Откройте этот адрес на телевизоре или телефоне (на Google TV — в приложении Downloader) и установите файл; '
+                 'при первом запуске укажите адрес этой страницы «Фильмы».'),
+    'app_set': ('Адреса сервера в додатку', 'Server address in the app', 'Адрес сервера в приложении'),
     'resume': ('&#9654; Продовжити з', '&#9654; Resume from', '&#9654; Продолжить с'),
     'fan_h': ('Постери на картках папок (профіль «%s»)', 'Posters on folder cards (profile "%s")', 'Постеры на карточках папок (профиль «%s»)'),
     'fan_n': ('Скільки постерів показувати (0–15; 0 — без постерів)', 'How many posters to show (0–15; 0 — none)',
@@ -403,6 +412,7 @@ def POS():
 
 lib.ON_SCAN.append(move_positions)
 
+APK = os.path.join(lib.DATA, 'app', 'movies-app.apk')   # the Android app, put there by tools/fetch-android-apk.sh
 TAIL_DAYS = int(os.environ.get('MEDIA_TAIL_DAYS', '30'))
 
 
@@ -599,6 +609,23 @@ h2{font-size:18px;margin:16px 12px 8px}
 .btn.red{background:#00897b;color:#fff}
 select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 #pw{position:relative;background:#000;width:100%}
+/* TV mode (the Android app on a TV, or ?tv=1): a visible focus for the remote, the player over the whole screen */
+.tv a:focus,.tv button:focus,.tv select:focus,.tv input:focus,.tv textarea:focus{outline:3px solid #fff;outline-offset:2px}
+.tv .card a.th{-webkit-transition:-webkit-transform .12s;transition:transform .12s}
+.tv .card a.th:focus{outline:none;box-shadow:0 0 0 4px #fff;-webkit-transform:scale(1.06);transform:scale(1.06);z-index:2}
+.tv .btn:focus,.tv .chips a:focus,.tv .tabs a:focus,.tv #nav a:focus{background:#f1f1f1;color:#0f0f0f;outline:none}
+.tv #pbig:focus{background:#00897b;outline:none;box-shadow:0 0 0 4px #fff}
+.tv #pres{pointer-events:none}
+.tvp #hd{display:none}
+.tvp #pw{position:fixed;left:0;top:0;right:0;bottom:0;z-index:100;background:#000}
+.tvp #pw video{width:100%;height:100%;max-height:none}
+#osd{display:none;position:absolute;left:0;right:0;bottom:0;padding:24px 32px 22px;color:#fff;font-size:18px;
+ background:-webkit-linear-gradient(bottom,rgba(0,0,0,.85),rgba(0,0,0,0));background:linear-gradient(0deg,rgba(0,0,0,.85),rgba(0,0,0,0))}
+#osd b{display:block;font-size:20px;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#osd .ob{display:block;height:6px;background:rgba(255,255,255,.3);border-radius:3px;margin-top:10px}
+#osd .ob i{display:block;height:6px;background:#00bfa5;border-radius:3px;width:0}
+#osd .st{float:right;color:#ccc}
+.tvp #osd.on{display:block}
 #pw video{display:block;width:100%;max-height:78vh;background:#000}
 #pmsg,#pwait{display:none;position:absolute;left:50%;top:40%;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);background:rgba(0,0,0,.8);color:#fff;padding:10px 16px;border-radius:10px;text-align:center;font-size:15px;max-width:90%;white-space:normal}
 #pwait{pointer-events:none}
@@ -671,6 +698,53 @@ window.M$={xhr:xhr,enc:enc,$:$,closest:closest};
 if(window.navigator.standalone){document.documentElement.className+=' sa';
  document.addEventListener('click',function(e){var a=e.target;while(a&&a.nodeName!='A')a=a.parentNode;
   if(a&&a.href&&!e.defaultPrevented&&!a.getAttribute('target')&&!a.getAttribute('download')&&a.getAttribute('href').charAt(0)!='#'){e.preventDefault();location.href=a.href}},false)}
+/* ---- the Android app and TV mode: the app adds "MediaLibApp/<version> (tv|phone)" to its user agent; ?tv=1 / ?tv=0
+   switches TV mode on/off in any browser (for trying it with a keyboard) */
+try{var qtv=/[?&]tv=([01])/.exec(location.search);if(qtv){if(qtv[1]=='1'){localStorage.tv='1';document.documentElement.className+=' tv'}
+ else{localStorage.removeItem('tv');document.documentElement.className=document.documentElement.className.replace(/(^| )tv( |$)/,' ')}}}catch(e){}
+var TV=/(^| )tv( |$)/.test(document.documentElement.className);
+window.M$.TV=TV;
+if(window.MediaApp){var aps=$('appset');if(aps){aps.style.display='';aps.onclick=function(e){e.preventDefault();window.MediaApp.openSettings()}}}
+/* Back of the remote (the app calls tvBack; Escape in a browser): close a window or panel first; true = done here */
+var backs=[];window.M$.onBack=function(f){backs.unshift(f)};
+window.tvBack=function(){for(var i=0;i<backs.length;i++)if(backs[i]())return true;
+ var w=document.getElementById('thp');if(w){var x=w.querySelector('.x');if(x)x.click();return true}
+ if(actp){actp.parentNode.removeChild(actp);actp=null;return true}return false};
+if(TV){
+ /* arrows move the focus to the nearest control in that direction (inside an open window, if any) */
+ var focusSel='a[href],button,select,input,textarea,[tabindex="0"]';
+ function shown(e){if(e.disabled||e.tabIndex<0||e.type=='hidden'||(e.tagName=='A'&&e.className=='t'))return null;
+  var r=e.getBoundingClientRect();if(r.width<2||r.height<2)return null;var st=getComputedStyle(e);if(st.visibility=='hidden')return null;return r}
+ function cands(){var sc=document.getElementById('thp')||actp||document,l=sc.querySelectorAll(focusSel),o=[];
+  for(var i=0;i<l.length;i++){var r=shown(l[i]);if(r)o.push([l[i],r])}return o}
+ function ov(a1,a2,b1,b2){return Math.min(a2,b2)-Math.max(a1,b1)}
+ function score(c,r,d){var h=d=='l'||d=='r',
+   main=h?(r.left+r.width/2)-(c.left+c.width/2):(r.top+r.height/2)-(c.top+c.height/2),
+   side=h?(r.top+r.height/2)-(c.top+c.height/2):(r.left+r.width/2)-(c.left+c.width/2);
+  if((d=='r'||d=='d')?main<=2:main>=-2)return -1;
+  var gap=d=='r'?r.left-c.right:d=='l'?c.left-r.right:d=='d'?r.top-c.bottom:c.top-r.bottom;
+  var o=h?ov(c.top,c.bottom,r.top,r.bottom):ov(c.left,c.right,r.left,r.right);
+  return Math.max(gap,0)+Math.abs(main)*0.05+(o>0?0:Math.abs(side)*(h?3:1.5))}
+ function keep(e){var r=e.getBoundingClientRect(),top=60,bot=window.innerHeight-20;
+  if(r.top<top||r.bottom>bot)window.scrollBy(0,r.top-(window.innerHeight-r.height)/2)}
+ function inHd(e){while(e&&e!=document){if(e.id=='hd')return true;e=e.parentNode}return false}
+ function first(){var c=document.querySelector('.card a.th');if(c&&shown(c)&&!document.getElementById('thp'))return c;
+  var l=cands();for(var i=0;i<l.length;i++){var e=l[i][0];
+   if(!inHd(e)&&e.id!='bk'&&!closest(e,'crumbs')&&!(e.tagName=='INPUT'&&/^(text|search|url|number)$/.test(e.type)))return e}return l.length?l[0][0]:null}
+ function move(d){var a=document.activeElement,c=a&&a!=document.body?shown(a):null;
+  if(!c){var f=document.getElementById('pbig');f=f&&shown(f)?f:first();if(f){f.focus();keep(f)}return}
+  var l=cands(),best=null,bs=1e9;
+  for(var i=0;i<l.length;i++){if(l[i][0]==a)continue;var sc=score(c,l[i][1],d);if(sc>=0&&sc<bs){bs=sc;best=l[i][0]}}
+  if(best){best.focus();keep(best)}else if(d=='u')window.scrollTo(0,0);else if(d=='d')window.scrollBy(0,window.innerHeight*0.5)}
+ window.M$.tvMove=move;window.M$.tvFirst=function(){var f=document.getElementById('pbig');f=f&&shown(f)?f:first();if(f){f.focus();keep(f)}};
+ document.addEventListener('keydown',function(e){
+  if(window.M$.tvPlayerKey&&window.M$.tvPlayerKey(e))return;
+  if(e.keyCode==27){if(window.tvBack())e.preventDefault();return}
+  var d={37:'l',38:'u',39:'r',40:'d'}[e.keyCode];if(!d)return;var a=document.activeElement;
+  if(a&&(a.tagName=='TEXTAREA'||(a.tagName=='INPUT'&&/^(text|search|url|number|)$/.test(a.type)))&&(d=='l'||d=='r')){
+   try{if(d=='l'&&a.selectionStart>0||d=='r'&&a.selectionEnd<a.value.length)return}catch(x){}}
+  e.preventDefault();move(d)},true);
+ setTimeout(function(){if(!document.activeElement||document.activeElement==document.body)window.M$.tvFirst()},50)}
 /* background activity */
 var act=$('act'),actp=null,actT=null;
 /* "being transcoded" badge on the video cards */
@@ -717,6 +791,7 @@ PLAYER_JS = r'''
 var D=window.D,M=window.M$,v=M.$('v'),msg=M.$('pmsg'),pw=M.$('pwait');if(!v)return;
 var IOS=/iP(ad|hone|od)/.test(navigator.userAgent),AND=/Android/i.test(navigator.userAgent);
 var NOHLS=!IOS&&!v.canPlayType('application/vnd.apple.mpegurl')&&!!(window.MediaSource||window.ManagedMediaSource);
+var TVM=!!M.TV;if(TVM)v.removeAttribute('controls');
 var hls=null,gen=0,want=0,applied=true,armed=false,deferred=false,lastSave=0,mode='',origFailed=false;
 function canOrig(){if(!D.mime)return false;var r=v.canPlayType(D.mime);return r=='probably'||r=='maybe'}
 function fit(){var s=Math.min(screen.width,screen.height)*(window.devicePixelRatio||1),cap=s>=1000?1080:(s>=700?720:480);
@@ -734,7 +809,7 @@ function load(m,t,go){mode=m;want=t||0;applied=!want;armed=!!go||m=='orig';var g
  v.preload=(m=='orig'&&!IOS)?'metadata':'none';
  /* desktop Chrome/Safari play HLS themselves and fetch the first segments despite preload=none: they get the
     address only on Play (our button over the frame, or their own control) */
- if(m!='orig'&&!go&&!IOS&&!NOHLS){deferred=true;v.removeAttribute('src');try{v.load()}catch(e){}big(true);var q0=M.$('qsel');if(q0)q0.value=m;return}
+ if(!go&&(TVM||(m!='orig'&&!IOS&&!NOHLS))){deferred=true;v.removeAttribute('src');try{v.load()}catch(e){}big(true);var q0=M.$('qsel');if(q0)q0.value=m;return}
  deferred=false;big(false);
  var qs=M.$('qsel');if(qs)qs.value=m;
  if(m!='orig'&&NOHLS){useHls(function(){if(g!=gen)return;
@@ -791,6 +866,30 @@ var ex=M.$('xpl');if(ex){
  else ex.href=D.P+'m3u/'+D.id+'.m3u'}
 var vl=M.$('xvlc');if(vl)vl.href=(IOS?'vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url):'vlc://'+url);
 var lk=M.$('xlink');if(lk)lk.onclick=function(e){e.preventDefault();window.prompt(D.t.copy,url)};
+/* TV: the player takes the whole screen while playing; OK pauses, left/right seek (longer when held),
+   up/down show the bar, Back leaves the full screen; the app's media keys come as tvKey() */
+if(TVM){var osd=document.createElement('div');osd.id='osd';osd.innerHTML='<span class="st"></span><b></b><span class="tm"></span><i class="ob"><i></i></i>';
+ M.$('pw').appendChild(osd);osd.querySelector('b').innerHTML=document.title.replace(/</g,'&lt;');var osdT=null,held=0;
+ function fmt(x){x=Math.max(0,Math.floor(x||0));var h=Math.floor(x/3600),m=Math.floor(x/60)%60,s=x%60;return (h?h+':'+(m<10?'0':''):'')+m+':'+(s<10?'0':'')+s}
+ function osdDraw(){var d=v.duration||D.dur||0;osd.querySelector('.tm').innerHTML=fmt(v.currentTime)+' / '+fmt(d);
+  osd.querySelector('.ob i').style.width=(d?Math.min(100,100*v.currentTime/d):0)+'%';osd.querySelector('.st').innerHTML=v.paused?'&#10074;&#10074;':''}
+ function osdOn(){osdDraw();osd.className='on';clearTimeout(osdT);if(!v.paused)osdT=setTimeout(function(){osd.className=''},3500)}
+ v.addEventListener('timeupdate',function(){if(osd.className)osdDraw()},false);
+ v.addEventListener('pause',function(){osdOn()},false);
+ v.addEventListener('play',function(){var h=document.documentElement;if(!/ tvp/.test(h.className))h.className+=' tvp';osdOn()},false);
+ function leave(){var h=document.documentElement;h.className=h.className.replace(/ tvp/g,'');if(!v.paused)v.pause();big(true);var b=M.$('pbig');if(b)b.focus()}
+ v.addEventListener('ended',function(){if(!(ap&&ap.checked&&D.next))leave()},false);
+ function seek(dt){var d=v.duration||D.dur||0,t=Math.max(0,Math.min((v.currentTime||0)+dt,d?d-1:1e9));v.currentTime=t;want=t;osdOn()}
+ function toggle(){if(deferred)go();else if(v.paused)play();else v.pause();osdOn()}
+ M.tvPlayerKey=function(e){if(!/ tvp/.test(document.documentElement.className))return false;var k=e.keyCode;
+  if(k==13||k==32){toggle();e.preventDefault();return true}
+  if(k==37||k==39){held=e.repeat?held+1:0;seek((k==39?1:-1)*(held>20?120:held>6?60:held>2?30:10));e.preventDefault();return true}
+  if(k==38||k==40){osdOn();e.preventDefault();return true}
+  if(k==27){leave();e.preventDefault();return true}return false};
+ M.onBack(function(){if(/ tvp/.test(document.documentElement.className)){leave();return true}return false});
+ window.tvKey=function(n){if(n=='playpause')toggle();else if(n=='play'){if(deferred)go();else play()}else if(n=='pause')v.pause();
+  else if(n=='ff')seek(30);else if(n=='rew')seek(-30);else if(n=='next'&&D.next)location.href=D.P+'watch/'+D.next+'?play=1';
+  else if(n=='prev'&&D.prev)location.href=D.P+'watch/'+D.prev+'?play=1'}}
 /* start */
 load(pick(),D.pos,D.autoplay);
 function ptm(x){x=Math.floor(x);var h=Math.floor(x/3600),m=Math.floor(x/60)%60,s=x%60;return (h?h+':'+(m<10?'0':''):'')+m+':'+(s<10?'0':'')+s}
@@ -813,7 +912,9 @@ def page(s, title, body, active='', data=None, scripts=''):
             '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
             '<meta name="apple-mobile-web-app-title" content="%s">'
             '<link rel="apple-touch-icon" href="%sicon.png"><link rel="icon" href="%sicon.png">'
-            '<title>%s</title><style>%s</style></head><body>'
+            '<title>%s</title><style>%s</style>'
+            '<script>try{if(/MediaLibApp\\/\\S+ \\(tv\\)/.test(navigator.userAgent)||localStorage.tv=="1")document.documentElement.className+=" tv"}catch(e){}</script>'
+            '</head><body>'
             '<div id="hd">%s<a class="logo" href="%s">%s<span>%s</span></a>'
             '<form id="sf" action="%ssearch" autocomplete="off"><input name="q" type="search" placeholder="%s" value="%s">'
             '<button>%s</button></form><span id="nav">%s</span>'
@@ -1573,7 +1674,7 @@ if(pk)pk.onclick=function(e){e.preventDefault();shut();gen=0;box=document.create
    pv.innerHTML='<p class="muted" style="margin:6px 0">'+D.t.th_done+'</p><img src="'+u+'" style="width:240px;max-width:100%;border-radius:8px">'})}}
 })();</script>'''
     data = {'id': f['id'], 'name': f['name'], 'title': title, 'dur': f['dur'], 'qs': qsl, 'a': a0, 'mime': mime,
-            'pref': s['q'], 'pos': start if start > 5 else 0, 'next': nxt, 'autoplay': qs.get('play') == '1',
+            'pref': s['q'], 'pos': start if start > 5 else 0, 'next': nxt, 'prev': prev, 'autoplay': qs.get('play') == '1',
             't': {k: T(s, k) for k in ('prep', 'loading', 'err', 'retry', 'orig_fail', 'orig_no', 'th_done', 'th_pick_h', 'th_more', 'th_wait', 'resume')} | {'copy': T(s, 'copy_hint')}}
     return page(s, title, body, data=data, scripts='<script>%s</script>%s' % (PLAYER_JS, wjs))
 
@@ -1591,6 +1692,13 @@ def p_settings(h, s, qs):
         P, T(s, 'lang'), sel('lg', (('uk', 'Українська'), ('en', 'English'), ('ru', 'Русский'))),
         T(s, 'defq'), sel('q', (('auto', T(s, 'auto')), ('orig', T(s, 'orig')), ('1080', '1080p'), ('720', '720p'), ('480', '480p'), ('360', '360p'))),
         T(s, 'save'))
+    # the Android app: its own address setting (only inside the app) and the APK to install
+    body += '<div class="set" id="appset" style="display:none"><a class="btn red" href="#">%s</a></div>' % T(s, 'app_set')
+    if os.path.exists(APK):
+        host = h.headers.get('Host') or 'localhost'
+        body += ('<div class="set"><label>%s</label><p><a class="btn" href="%sapp.apk" download>&#8595; %s</a> '
+                 '<span class="muted">%s · http://%s%sapp.apk</span></p><p class="muted" style="font-size:13px">%s</p></div>') % (
+            T(s, 'app_h'), P, T(s, 'app_dl'), human_size(os.path.getsize(APK)), esc(host), P, T(s, 'app_help'))
     # this profile's folder fan
     pr = PREFS()
     body += ('<form class="set" method="post" action="%sapi/prefs"><label>%s</label>'
@@ -1929,6 +2037,9 @@ class H(BaseHTTPRequestHandler):
             if not os.path.exists(fp):
                 raise R(404, 'not found')
             raise R(200, open(fp, 'rb').read(), 'image/png' if fp.endswith('.png') else 'image/jpeg', {'Cache-Control': 'max-age=2592000'})
+        if p == 'app.apk' and os.path.exists(APK):
+            raise R(200, open(APK, 'rb').read(), 'application/vnd.android.package-archive',
+                    {'Content-Disposition': 'attachment; filename="movies-app.apk"', 'Cache-Control': 'no-cache'})
         if p == 'icon.png' and 'icon.png' in STATIC:
             raise R(200, STATIC['icon.png'], 'image/png', {'Cache-Control': 'max-age=604800'})
         raise R(404, 'not found')
