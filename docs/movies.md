@@ -146,7 +146,9 @@ and TMDB is asked only when you press a button.
   dimmed backdrop with the poster on the left; the edit form shows both with a "Remove" button. On cards the poster of a movie (and of a
   series, on its catalogue card) covers the left part of the preview frame, with a soft shadow on its right edge
   (`box-shadow`, which every supported browser down to iOS 8 Safari draws); episode cards keep just their frames. A folder
-  card shows the posters inside it (newest first, each once, up to 4): one lies over the left part of the collage like
+  card shows the posters inside it (newest first, each once; per profile in
+  Settings: how many, 0–15, 4 by default, and the spread in degrees between the outer cards, 21 by default; the more
+  posters, the tighter they lie): one lies over the left part of the collage like
   on a movie card, several are fanned out over it like slightly turned playing cards (`transform: rotate`).
 - **Leftovers of removed files** (Settings → "Leftovers of removed files"): descriptions and every profile's
   positions of files that are no longer in the library, their transcode segments and subtitles, and posters/backdrops

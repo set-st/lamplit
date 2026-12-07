@@ -56,6 +56,12 @@ TEXT = {
     'bad_value': ('Неправильне число', 'Not a number', 'Неверное число'),
     'saved': ('Збережено', 'Saved', 'Сохранено'),
     'catalog': ('Каталог', 'Catalogue', 'Каталог'),
+    'fan_h': ('Постери на картках папок (профіль «%s»)', 'Posters on folder cards (profile "%s")', 'Постеры на карточках папок (профиль «%s»)'),
+    'fan_n': ('Скільки постерів показувати (0–15; 0 — без постерів)', 'How many posters to show (0–15; 0 — none)',
+              'Сколько постеров показывать (0–15; 0 — без постеров)'),
+    'fan_deg': ('Розворот віяла, градусів між крайніми (0–60)', 'Fan spread, degrees between the outer cards (0–60)',
+                'Разворот веера, градусов между крайними (0–60)'),
+    'fan_help': ('Що більше постерів, то щільніше вони лягають.', 'The more posters, the tighter they lie.', 'Чем больше постеров, тем плотнее они ложатся.'),
     'art': ('Постер і фон', 'Poster and backdrop', 'Постер и фон'),
     'art_none': ('Немає. Вони беруться з TMDB, коли вибрати результат пошуку.', 'None. They come from TMDB when you pick a search result.',
                  'Нет. Они берутся с TMDB, когда выбрать результат поиска.'),
@@ -627,7 +633,7 @@ form.ed .row{display:-webkit-flex;display:flex}form.ed .row>div{-webkit-flex:1;f
 .nav2{margin-top:6px}
 form.set{padding:8px 12px;max-width:640px}
 form.set label{display:block;margin:14px 0 6px;color:#aaa;font-size:14px}
-input[type=text]{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:15px;-webkit-appearance:none}
+input[type=text],input[type=number]{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:15px;-webkit-appearance:none}
 .whos{text-align:center;padding:30px 10px}
 .srow{padding:8px 0;border-bottom:1px solid #272727}.srow small{color:#aaa}.srow form{margin-left:6px}
 .lrow{display:block;padding:9px 4px;border-bottom:1px solid #272727;font-size:15px;word-wrap:break-word}
@@ -830,12 +836,22 @@ def file_card(s, f, sub='', sub_html=None):
         P, f['id'], esc(meta.display_title(f)), sub_html if sub_html is not None else esc(sub))
 
 
-FAN = 4          # posters at most in a folder's fan
+FAN = 4          # defaults of a profile's folder fan: posters at most, degrees between the outer cards
+FAN_DEG = 21
+
+
+def PREFS():
+    """Settings of the current profile (kept with its positions): fan_n, fan_deg."""
+    return db.data.setdefault(REQ.uid, {'pos': {}}).setdefault('prefs', {})
 
 
 def poster_stack(rows):
     """Posters of the movies and series inside a folder (newest first, each poster once): one poster lies over the
     left part of the collage like on a movie card; two or more are fanned out like slightly turned playing cards."""
+    pr = PREFS()
+    fan_n, fan_deg = int(pr.get('fan_n', FAN)), float(pr.get('fan_deg', FAN_DEG))
+    if fan_n <= 0:
+        return ''
     seen, urls = set(), []
     for r in sorted(rows, key=lambda r: -(r['mtime'] or 0)):
         m = meta.get(r['id'])
@@ -845,18 +861,19 @@ def poster_stack(rows):
         if u:
             seen.add(m['poster'])
             urls.append(u)
-            if len(urls) >= FAN:
+            if len(urls) >= fan_n:
                 break
     if not urls:
         return ''
     if len(urls) == 1:
         return '<img class="pso" src="%s" alt="" loading="lazy">' % urls[0]
     n = len(urls)
+    span = min(45.0, 10.0 + 5.0 * (n - 1))   # % of the card width the left edges cover: denser with more posters
     out = ''
     for k, u in enumerate(urls):
-        a = (k - (n - 1) / 2) * 7.0          # degrees: the fan opens around the middle card
+        a = (k / (n - 1) - 0.5) * fan_deg    # the fan opens around the middle card
         out += ('<img src="%s" alt="" loading="lazy" style="left:%.1f%%;-webkit-transform:rotate(%.1fdeg);transform:rotate(%.1fdeg)">'
-                % (u, 5 + k * (30.0 / max(1, n - 1)), a, a))
+                % (u, 4 + k * span / (n - 1), a, a))
     return '<span class="fan">%s</span>' % out
 
 
@@ -1539,6 +1556,14 @@ def p_settings(h, s, qs):
         P, T(s, 'lang'), sel('lg', (('uk', 'Українська'), ('en', 'English'), ('ru', 'Русский'))),
         T(s, 'defq'), sel('q', (('auto', T(s, 'auto')), ('orig', T(s, 'orig')), ('1080', '1080p'), ('720', '720p'), ('480', '480p'), ('360', '360p'))),
         T(s, 'save'))
+    # this profile's folder fan
+    pr = PREFS()
+    body += ('<form class="set" method="post" action="%sapi/prefs"><label>%s</label>'
+             '<p>%s<br><input type="number" name="fan_n" min="0" max="15" value="%d" style="width:90px"></p>'
+             '<p>%s<br><input type="number" name="fan_deg" min="0" max="60" value="%g" style="width:90px"></p>'
+             '<p class="muted" style="font-size:13px">%s</p><p><button class="btn">%s</button></p></form>') % (
+        P, T(s, 'fan_h') % esc((db.idx['users'].get(REQ.uid) or {}).get('name', '')), T(s, 'fan_n'), int(pr.get('fan_n', FAN)),
+        T(s, 'fan_deg'), float(pr.get('fan_deg', FAN_DEG)), T(s, 'fan_help'), T(s, 'save'))
     # sources
     counts = {r['src']: r['c'] for r in lib.q("SELECT substr(path,1,instr(path,'/')-1) src, count(*) c FROM files GROUP BY src")}
     rows = ''
@@ -1972,6 +1997,18 @@ class H(BaseHTTPRequestHandler):
                 if k in f:
                     s[k] = f[k]
             raise R(200, b'ok', 'text/plain', {'Set-Cookie': settings_cookie(settings_valid(s))})
+        if p == 'api/prefs':
+            def num(k, lo, hi, dflt):
+                try:
+                    return max(lo, min(hi, float((f.get(k) or '').replace(',', '.'))))
+                except ValueError:
+                    return dflt
+            with db.lock:
+                pr = PREFS()
+                pr['fan_n'] = int(num('fan_n', 0, 15, FAN))
+                pr['fan_deg'] = num('fan_deg', 0, 60, FAN_DEG)
+                db.dirty.add(REQ.uid)
+            raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(T(s, 'saved'))})
         if p == 'api/settings':
             for k in ('lg', 'q'):
                 if k in f:
