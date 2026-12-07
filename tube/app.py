@@ -499,6 +499,7 @@ html.sa #hd{padding-top:26px}
 .chl .btn{float:right;font-size:12px;margin-top:4px}
 .plbox{background:#1f1f1f;border-radius:12px;padding:2px 10px 8px;margin:10px 0}.light .plbox{background:#f2f2f2}
 .plbox h3 a{color:inherit}
+.plbox h3 .plsv{float:right;background:#3a3a3a;font-size:12px;padding:4px 10px;margin:2px 0 0 8px;font-weight:600}
 .plbox .card.row{padding:3px 4px;font-size:13px;border-radius:8px}
 .plbox .card.row .th{width:34%;padding-top:19.1%;margin-right:8px;border-radius:6px}
 .plbox .card.row .t{font-size:13px;line-height:1.25em;max-height:2.5em;margin:0 0 1px}
@@ -558,6 +559,7 @@ h2 a.all{float:right;font-size:14px;font-weight:normal;color:#3ea6ff}
 .light .more{background:#eee}
 .btn{display:inline-block;padding:8px 14px;border-radius:18px;background:#272727;border:0;color:inherit;font-size:14px;font-family:inherit;margin:3px 4px 3px 0;vertical-align:middle;cursor:pointer}
 .light .btn{background:#f0f0f0}
+.light .plbox h3 .plsv{background:#e0e0e0}
 .btn.red{background:#f1f1f1;color:#0f0f0f}.light .btn.red{background:#0f0f0f;color:#fff}
 .btn.on{background:#3a3a3a;color:#aaa}.light .btn.on{background:#e5e5e5;color:#606060}
 select.btn{-webkit-appearance:none;padding-right:14px}
@@ -1312,7 +1314,7 @@ def get_pl(pid, hl, gl, pages=3):
         _, more, cont = yt.playlist(pid, cont, hl, gl)
         vids += [x for x in more if x['type'] == 'video']
         n += 1
-    pl = {'title': head.get('title', ''), 'items': vids}
+    pl = {'title': head.get('title', ''), 'items': vids, 'meta': head.get('meta') or []}
     _plc[pid] = (time.time(), pl)
     if len(_plc) > 3000:
         for k in sorted(_plc, key=lambda k: _plc[k][0])[:500]:
@@ -1385,10 +1387,15 @@ def inpl_html(s, vid, cid):
         if x['id'] == vid:
             h = h.replace('class="card row', 'class="card row cur', 1)
         rows.append(h)
-    return ('<div class="plbox"><h3><small class="muted" style="display:block;font-weight:normal">%s</small>'
+    saved = pid in U()['saved']
+    sv = '<a href="#" class="btn tg plsv%s" data-a="savepl" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
+        ' on' if saved else '', esc(json.dumps({'id': pid, 'title': pl['title'], 'first': ids[0] if ids else '',
+                                               'count': ' · '.join(pl.get('meta') or [])})),
+        esc(T(s, 'savedp')), esc('+ ' + T(s, 'save')), T(s, 'savedp') if saved else '+ ' + T(s, 'save'))
+    return ('<div class="plbox"><h3>%s<small class="muted" style="display:block;font-weight:normal">%s</small>'
             '<a href="%splaylist?list=%s">%s</a> <small class="muted">%d / %d</small></h3>'
             '<div class="qsel" style="max-height:340px;overflow-y:auto;-webkit-overflow-scrolling:touch">%s</div></div>') % (
-        T(s, 'in_playlist'), P, esc(pid), esc(pl['title']), pos, len(ids), ''.join(rows))
+        sv, T(s, 'in_playlist'), P, esc(pid), esc(pl['title']), pos, len(ids), ''.join(rows))
 
 
 INPL_JS = r'''

@@ -133,7 +133,8 @@ the author's playlists (up to 100 from the channel's Playlists tab, following it
 in parallel and kept in memory for 6 hours per channel; the first look at a big channel takes a few seconds) and, if the
 video is in one of them, shows a box above the related videos: the playlist name, the position ("2 / 3") and its
 videos, with the current one highlighted. If it is in several playlists, the shortest one is shown. Tapping a video
-there continues in playlist mode. The box is loaded separately (`/tube/api/inpl`), so the page itself is not slowed down.
+there continues in playlist mode. A "+ Save" button in the box's corner saves the playlist to the profile
+(it then shows "Saved"; tapping again removes it). The box is loaded separately (`/tube/api/inpl`), so the page itself is not slowed down.
 
 Subscribed channels are shown as a row of avatars at the top of the home page and the Subscriptions page;
 `/tube/channels` lists all of them (with a filter when there are many) and lets you unsubscribe.
