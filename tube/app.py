@@ -732,14 +732,34 @@ var D=window.D,v=document.getElementById('v'),msg=document.getElementById('pmsg'
 if(!v)return;
 var X=window.T$.xhr,E=window.T$.enc,want=D.pos>5?D.pos:0,applied=false,lastSave=0,errs=0,wantPlay=false,gen=0;
 var IOS=/iP(ad|hone|od)/.test(navigator.userAgent);
+/* Browsers without native HLS (Firefox) play through hls.js (Media Source Extensions), loaded only when needed. */
+var NOHLS=!IOS&&!v.canPlayType('application/vnd.apple.mpegurl')&&!!(window.MediaSource||window.ManagedMediaSource),hls=null,hlsQ=null;
+function useHls(cb){if(window.Hls)return cb();if(hlsQ){hlsQ.push(cb);return}hlsQ=[cb];
+ var sc=document.createElement('script');sc.src=D.P+'hls.min.js';sc.onload=function(){var q=hlsQ;hlsQ=[];for(var i=0;i<q.length;i++)q[i]()};
+ sc.onerror=function(){hlsQ=null;msg.innerHTML=D.t.err;msg.style.display='block'};document.head.appendChild(sc)}
+function detach(){if(hls){try{hls.destroy()}catch(e){}hls=null}}
+function attach(src,play){detach();
+ if(!NOHLS||!/\.m3u8/.test(src)){v.src=src;v.load();if(play){var p=v.play();if(p&&p.catch)p.catch(function(){})}return}
+ var g=gen;useHls(function(){if(g!=gen||!window.Hls||!Hls.isSupported()){if(g==gen){v.src=src;v.load()}return}
+  /* the server may hold a segment request for up to 100 s while it downloads that part */
+  var pol={default:{maxTimeToFirstByteMs:110000,maxLoadTimeMs:180000,timeoutRetry:{maxNumRetry:2,retryDelayMs:1000,maxRetryDelayMs:4000},
+   errorRetry:{maxNumRetry:6,retryDelayMs:1000,maxRetryDelayMs:8000}}};
+  var h=hls=new Hls({startPosition:want>0?want:-1,enableCEA708Captions:false,renderTextTracksNatively:true,maxBufferLength:30,
+   fragLoadPolicy:pol,playlistLoadPolicy:pol,manifestLoadPolicy:pol});
+  h.on(Hls.Events.ERROR,function(ev,d){if(!d.fatal||h!=hls)return;
+   if(d.type==Hls.ErrorTypes.MEDIA_ERROR&&!h._rec){h._rec=1;h.recoverMediaError();return}
+   onErr()});
+  h.loadSource(src);h.attachMedia(v);
+  if(play){var p=v.play();if(p&&p.catch)p.catch(function(){})}})}
 /* Set the stream. iOS: right away (Safari waits for the playlist, and play() must run inside the tap).
    Other browsers give up on a slow playlist after ~3 s, so wait until the server says it is ready. */
 function setSrc(src,t,play){want=t||0;applied=false;errs=0;v.setAttribute('data-src',src);
- if(IOS||D.live){v.src=src;v.load();if(play)v.play();return}
- var g=++gen;v.removeAttribute('src');try{v.load()}catch(e){}msg.innerHTML=D.t.prep;msg.style.display='block';wantPlay=wantPlay||play;
+ if(IOS){v.src=src;v.load();if(play)v.play();return}
+ if(D.live){++gen;attach(src,play);return}
+ var g=++gen;detach();v.removeAttribute('src');try{v.load()}catch(e){}msg.innerHTML=D.t.prep;msg.style.display='block';wantPlay=wantPlay||play;
  X('GET',D.P+'api/ready?'+E({v:D.id,q:D.q}),null,function(s,txt){if(g!=gen)return;var j={};try{j=JSON.parse(txt)}catch(e){}
   if(!j.ok){msg.innerHTML=D.t.err+'<br><small>'+(j.err||'').replace(/</g,'&lt;')+'</small>';return}
-  msg.style.display='none';v.src=src;v.load();if(wantPlay){var p=v.play();if(p&&p.catch)p.catch(function(){})}})}
+  msg.style.display='none';attach(src,wantPlay)})}
 msg.onclick=function(){wantPlay=true};
 /* waiting indicator: seeking into a part the server has not downloaded yet can take a while */
 var pw=document.getElementById('pwait'),wT=null,pT=null,target=0,busy=false;
@@ -774,13 +794,15 @@ v.addEventListener('playing',function(){msg.style.display='none'},false);
 v.addEventListener('waiting',function(){},false);
 v.addEventListener('ratechange',function(){},false);
 v.addEventListener('loadedmetadata',function(){if(D.sp&&D.sp!=1){try{v.playbackRate=+D.sp}catch(e){}}},false);
-v.addEventListener('error',function(){if(++errs>2)return;
+function onErr(){if(++errs>2)return;
  X('GET',D.P+'api/status?'+E({v:D.id,q:D.q}),null,function(s,t){var j={};try{j=JSON.parse(t)}catch(e){}
   if(j.state=='running'||j.state=='starting'){setTimeout(function(){reload(v.currentTime||want)},2000);return}
   msg.innerHTML=D.t.err+'<br><small>'+(j.err||'').replace(/</g,'&lt;')+'</small><br><a class="btn" href="#" id="rt">'+D.t.retry+'</a>';msg.style.display='block';
-  document.getElementById('rt').onclick=function(e){e.preventDefault();msg.style.display='none';errs=0;reload(want)}})},false);
+  document.getElementById('rt').onclick=function(e){e.preventDefault();msg.style.display='none';errs=0;reload(want)}})}
+v.addEventListener('error',function(){if(!hls)onErr()},false);
 function reload(t){setSrc(v.getAttribute('data-src').replace(/[?&]r=\d+$/,''),t,true)}
 if(!v.getAttribute('src'))setSrc(v.getAttribute('data-src'),want,false);
+else if(NOHLS){var s0=v.getAttribute('src');v.removeAttribute('src');++gen;attach(s0,false)}   /* ready already: saved, cached, live */
 /* captions list arrives once the server has the stream info */
 var cw=document.getElementById('cwrap');
 if(cw)X('GET',D.P+'api/subs?v='+D.id,null,function(s,t){var a=[];try{a=JSON.parse(t)}catch(e){}if(!a.length)return;
@@ -1951,6 +1973,14 @@ for _n in ('icon.png', 'favicon.png'):
         pass
 
 
+# hls.js (Apache-2.0, vendor/) for browsers without native HLS (Firefox); sent gzip-compressed
+try:
+    import gzip
+    HLSJS = gzip.compress(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vendor', 'hls.min.js'), 'rb').read(), 9)
+except OSError:
+    HLSJS = None
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -2053,6 +2083,10 @@ class H(BaseHTTPRequestHandler):
                 c, c, x.get('title', '').replace(',', ' ')) for c, x in U()['subs'].items()]
             raise R(200, '\n'.join(rows).encode(), 'text/csv; charset=utf-8',
                     {'Content-Disposition': 'attachment; filename="subscriptions.csv"'})
+        if p == 'hls.min.js' and HLSJS:
+            if 'gzip' in (self.headers.get('Accept-Encoding') or ''):
+                raise R(200, HLSJS, 'application/javascript', {'Content-Encoding': 'gzip', 'Cache-Control': 'max-age=604800'})
+            raise R(200, gzip.decompress(HLSJS), 'application/javascript', {'Cache-Control': 'max-age=604800'})
         if p in STATIC:
             raise R(200, STATIC[p], 'image/png', {'Cache-Control': 'max-age=604800'})
         m = re.match(r'^vi/([\w-]{11})/(mq|hq)$', p)

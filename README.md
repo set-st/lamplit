@@ -232,5 +232,5 @@ Not included in the repository; downloaded when the Docker images are built:
 
 - [Browservice](https://github.com/ttalvitie/browservice) — MIT;
 - [fb2converter](https://github.com/rupor-github/fb2converter) — GPL-3.0;
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — Unlicense; [FFmpeg](https://ffmpeg.org/) — LGPL/GPL; [Deno](https://deno.com/) — MIT;
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — Unlicense; [FFmpeg](https://ffmpeg.org/) — LGPL/GPL; [Deno](https://deno.com/) — MIT; [hls.js](https://github.com/video-dev/hls.js) 1.7.4 — Apache-2.0 (`tube/vendor/`);
 - Chromium, TigerVNC, nginx, Pillow — from official Debian/Alpine/PyPI images and packages.
