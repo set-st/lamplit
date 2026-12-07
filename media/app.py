@@ -64,6 +64,11 @@ TEXT = {
                  'on the first start enter the address of this Movies page.',
                  'Откройте этот адрес на телевизоре или телефоне (на Google TV — в приложении Downloader) и установите файл; '
                  'при первом запуске укажите адрес этой страницы «Фильмы».'),
+    'app_ver': ('версія', 'version', 'версия'),
+    'app_inst': ('у цьому додатку', 'in this app', 'в этом приложении'),
+    'app_upd': ('Оновити додаток', 'Update the app', 'Обновить приложение'),
+    'app_reinst': ('Встановити ще раз', 'Install again', 'Установить ещё раз'),
+    'app_wait': ('Завантаження…', 'Downloading…', 'Загрузка…'),
     'app_set': ('Адреса сервера в додатку', 'Server address in the app', 'Адрес сервера в приложении'),
     'resume': ('&#9654; Продовжити з', '&#9654; Resume from', '&#9654; Продолжить с'),
     'fan_h': ('Постери на картках папок (профіль «%s»)', 'Posters on folder cards (profile "%s")', 'Постеры на карточках папок (профиль «%s»)'),
@@ -413,6 +418,7 @@ def POS():
 lib.ON_SCAN.append(move_positions)
 
 APK = os.path.join(lib.DATA, 'app', 'movies-app.apk')   # the Android app, put there by tools/fetch-android-apk.sh
+APK_VER = os.path.join(lib.DATA, 'app', 'movies-app.version')   # its versionName, written by the same script
 TAIL_DAYS = int(os.environ.get('MEDIA_TAIL_DAYS', '30'))
 
 
@@ -705,6 +711,16 @@ try{var qtv=/[?&]tv=([01])/.exec(location.search);if(qtv){if(qtv[1]=='1'){localS
 var TV=/(^| )tv( |$)/.test(document.documentElement.className);
 window.M$.TV=TV;
 if(window.MediaApp){var aps=$('appset');if(aps){aps.style.display='';aps.onclick=function(e){e.preventDefault();window.MediaApp.openSettings()}}}
+/* inside the app: install the APK from Settings directly (older app builds without installApk keep the plain download) */
+/* nginx passes the host without its port: show the address the browser really used */
+(function(){var u=$('apkurl'),d=$('apkdl');if(u&&d)u.innerHTML=d.href})();
+if(window.MediaApp&&window.MediaApp.installApk){var aks=$('apkset'),akd=$('apkdl');if(aks&&akd){
+ var mine='';try{mine=window.MediaApp.version()}catch(e){}var srv=aks.getAttribute('data-ver');
+ if(mine){$('apkver').innerHTML=aks.getAttribute('data-inst')+': '+mine}
+ if(srv&&mine)akd.innerHTML='&#8595; '+aks.getAttribute(srv==mine?'data-reinst':'data-upd');
+ akd.onclick=function(e){e.preventDefault();if(akd.getAttribute('data-busy'))return;akd.setAttribute('data-busy','1');
+  var t=akd.innerHTML;akd.innerHTML=aks.getAttribute('data-wait');window.MediaApp.installApk(akd.href);
+  setTimeout(function(){akd.removeAttribute('data-busy');akd.innerHTML=t},8000)}}}
 /* Back of the remote (the app calls tvBack; Escape in a browser): close a window or panel first; true = done here */
 var backs=[];window.M$.onBack=function(f){backs.unshift(f)};
 window.tvBack=function(){for(var i=0;i<backs.length;i++)if(backs[i]())return true;
@@ -1696,9 +1712,18 @@ def p_settings(h, s, qs):
     body += '<div class="set" id="appset" style="display:none"><a class="btn red" href="#">%s</a></div>' % T(s, 'app_set')
     if os.path.exists(APK):
         host = h.headers.get('Host') or 'localhost'
-        body += ('<div class="set"><label>%s</label><p><a class="btn" href="%sapp.apk" download>&#8595; %s</a> '
-                 '<span class="muted">%s · http://%s%sapp.apk</span></p><p class="muted" style="font-size:13px">%s</p></div>') % (
-            T(s, 'app_h'), P, T(s, 'app_dl'), human_size(os.path.getsize(APK)), esc(host), P, T(s, 'app_help'))
+        try:
+            ver = open(APK_VER).read().strip()
+        except OSError:
+            ver = ''
+        # inside the app the button installs the APK straight away (MediaApp.installApk), see JS
+        body += ('<div class="set" id="apkset" data-ver="%s" data-upd="%s" data-reinst="%s" data-wait="%s" data-inst="%s">'
+                 '<label>%s</label><p><a class="btn" id="apkdl" href="%sapp.apk" download>&#8595; %s</a> '
+                 '<span class="muted">%s%s · <span id="apkurl">http://%s%sapp.apk</span></span></p><p class="muted" id="apkver"></p>'
+                 '<p class="muted" style="font-size:13px">%s</p></div>') % (
+            esc(ver), T(s, 'app_upd'), T(s, 'app_reinst'), T(s, 'app_wait'), T(s, 'app_inst'),
+            T(s, 'app_h'), P, T(s, 'app_dl'), (T(s, 'app_ver') + ' ' + esc(ver) + ' · ') if ver else '',
+            human_size(os.path.getsize(APK)), esc(host), P, T(s, 'app_help'))
     # this profile's folder fan
     pr = PREFS()
     body += ('<form class="set" method="post" action="%sapi/prefs"><label>%s</label>'

@@ -91,7 +91,10 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Bridge(), "MediaApp")
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
-        web.setDownloadListener { url, _, _, mime, _ -> openOutside(Uri.parse(url), mime) }
+        web.setDownloadListener { url, _, _, mime, _ ->
+            if (mime == Installer.APK_MIME || Uri.parse(url).path.orEmpty().endsWith(".apk")) Installer.install(this, url)
+            else openOutside(Uri.parse(url), mime)
+        }
         web.isFocusable = true
         web.isFocusableInTouchMode = true
 
@@ -176,6 +179,10 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun isTv(): Boolean = isTv
+
+        /** Settings page: download this app's APK from the server and hand it to the system installer. */
+        @JavascriptInterface
+        fun installApk(url: String) { runOnUiThread { Installer.install(this@MainActivity, url) } }
 
         @JavascriptInterface
         fun version(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }

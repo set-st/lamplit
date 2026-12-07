@@ -10,4 +10,6 @@
     <string name="retry">Повторить</string>
     <string name="settings">Адрес сервера</string>
     <string name="no_app">Нет приложения, которое откроет эту ссылку</string>
+    <string name="apk_downloading">Загрузка обновления…</string>
+    <string name="apk_failed">Не удалось установить обновление: %1$s</string>
 </resources>

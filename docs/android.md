@@ -18,6 +18,13 @@ shown only inside the app) or on the "Cannot open" screen.
 The APK is signed with one key (`android-signing/`, not in git, and the repository secrets), so a newer version
 installs over the old one and keeps the address.
 
+**Updating from inside the app.** In the app the same Settings button reads "Update the app" (or "Install again"
+when the installed version is the one on the server; both versions are shown). It downloads the APK by itself, so
+no browser or Downloader is needed, and Android shows its usual "Update this app?" dialog. The first time Android
+asks to allow installing apps from Movies. Versions installed before 1.0.3 lack this and download the APK the old
+way; install 1.0.3 once by hand. The server version comes from `media-data/app/movies-app.version`, written by
+`tools/fetch-android-apk.sh`.
+
 ## On a TV
 
 The app adds `MediaLibApp/<version> (tv)` to its user agent; the page then switches to TV mode (`html.tv`):

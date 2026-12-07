@@ -10,4 +10,6 @@
     <string name="retry">Retry</string>
     <string name="settings">Server address</string>
     <string name="no_app">No app can open this link</string>
+    <string name="apk_downloading">Downloading the update…</string>
+    <string name="apk_failed">Could not install the update: %1$s</string>
 </resources>
