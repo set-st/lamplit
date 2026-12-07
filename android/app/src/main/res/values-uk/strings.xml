@@ -12,4 +12,5 @@
     <string name="no_app">Немає застосунку, що відкриє це посилання</string>
     <string name="apk_downloading">Завантаження оновлення…</string>
     <string name="apk_failed">Не вдалося встановити оновлення: %1$s</string>
+    <string name="choose_player">Відкрити в плеєрі</string>
 </resources>

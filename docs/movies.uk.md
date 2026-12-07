@@ -225,7 +225,7 @@
 
 | Пристрій | «Відкрити в плеєрі» |
 |---|---|
-| Android | `intent://…#Intent;scheme=http;type=video/*` — Android пропонує всі встановлені відеоплеєри |
+| Android | `intent://…#Intent;scheme=http;type=video/*` — Android пропонує всі встановлені відеоплеєри (додаток «Фільми» питає щоразу, навіть якщо обрано плеєр за замовчуванням) |
 | iPhone / iPad | `vlc-x-callback://x-callback-url/stream?url=…` — VLC для iOS |
 | Комп'ютер | завантажує `<назва>.m3u` з посиланням; система відкриває його в плеєрі за замовчуванням (VLC, mpv, IINA, PotPlayer…) |
 

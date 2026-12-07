@@ -12,4 +12,5 @@
     <string name="no_app">No app can open this link</string>
     <string name="apk_downloading">Downloading the update…</string>
     <string name="apk_failed">Could not install the update: %1$s</string>
+    <string name="choose_player">Open with</string>
 </resources>

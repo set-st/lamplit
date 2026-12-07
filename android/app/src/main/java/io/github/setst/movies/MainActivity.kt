@@ -204,7 +204,11 @@ class MainActivity : Activity() {
                     it.addCategory(Intent.CATEGORY_BROWSABLE)
                     it.component = null
                     try {
-                        startActivity(it)
+                        // "Open in a player" names no app: always ask which one (Android would reuse a remembered
+                        // default player without asking); VLC names its package and opens directly
+                        if (it.`package` == null && (it.type ?: "").startsWith("video/"))
+                            startActivity(Intent.createChooser(it, getString(R.string.choose_player)))
+                        else startActivity(it)
                     } catch (e: ActivityNotFoundException) {
                         // a named player (VLC) that is not installed: its store page instead
                         val pkg = it.`package` ?: throw e

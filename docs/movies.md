@@ -226,7 +226,7 @@ The watch page has "Open in a player", "VLC", "Link" and "Download". All of them
 
 | Device | "Open in a player" |
 |---|---|
-| Android | `intent://…#Intent;scheme=http;type=video/*` — Android offers every installed video player |
+| Android | `intent://…#Intent;scheme=http;type=video/*` — Android offers every installed video player (the Movies app always asks, even if a default player was chosen) |
 | iPhone / iPad | `vlc-x-callback://x-callback-url/stream?url=…` — VLC for iOS |
 | Computer | downloads `<title>.m3u` with the link; the system opens it in the default player (VLC, mpv, IINA, PotPlayer…) |
 
