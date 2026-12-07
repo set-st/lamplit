@@ -123,12 +123,24 @@ and TMDB is asked only when you press a button.
   title, genres, a TMDB link, overview, directors and cast with roles. Genres and people are links: a person page and
   a genre page list their videos, a series once (its folder) however many episodes. Genres are listed on the home
   page; search also looks in titles, genres and names, and shows matching people first.
+- **Catalogue** (header → "Catalogue", `catalog`): every described movie, and every described series once (a card
+  for its folder with the number of episodes). Filters: text (title, original title, year, genre, any person), movies
+  or series, genre, decade or year, watched or not (a series counts as watched when all its episodes are); sorting by
+  title, year (both ways) or recently added; 48 at a time with "More". Tabs: **People** (everyone with the number of
+  videos, search, actors or directors, by count or name), **Genres**, **Years** (by decade). A person page and a genre
+  page are the catalogue with that filter fixed, so the other filters and sorting work there too. Years, genres and
+  people on the watch page link here.
+- **Library changes.** A file that was moved or renamed (same size and the same name or modification time, one
+  candidate only) keeps its row: the analysis, the preview, the description and every profile's position follow it.
+  New episodes that appear next to described episodes of a series (the same folder or a sibling `Season NN`) get the
+  series description with their own season/episode, and the episode title from TMDB in the language the series was
+  filled in. Descriptions of removed files stay in the database, so a file that comes back (a share that was down, an
+  exclusion undone) has its description again; they are not shown while the file is gone.
 - **People** are matched by TMDB id, else by name, so the same actor in different videos is one person.
 - The key is set in Settings (or `TMDB_API_KEY`); a v3 "API Key" goes as `api_key`, a v4 "Read Access Token" as a
   Bearer header. It is checked on saving. Posters in the search results are loaded by the browser from
   `image.tmdb.org`; previews stay the frames from the videos.
-- Descriptions belong to the file id (its path): rescans and the full rebuild keep them; a moved or renamed file
-  loses its description.
+- Descriptions belong to the file id (its path); rescans and the full rebuild keep them.
 
 ## Playback: original or transcoded
 
@@ -234,7 +246,7 @@ right away, folders get their previews as you open them.
 All under `/movies/`.
 
 **Pages:** `/` · `d/<folder path>` · `watch/<id>[?play=1]` · `search?q=` · `new?o=` (more recent files) · `settings` · `settings/browse?m=src|cache&p=` · `who[?m=1]` · `edit/<id>` ·
-`person/<id>` · `genre/<name>`
+`person/<id>` · `genre/<name>` · `catalog?q=&k=&g=&y=&w=&s=&p=&o=` · `people?q=&r=&s=` · `genres` · `years`
 
 **Media:** `f/<id>/<name>[?dl=1]` (original, Range) · `hls/<id>/<quality>/a<track>/index.m3u8`, `…/sNNNNN.ts` ·
 `m3u/<id>.m3u` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` · `hls.min.js` · `icon.png`

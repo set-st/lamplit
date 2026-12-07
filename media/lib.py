@@ -198,6 +198,25 @@ def walk():
     return out, down
 
 
+ON_SCAN = []         # hook(moves {old id: new id}, added [ids]) after every scan
+
+
+def find_moves(gone, new):
+    """{old path: new path} for files that were moved or renamed: same size and the same name or modification time
+    (and only one candidate), so their descriptions, positions and previews are kept."""
+    by_size = {}
+    for p, (sz, mt) in new.items():
+        by_size.setdefault(sz, []).append((p, mt))
+    out, taken = {}, set()
+    for old, (sz, mt) in gone.items():
+        cands = [(p, m) for p, m in by_size.get(sz, []) if p not in taken]
+        same = [p for p, m in cands if os.path.basename(p) == os.path.basename(old)] or [p for p, m in cands if abs(m - mt) < 2]
+        if len(same) == 1 and sz:
+            out[old] = same[0]
+            taken.add(same[0])
+    return out
+
+
 def scan():
     if not _scan_lock.acquire(blocking=False):
         return
@@ -213,11 +232,17 @@ def scan():
         known = {r['path']: (r['size'], r['mtime']) for r in q('SELECT path,size,mtime FROM files')
                  if r['path'].split('/')[0] not in down or r['path'].split('/')[0] not in names}
         now = time.time()
+        gone, new = set(known) - set(files), set(files) - set(known)
+        moves = find_moves({p: known[p] for p in gone}, {p: files[p] for p in new})
         with _db_lock:
             _db.execute('BEGIN')
-            for p in set(known) - set(files):
+            for old, p in moves.items():         # moved or renamed: the same row (analysis, preview) under the new path
+                _db.execute('UPDATE files SET id=?,path=?,dir=?,name=? WHERE path=?', (fid(p), p, os.path.dirname(p), os.path.basename(p), old))
+            for p in gone - set(moves):
                 _db.execute('DELETE FROM files WHERE path=?', (p,))
             for p, (sz, mt) in files.items():
+                if p in moves.values():
+                    continue
                 if p not in known:
                     d = os.path.dirname(p)
                     _db.execute('INSERT INTO files(id,path,dir,name,size,mtime,added) VALUES(?,?,?,?,?,?,?)',
@@ -225,11 +250,22 @@ def scan():
                 elif known[p] != (sz, mt):
                     _db.execute('UPDATE files SET size=?,mtime=?,probed=0,thumb=0 WHERE path=?', (sz, mt, p))
             _db.execute('COMMIT')
-        for old in set(known) - set(files):
+        for old in gone:
             try:
-                os.unlink(thumb_path(fid(old)))
+                if old in moves:
+                    os.makedirs(os.path.dirname(thumb_path(fid(moves[old]))), exist_ok=True)
+                    os.replace(thumb_path(fid(old)), thumb_path(fid(moves[old])))
+                else:
+                    os.unlink(thumb_path(fid(old)))
             except OSError:
                 pass
+        idmoves = {fid(a): fid(b) for a, b in moves.items()}
+        added = [fid(p) for p in new - set(moves.values())]
+        for hook in ON_SCAN:                     # descriptions and positions follow moved files; new episodes get described
+            try:
+                hook(idmoves, added)
+            except Exception as e:
+                print('scan hook', hook, e, flush=True)
         build_dirs()
         STATUS.update(phase='idle', finished=time.time())
         _probe_ev.set()

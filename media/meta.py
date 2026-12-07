@@ -14,7 +14,7 @@ lib._db.executescript('''
 CREATE TABLE IF NOT EXISTS meta(
   fid TEXT PRIMARY KEY, kind TEXT DEFAULT 'movie', title TEXT DEFAULT '', otitle TEXT DEFAULT '', year INTEGER DEFAULT 0,
   genres TEXT DEFAULT '[]', overview TEXT DEFAULT '', show TEXT DEFAULT '', season INTEGER DEFAULT 0, episode INTEGER DEFAULT 0,
-  ep_title TEXT DEFAULT '', tmdb INTEGER DEFAULT 0, updated REAL DEFAULT 0);
+  ep_title TEXT DEFAULT '', tmdb INTEGER DEFAULT 0, updated REAL DEFAULT 0, lang TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, tmdb INTEGER DEFAULT 0);
 CREATE INDEX IF NOT EXISTS people_tmdb ON people(tmdb);
 CREATE INDEX IF NOT EXISTS people_name ON people(name);
@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS credits(fid TEXT, pid INTEGER, job TEXT, role TEXT DE
 CREATE INDEX IF NOT EXISTS credits_fid ON credits(fid);
 CREATE INDEX IF NOT EXISTS credits_pid ON credits(pid);
 ''')
+
+if 'lang' not in [r[1] for r in lib._db.execute('PRAGMA table_info(meta)')]:
+    lib._db.execute("ALTER TABLE meta ADD COLUMN lang TEXT DEFAULT ''")    # language TMDB data was taken in
 
 CACHE = {}                 # fid -> meta row as a dict (all of them: a few thousand at most), for cards and search
 
@@ -100,10 +103,11 @@ def save(fid, d):
     genres = [g.strip() for g in d.get('genres') or [] if g.strip()]
     row = (fid, d.get('kind') or 'movie', (d.get('title') or '').strip(), (d.get('otitle') or '').strip(), int(d.get('year') or 0),
            json.dumps(genres, ensure_ascii=False), (d.get('overview') or '').strip(), (d.get('show') or '').strip(),
-           int(d.get('season') or 0), int(d.get('episode') or 0), (d.get('ep_title') or '').strip(), int(d.get('tmdb') or 0), time.time())
+           int(d.get('season') or 0), int(d.get('episode') or 0), (d.get('ep_title') or '').strip(), int(d.get('tmdb') or 0), time.time(),
+           d.get('lang') or '')
     with _lock, lib._db_lock:
-        lib.ex('INSERT OR REPLACE INTO meta(fid,kind,title,otitle,year,genres,overview,show,season,episode,ep_title,tmdb,updated) '
-               'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', row)
+        lib.ex('INSERT OR REPLACE INTO meta(fid,kind,title,otitle,year,genres,overview,show,season,episode,ep_title,tmdb,updated,lang) '
+               'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', row)
         lib.ex('DELETE FROM credits WHERE fid=?', (fid,))
         for job, lst in (('director', d.get('directors') or []), ('cast', d.get('cast') or [])):
             for k, p in enumerate(lst):
@@ -129,7 +133,7 @@ def form_of(fid):
     return {'kind': m.get('kind', ''), 'title': m.get('title', ''), 'otitle': m.get('otitle', ''), 'year': m.get('year') or '',
             'genres': m.get('genres', []), 'overview': m.get('overview', ''), 'show': m.get('show', ''),
             'season': m.get('season') or '', 'episode': m.get('episode') or '', 'ep_title': m.get('ep_title', ''),
-            'tmdb': m.get('tmdb') or 0,
+            'tmdb': m.get('tmdb') or 0, 'lang': m.get('lang') or '',
             'cast': [{'name': c['name'], 'role': c['role'], 'tmdb': c['tmdb']} for c in cr if c['job'] == 'cast'],
             'directors': [{'name': c['name'], 'tmdb': c['tmdb']} for c in cr if c['job'] == 'director']}
 
@@ -285,9 +289,7 @@ def apply_series(fid, data, lang):
     if not f:
         return 0
     # the series folder: the parent of "Season NN" folders, else the file's own folder
-    base = f['dir']
-    if re.match(r'^(season|сезон|s)\s*\d+$', base.split('/')[-1].strip(), re.I) and '/' in base:
-        base = base.rsplit('/', 1)[0]
+    base = series_base(f['dir'])
     like = re.sub(r'([\\%_])', r'\\\1', base) + '/%'
     rows = lib.q("SELECT * FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'", (base, like))
     n = 0
@@ -313,6 +315,94 @@ def apply_series(fid, data, lang):
     return n
 
 
+# ---------------------------------------------------------------- library changes
+def on_scan(moves, added):
+    """After a scan: descriptions follow moved/renamed files; new episodes of a described series get its description
+    (episode titles from TMDB in the background, when the series came from there). Descriptions of removed files stay
+    in the database, so a file that comes back (a share that was down, an exclusion undone) has its description again."""
+    if moves:
+        with _lock, lib._db_lock:
+            for a, b in moves.items():
+                lib.ex('DELETE FROM meta WHERE fid=?', (b,))
+                lib.ex('UPDATE meta SET fid=? WHERE fid=?', (b, a))
+                if a in CACHE:
+                    lib.ex('DELETE FROM credits WHERE fid=?', (b,))
+                    lib.ex('UPDATE credits SET fid=? WHERE fid=?', (b, a))
+                if a in CACHE:
+                    CACHE[b] = dict(CACHE.pop(a), fid=b)
+    if added:
+        threading.Thread(target=describe_new, args=(added,), daemon=True).start()
+
+
+def describe_new(ids):
+    """New files next to described episodes of a series (same folder, or a sibling "Season NN" folder) get the
+    series description with their own season/episode."""
+    done = 0
+    for i in ids:
+        if i in CACHE:
+            continue
+        f = lib.q1('SELECT * FROM files WHERE id=?', (i,))
+        if not f:
+            continue
+        g = guess(f)
+        if not g['episode']:
+            continue
+        base = series_base(f['dir'])
+        like = re.sub(r'([\\%_])', r'\\\1', base) + '/%'
+        sib = [r['id'] for r in lib.q("SELECT id FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'", (base, like)) if r['id'] in CACHE and r['id'] != i]
+        src = next((CACHE[x] for x in sib if CACHE[x]['kind'] == 'tv'), None)
+        if not src:
+            continue
+        d = form_of(src['fid'])
+        d.update(season=g['season'], episode=g['episode'], ep_title='')
+        if d.get('tmdb') and g['season'] and key():
+            try:
+                d['ep_title'] = episode_names(int(d['tmdb']), g['season'], d.get('lang') or 'uk').get(g['episode'], '')
+            except Exception:
+                d['ep_title'] = ''
+        save(i, d)
+        done += 1
+    if done:
+        print('described %d new episodes' % done, flush=True)
+
+
+def series_base(d):
+    """The series folder: the parent of a "Season NN" folder, else the folder itself."""
+    if re.match(r'^(season|сезон|s)\s*\d+$', d.split('/')[-1].strip(), re.I) and '/' in d:
+        return d.rsplit('/', 1)[0]
+    return d
+
+
+# ---------------------------------------------------------------- catalogue
+def items():
+    """Catalogue entries from the described files that still exist: a movie per file, a series once.
+    Each: key, kind, fids, title, otitle, year, genres, pids {person id: 'cast'|'director'}, added (newest mtime), dir."""
+    files = {r['id']: r for r in lib.q('SELECT id, mtime, dir, name FROM files')}
+    cred = {}
+    for r in lib.q('SELECT fid, pid, job FROM credits'):
+        cred.setdefault(r['fid'], {}).setdefault(r['pid'], r['job'])
+    groups = {}
+    for fid, m in list(CACHE.items()):
+        if fid not in files:
+            continue
+        key = ('tv:%s' % (m['tmdb'] or (m['show'] or m['title']).casefold() or fid)) if m['kind'] == 'tv' else 'mv:' + fid
+        groups.setdefault(key, []).append(fid)
+    out = []
+    for key, fids in groups.items():
+        m = CACHE[fids[0]]
+        pids = {}
+        for fid in fids:
+            for pid, job in cred.get(fid, {}).items():
+                if pids.get(pid) != 'director':
+                    pids[pid] = job
+        tv = m['kind'] == 'tv'
+        out.append({'key': key, 'kind': m['kind'], 'fids': fids, 'title': (m['show'] or m['title']) if tv else m['title'],
+                    'otitle': m['otitle'], 'year': m['year'], 'genres': m['genres'], 'pids': pids,
+                    'added': max(files[f]['mtime'] or 0 for f in fids),
+                    'dir': os.path.commonpath([files[f]['dir'] for f in fids]) if len(fids) > 1 else files[fids[0]]['dir']})
+    return out
+
+
 # ---------------------------------------------------------------- browsing by people and genres
 def person(pid):
     return lib.q1('SELECT * FROM people WHERE id=?', (pid,))
@@ -336,3 +426,4 @@ def all_genres():
 
 
 _load()
+lib.ON_SCAN.append(on_scan)

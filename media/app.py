@@ -55,6 +55,33 @@ TEXT = {
                  'Название пустое, занято или содержит недопустимые символы'),
     'bad_value': ('Неправильне число', 'Not a number', 'Неверное число'),
     'saved': ('Збережено', 'Saved', 'Сохранено'),
+    'catalog': ('Каталог', 'Catalogue', 'Каталог'),
+    'years': ('Роки', 'Years', 'Годы'),
+    'c_all': ('Усе', 'All', 'Все'),
+    'c_movies': ('Фільми', 'Movies', 'Фильмы'),
+    'c_series': ('Серіали', 'Series', 'Сериалы'),
+    'c_any_genre': ('Усі жанри', 'All genres', 'Все жанры'),
+    'c_any_year': ('Усі роки', 'All years', 'Все годы'),
+    'c_any_w': ('Переглянуті й ні', 'Watched or not', 'Просмотренные и нет'),
+    'c_unw': ('Не переглянуті', 'Not watched', 'Не просмотренные'),
+    'c_w': ('Переглянуті', 'Watched', 'Просмотренные'),
+    's_title': ('За назвою', 'By title', 'По названию'),
+    's_year_d': ('Спершу новіші за роком', 'Newest year first', 'Сначала новые по году'),
+    's_year_a': ('Спершу старіші за роком', 'Oldest year first', 'Сначала старые по году'),
+    's_added': ('Нещодавно додані', 'Recently added', 'Недавно добавленные'),
+    's_count': ('За кількістю відео', 'By number of videos', 'По количеству видео'),
+    's_name': ('За ім\u02bcям', 'By name', 'По имени'),
+    'c_find': ('Назва, жанр, актор…', 'Title, genre, actor…', 'Название, жанр, актёр…'),
+    'c_found': ('Знайдено: %d', 'Found: %d', 'Найдено: %d'),
+    'c_reset': ('Скинути фільтри', 'Reset filters', 'Сбросить фильтры'),
+    'c_empty': ('Опису ще немає в жодного відео. Відкрийте відео й натисніть «Редагувати опис».',
+                'No video has a description yet. Open a video and press "Edit description".',
+                'Описания ещё нет ни у одного видео. Откройте видео и нажмите «Редактировать описание».'),
+    'r_any': ('Усі ролі', 'All roles', 'Все роли'),
+    'r_cast': ('Актори', 'Actors', 'Актёры'),
+    'r_dir': ('Режисери й автори', 'Directors and creators', 'Режиссёры и авторы'),
+    'as_cast': ('актор', 'actor', 'актёр'),
+    'as_dir': ('режисер', 'director', 'режиссёр'),
     'edit_meta': ('Редагувати опис', 'Edit description', 'Редактировать описание'),
     'meta_h': ('Опис відео', 'Video description', 'Описание видео'),
     'k_movie': ('Фільм', 'Movie', 'Фильм'),
@@ -322,8 +349,24 @@ def pick_user(h):
     return uid
 
 
+def move_positions(moves, added):
+    """Scan hook: positions and watched marks follow moved or renamed files."""
+    if not moves:
+        return
+    with db.lock:
+        for u, d in db.data.items():
+            pos = d.get('pos') or {}
+            for a, b in moves.items():
+                if a in pos:
+                    pos[b] = pos.pop(a)
+                    db.dirty.add(u)
+
+
 def POS():
     return db.data.setdefault(REQ.uid, {'pos': {}})['pos']
+
+
+lib.ON_SCAN.append(move_positions)
 
 
 def avatar(uid, size=30):
@@ -335,6 +378,7 @@ def avatar(uid, size=30):
 # ================================================================ HTML
 ICON = {
     'home': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>',
+    'catalog': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 15h7M14 19h5"/></svg>',
     'settings': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
     'back': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M15 4l-8 8 8 8"/></svg>',
     'search': '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
@@ -441,6 +485,14 @@ select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 .chips a{display:inline-block;padding:5px 12px;border-radius:16px;background:#272727;margin:3px 4px 3px 0;font-size:13.5px;line-height:1.35}
 .chips a small{color:#aaa;margin-left:4px}
 .chips.pad{padding:0 12px}
+.tabs{padding:6px 12px 0}.tabs a{display:inline-block;padding:7px 14px;border-radius:18px;margin:0 4px 4px 0;background:#1d1d1d;font-size:14px}
+.tabs a.on{background:#f1f1f1;color:#0f0f0f}
+form.flt{padding:6px 12px 2px}
+form.flt select,form.flt input[type=text]{margin:3px 4px 3px 0;vertical-align:middle}
+form.flt input[type=text]{width:220px;max-width:100%;padding:8px 12px;border-radius:18px}
+.fchip{display:inline-block;padding:5px 6px 5px 12px;border-radius:16px;background:#00897b;color:#fff;margin:3px 4px 3px 0;font-size:13.5px}
+.fchip a{display:inline-block;padding:0 6px;margin-left:4px;color:#fff;font-weight:700}
+.yrs{padding:0 12px}.yrs h3{margin:14px 0 4px;font-size:15px;color:#aaa}
 form.ed{padding:8px 12px;max-width:760px}
 form.ed label{display:block;margin:12px 0 4px;color:#aaa;font-size:14px}
 form.ed input[type=text],form.ed textarea,form.ed select{width:100%;box-sizing:border-box}
@@ -602,7 +654,7 @@ def page(s, title, body, active='', data=None, scripts=''):
     d.update(data or {})
     nact = len(play.activity()) + (1 if lib.busy() else 0)
     nav = ''.join('<a href="%s" class="%s"><i>%s</i><span>%s</span></a>' % (
-        P + ('' if k == 'home' else k), 'on' if k == active else '', ICON[k], T(s, k)) for k in ('home', 'settings'))
+        P + ('' if k == 'home' else k), 'on' if k == active else '', ICON[k], T(s, k)) for k in ('home', 'catalog', 'settings'))
     back = '' if active == 'home' else '<a id="bk" href="%s" onclick="if(history.length>1){history.back();return false}">%s</a>' % (P, ICON['back'])
     return ('<!DOCTYPE html><html lang="%s"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -649,7 +701,7 @@ def file_card(s, f, sub='', sub_html=None):
         P, f['id'], esc(meta.display_title(f)), sub_html if sub_html is not None else esc(sub))
 
 
-def dir_card(s, d):
+def dir_card(s, d, title=None, sub=None):
     ids = json.loads(d['thumbs'] or '[]')
     fs = {r['id']: r for r in lib.q('SELECT id,thumb,thumb_t FROM files WHERE id IN (%s)' % ','.join('?' * len(ids)), ids)} if ids else {}
     imgs = [fs[i] for i in ids if i in fs]
@@ -663,8 +715,10 @@ def dir_card(s, d):
                                    (d['path'], like_prefix(d['path']))) if (POS().get(i['id']) or {}).get('w'))
     return ('<div class="card"><a class="th" href="%sd/%s">%s<span class="fic">%s</span></a>'
             '<a class="t" href="%sd/%s">%s</a><small>%d %s%s</small></div>') % (
-        P, urllib.parse.quote(d['path']), inner, ICON['folder'], P, urllib.parse.quote(d['path']), esc(lib.dir_title(d['name'])),
-        d['n'], T(s, 'files').lower(), (' · %s: %d' % (T(s, 'watched').lower(), seen)) if seen else '')
+        P, urllib.parse.quote(d['path']), inner, ICON['folder'], P, urllib.parse.quote(d['path']), esc(title or lib.dir_title(d['name'])),
+        d['n'], T(s, 'files').lower(), (' · %s: %d' % (T(s, 'watched').lower(), seen)) if seen else '') if sub is None else (
+        '<div class="card"><a class="th" href="%sd/%s">%s<span class="fic">%s</span></a><a class="t" href="%sd/%s">%s</a><small>%s</small></div>') % (
+        P, urllib.parse.quote(d['path']), inner, ICON['folder'], P, urllib.parse.quote(d['path']), esc(title or lib.dir_title(d['name'])), sub)
 
 
 def collage_ids(dirs):
@@ -870,7 +924,7 @@ def meta_block(s, f):
     if m['kind'] == 'tv' and m['show']:
         ln.append('%s: <b>%s</b>' % (T(s, 'series'), esc(m['show'])))
     if m['year']:
-        ln.append('%d' % m['year'])
+        ln.append('<a href="%scatalog?y=%d">%d</a>' % (P, m['year'], m['year']))
     if m['otitle'] and m['otitle'] not in (m['title'], m['show']):
         ln.append(esc(m['otitle']))
     if m['genres']:
@@ -893,59 +947,230 @@ def meta_block(s, f):
     return out + '</div>'
 
 
-def media_cards(s, fids):
-    """Cards for a person or genre page: movies one by one, a series once (its folder) however many episodes."""
-    if not fids:
-        return []
-    rows = []
-    for k in range(0, len(fids), 500):
-        part = fids[k:k + 500]
-        rows += lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(part)), part)
-    movies, shows = [], {}
-    for f in rows:
-        m = meta.get(f['id']) or {}
-        if m.get('kind') == 'tv':
-            shows.setdefault(m.get('tmdb') or m.get('show') or f['dir'], []).append(f)
-        else:
-            movies.append(f)
-    cards = []
-    for key, eps in shows.items():
-        base = os.path.commonpath([e['dir'] for e in eps]) if len(eps) > 1 else eps[0]['dir']
-        d = lib.q1('SELECT * FROM dirs WHERE path=?', (base,))
-        m = meta.get(eps[0]['id']) or {}
-        if d and len(eps) > 1:
-            cards.append(((m.get('show') or '').casefold(), dir_card(s, d)))
-        else:
-            cards += [((m.get('show') or '').casefold(), file_card(s, e, m.get('show') or '')) for e in eps]
-    for f in movies:
-        m = meta.get(f['id']) or {}
-        cards.append((meta.display_title(f).casefold(), file_card(s, f, str(m.get('year') or ''))))
-    cards.sort(key=lambda c: lib.natkey(c[0]))
-    return [c for _, c in cards]
+CAT_PAGE = 48
 
 
-def p_person(h, s, pid):
+def cat_url(base, **kw):
+    q = {k: v for k, v in kw.items() if v not in (None, '', 0)}
+    return P + base + (('?' + urllib.parse.urlencode(q)) if q else '')
+
+
+def item_watched(it):
+    pos = POS()
+    return sum(1 for f in it['fids'] if (pos.get(f) or {}).get('w'))
+
+
+def item_card(s, it, files):
+    """A movie as its file card, a series as one card for its folder."""
+    sub = [str(it['year'])] if it['year'] else []
+    if it['genres']:
+        sub.append(', '.join(it['genres'][:3]))
+    if it['kind'] == 'tv' and len(it['fids']) > 1:
+        d = lib.q1('SELECT * FROM dirs WHERE path=?', (it['dir'],))
+        if d:
+            seen = item_watched(it)
+            sub.append(T(s, 'n_eps') % len(it['fids']) + ((' · %s: %d' % (T(s, 'watched').lower(), seen)) if seen else ''))
+            return dir_card(s, d, it['title'], esc(' · '.join(sub)))
+    f = files.get(it['fids'][0])
+    if not f:
+        return ''
+    if it['kind'] == 'tv':
+        sub.insert(0, it['title'])
+    return file_card(s, f, ' · '.join(sub))
+
+
+def cat_filter(s, qs, its):
+    """Apply the catalogue filters of the query string to the entries; returns (entries, filters)."""
+    fl = {k: (qs.get(k) or '').strip() for k in ('q', 'g', 'y', 'p', 'k', 'w', 's')}
+    out = its
+    if fl['k'] in ('movie', 'tv'):
+        out = [x for x in out if x['kind'] == fl['k']]
+    if fl['g']:
+        g = fl['g'].casefold()
+        out = [x for x in out if any(y.casefold() == g for y in x['genres'])]
+    m = re.match(r'^(\d{4})(?:-(\d{4}))?$', fl['y'])
+    if m:
+        y0, y1 = int(m.group(1)), int(m.group(2) or m.group(1))
+        out = [x for x in out if y0 <= (x['year'] or 0) <= y1]
+    if fl['p'].isdigit():
+        pid = int(fl['p'])
+        out = [x for x in out if pid in x['pids']]
+    if fl['w'] in ('0', '1'):
+        out = [x for x in out if (item_watched(x) == len(x['fids'])) == (fl['w'] == '1')]
+    if fl['q']:
+        names = {r['id']: r['name'].casefold() for r in lib.q('SELECT id, name FROM people')}
+        words = fl['q'].casefold().split()
+        def hay(x):
+            return ' '.join([x['title'], x['otitle'], str(x['year'] or '')] + x['genres'] + [names.get(p, '') for p in x['pids']]).casefold()
+        out = [x for x in out if all(w in hay(x) for w in words)]
+    srt = fl['s'] or 'title'
+    if srt == 'year_d':
+        out = sorted(out, key=lambda x: (-(x['year'] or 0), lib.natkey(x['title'])))
+    elif srt == 'year_a':
+        out = sorted(out, key=lambda x: (x['year'] or 9999, lib.natkey(x['title'])))
+    elif srt == 'added':
+        out = sorted(out, key=lambda x: -x['added'])
+    else:
+        out = sorted(out, key=lambda x: lib.natkey(x['title']))
+    return out, fl
+
+
+def cat_tabs(s, on):
+    return '<div class="tabs">%s</div>' % ''.join('<a href="%s%s"%s>%s</a>' % (P, u, ' class="on"' if k == on else '', T(s, k))
+                                                  for k, u in (('catalog', 'catalog'), ('people', 'people'), ('genres', 'genres'), ('years', 'years')))
+
+
+def p_catalog(h, s, qs, base='catalog', fixed=None, head=''):
+    """The catalogue: described videos with filters and sorting. Person and genre pages are the same with one filter fixed."""
+    qs = dict(qs)
+    qs.update(fixed or {})
+    its = meta.items()
+    res, fl = cat_filter(s, qs, its)
+    o = max(0, int(qs.get('o') or 0)) if (qs.get('o') or '').isdigit() else 0
+    part = res[o:o + CAT_PAGE]
+    fids = [f for x in part for f in x['fids'][:1]]
+    files = {r['id']: r for r in lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(fids)), fids)} if fids else {}
+    lib.want_thumbs([i for i, f in files.items() if f['thumb'] == 0])
+    cards = ''.join(item_card(s, x, files) for x in part)
+    keep = {k: v for k, v in fl.items() if v and k not in (fixed or {})}
+    more = ('<div class="morew"><a href="#" class="btn more" data-u="%s">%s</a></div>' % (
+        esc(cat_url(base, frag=1, o=o + CAT_PAGE, **keep)), T(s, 'more'))) if o + CAT_PAGE < len(res) else ''
+    if qs.get('frag'):
+        return cards + more
+    # filters
+    def sel(name, opts, cur):
+        return '<select class="btn" name="%s" onchange="this.form.submit()">%s</select>' % (name, ''.join(
+            '<option value="%s"%s>%s</option>' % (esc(v), ' selected' if v == cur else '', esc(l)) for v, l in opts))
+    gc, yc = {}, {}
+    for x in its:
+        for g in x['genres']:
+            gc[g] = gc.get(g, 0) + 1
+        if x['year']:
+            yc[x['year']] = yc.get(x['year'], 0) + 1
+    yopts = [('', T(s, 'c_any_year'))]
+    for dec in sorted({y // 10 * 10 for y in yc}, reverse=True):
+        yopts.append(('%d-%d' % (dec, dec + 9), '%d–%d (%d)' % (dec, dec + 9, sum(n for y, n in yc.items() if dec <= y <= dec + 9))))
+        yopts += [(str(y), ' %d (%d)' % (y, yc[y])) for y in sorted((y for y in yc if dec <= y <= dec + 9), reverse=True)]
+    if fl['y'] and fl['y'] not in [v for v, _ in yopts]:
+        yopts.append((fl['y'], fl['y']))
+    form = '<form class="flt" method="get" action="%s%s">' % (P, base)
+    form += '<input type="text" name="q" value="%s" placeholder="%s"> ' % (esc(fl['q']), T(s, 'c_find'))
+    if 'k' not in (fixed or {}):
+        form += sel('k', (('', T(s, 'c_all')), ('movie', T(s, 'c_movies')), ('tv', T(s, 'c_series'))), fl['k'])
+    if 'g' not in (fixed or {}):
+        form += sel('g', [('', T(s, 'c_any_genre'))] + [(g, '%s (%d)' % (g, n)) for g, n in sorted(gc.items(), key=lambda kv: lib.natkey(kv[0]))], fl['g'])
+    if 'y' not in (fixed or {}):
+        form += sel('y', yopts, fl['y'])
+    form += sel('w', (('', T(s, 'c_any_w')), ('0', T(s, 'c_unw')), ('1', T(s, 'c_w'))), fl['w'])
+    form += sel('s', (('title', T(s, 's_title')), ('year_d', T(s, 's_year_d')), ('year_a', T(s, 's_year_a')), ('added', T(s, 's_added'))), fl['s'] or 'title')
+    if fl['p'] and 'p' not in (fixed or {}):
+        pr = meta.person(int(fl['p'])) if fl['p'].isdigit() else None
+        form += '<input type="hidden" name="p" value="%s">' % esc(fl['p'])
+        if pr:
+            form += '<span class="fchip">%s<a href="%s">&times;</a></span>' % (esc(pr['name']), esc(cat_url(base, **{k: v for k, v in keep.items() if k != 'p'})))
+    form += '<button class="btn">%s</button>' % ICON['search']
+    if keep:
+        form += ' <a class="btn" href="%s%s">%s</a>' % (P, base, T(s, 'c_reset'))
+    form += '</form>'
+    body = (head or cat_tabs(s, 'catalog')) + form
+    if not its:
+        body += '<p class="pad muted">%s</p>' % T(s, 'c_empty')
+    else:
+        body += '<p class="pad muted" style="margin:4px 0">%s</p>' % (T(s, 'c_found') % len(res))
+        body += ('<div class="grid">%s%s</div>' % (cards, more)) if cards else '<p class="pad muted">%s</p>' % T(s, 'nores')
+    return body
+
+
+def p_catalog_page(h, s, qs):
+    body = p_catalog(h, s, qs)
+    if qs.get('frag'):
+        return body
+    return page(s, T(s, 'catalog'), body, 'catalog')
+
+
+def p_person(h, s, pid, qs):
     pr = meta.person(pid)
     if not pr:
         return None
-    body = '<div class="crumbs"><b>%s</b>%s</div>' % (esc(pr['name']), (
-        ' · <a href="https://www.themoviedb.org/person/%d" target="_blank" rel="noopener">TMDB</a>' % pr['tmdb']) if pr['tmdb'] else '')
-    body += grid(s, media_cards(s, meta.files_of_person(pid)))
-    return page(s, pr['name'], body)
+    its = [x for x in meta.items() if pid in x['pids']]
+    roles = sorted({x['pids'][pid] for x in its})
+    head = cat_tabs(s, 'people') + '<div class="crumbs"><b>%s</b>%s%s</div>' % (
+        esc(pr['name']), (' · <span class="muted">%s</span>' % ', '.join(T(s, 'as_dir' if r == 'director' else 'as_cast') for r in roles)) if roles else '',
+        (' · <a href="https://www.themoviedb.org/person/%d" target="_blank" rel="noopener">TMDB</a>' % pr['tmdb']) if pr['tmdb'] else '')
+    body = p_catalog(h, s, qs, 'person/%d' % pid, {'p': str(pid)}, head)
+    return body if qs.get('frag') else page(s, pr['name'], body, 'catalog')
 
 
-def p_genre(h, s, name):
-    body = '<div class="crumbs"><a href="%s">%s</a> / <b>%s</b></div>' % (P, T(s, 'genres'), esc(name))
-    body += grid(s, media_cards(s, meta.files_of_genre(name)))
-    return page(s, name, body)
+def p_genre(h, s, name, qs):
+    head = cat_tabs(s, 'genres') + '<div class="crumbs"><a href="%sgenres">%s</a> / <b>%s</b></div>' % (P, T(s, 'genres'), esc(name))
+    body = p_catalog(h, s, qs, 'genre/' + urllib.parse.quote(name), {'g': name}, head)
+    return body if qs.get('frag') else page(s, name, body, 'catalog')
+
+
+def p_people(h, s, qs):
+    its = meta.items()
+    cnt, role = {}, {}
+    for x in its:
+        for pid, job in x['pids'].items():
+            cnt[pid] = cnt.get(pid, 0) + 1
+            role.setdefault(pid, set()).add(job)
+    names = {r['id']: r['name'] for r in lib.q('SELECT id, name FROM people')}
+    qq = (qs.get('q') or '').strip().casefold()
+    r = qs.get('r') or ''
+    srt = qs.get('s') or 'count'
+    ppl = [pid for pid in cnt if pid in names and (not qq or all(w in names[pid].casefold() for w in qq.split()))
+           and (not r or ('director' if r == 'dir' else 'cast') in role[pid])]
+    ppl.sort(key=(lambda p: lib.natkey(names[p])) if srt == 'name' else (lambda p: (-cnt[p], lib.natkey(names[p]))))
+    shown = ppl[:400]
+    sel = lambda name, opts, cur: '<select class="btn" name="%s" onchange="this.form.submit()">%s</select>' % (name, ''.join(
+        '<option value="%s"%s>%s</option>' % (v, ' selected' if v == cur else '', esc(l)) for v, l in opts))
+    body = cat_tabs(s, 'people') + ('<form class="flt" method="get" action="%speople"><input type="text" name="q" value="%s" placeholder="%s"> %s%s'
+                                    '<button class="btn">%s</button></form>') % (
+        P, esc(qs.get('q') or ''), T(s, 'search'), sel('r', (('', T(s, 'r_any')), ('cast', T(s, 'r_cast')), ('dir', T(s, 'r_dir'))), r),
+        sel('s', (('count', T(s, 's_count')), ('name', T(s, 's_name'))), srt), ICON['search'])
+    body += '<p class="pad muted" style="margin:4px 0">%s</p>' % (T(s, 'c_found') % len(ppl))
+    body += '<div class="chips pad">%s</div>' % ''.join('<a href="%sperson/%d">%s<small>%d</small></a>' % (P, p, esc(names[p]), cnt[p]) for p in shown)
+    if len(ppl) > len(shown):
+        body += '<p class="pad muted">…</p>'
+    return page(s, T(s, 'people'), body, 'catalog')
+
+
+def p_genres(h, s, qs):
+    gc = {}
+    for x in meta.items():
+        for g in x['genres']:
+            gc[g] = gc.get(g, 0) + 1
+    body = cat_tabs(s, 'genres') + '<div class="chips pad" style="margin-top:10px">%s</div>' % ''.join(
+        '<a href="%sgenre/%s">%s<small>%d</small></a>' % (P, urllib.parse.quote(g), esc(g), n)
+        for g, n in sorted(gc.items(), key=lambda kv: (-kv[1], lib.natkey(kv[0]))))
+    if not gc:
+        body += '<p class="pad muted">%s</p>' % T(s, 'c_empty')
+    return page(s, T(s, 'genres'), body, 'catalog')
+
+
+def p_years(h, s, qs):
+    yc = {}
+    for x in meta.items():
+        if x['year']:
+            yc[x['year']] = yc.get(x['year'], 0) + 1
+    body = cat_tabs(s, 'years') + '<div class="yrs">'
+    for dec in sorted({y // 10 * 10 for y in yc}, reverse=True):
+        ys = sorted((y for y in yc if dec <= y <= dec + 9), reverse=True)
+        body += '<h3><a href="%scatalog?y=%d-%d&amp;s=year_d">%d–%d</a> <small>%d</small></h3><div class="chips">%s</div>' % (
+            P, dec, dec + 9, dec, dec + 9, sum(yc[y] for y in ys),
+            ''.join('<a href="%scatalog?y=%d">%d<small>%d</small></a>' % (P, y, y, yc[y]) for y in ys))
+    body += '</div>'
+    if not yc:
+        body += '<p class="pad muted">%s</p>' % T(s, 'c_empty')
+    return page(s, T(s, 'years'), body, 'catalog')
 
 
 def genre_chips(s):
     gs = meta.all_genres()
     if not gs:
         return ''
-    return '<h2>%s</h2><div class="chips pad">%s</div>' % (T(s, 'genres'), ''.join(
-        '<a href="%sgenre/%s">%s<small>%d</small></a>' % (P, urllib.parse.quote(g), esc(g), n) for g, n in gs))
+    return '<h2><a href="%scatalog">%s</a></h2><div class="chips pad">%s</div>' % (P, T(s, 'catalog'), ''.join(
+        '<a href="%sgenre/%s">%s<small>%d</small></a>' % (P, urllib.parse.quote(g), esc(g), n) for g, n in gs[:30]))
 
 
 def p_edit(h, s, i, qs):
@@ -1348,9 +1573,17 @@ class H(BaseHTTPRequestHandler):
             self.html(p_edit(self, s, m.group(1), qs))
         m = re.match(r'^person/(\d+)$', p)
         if m:
-            self.html(p_person(self, s, int(m.group(1))))
+            self.html(p_person(self, s, int(m.group(1)), qs))
         if p.startswith('genre/'):
-            self.html(p_genre(self, s, p[6:]))
+            self.html(p_genre(self, s, p[6:], qs))
+        if p == 'catalog':
+            self.html(p_catalog_page(self, s, qs))
+        if p == 'people':
+            self.html(p_people(self, s, qs))
+        if p == 'genres':
+            self.html(p_genres(self, s, qs))
+        if p == 'years':
+            self.html(p_years(self, s, qs))
         if p == 'api/tmdb_search':
             try:
                 y = int(qs.get('y') or 0)
@@ -1617,6 +1850,7 @@ class H(BaseHTTPRequestHandler):
                     'directors': [{'name': x.strip(), 'tmdb': ppl.get(x.strip(), 0)} for x in (f.get('directors') or '').split(',') if x.strip()]}
             if data['kind'] == 'movie':
                 data.update(show='', season=0, episode=0, ep_title='')
+            data['lang'] = s['lg'] if data['tmdb'] else ''
             meta.save(i, data)
             n = meta.apply_series(i, data, s['lg']) if data['kind'] == 'tv' and f.get('series') == '1' else -1
             note = T(s, 'meta_saved_n') % n if n >= 0 else T(s, 'saved')
