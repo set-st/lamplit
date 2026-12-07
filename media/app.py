@@ -1,6 +1,6 @@
 """Local movie and TV library for any browser (down to iOS 8 Safari): folders with preview frames,
 direct play when the browser can, on-demand HLS transcoding otherwise, and "open in an external player"."""
-import gzip, json, os, re, shutil, signal, sys, threading, time, urllib.parse
+import gzip, json, os, random, re, shutil, signal, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import lib, meta, play
 
@@ -61,6 +61,9 @@ TEXT = {
               'Сколько постеров показывать (0–15; 0 — без постеров)'),
     'fan_deg': ('Розворот віяла, градусів між крайніми (0–60)', 'Fan spread, degrees between the outer cards (0–60)',
                 'Разворот веера, градусов между крайними (0–60)'),
+    'fan_ord': ('Які й у якому порядку', 'Which ones and in what order', 'Какие и в каком порядке'),
+    'fan_new': ('Найновіші першими', 'Newest first', 'Сначала новые'),
+    'fan_rnd': ('Випадкові, щоразу інші', 'Random, different every time', 'Случайные, каждый раз другие'),
     'fan_help': ('Що більше постерів, то щільніше вони лягають. Якщо їх понад 6, вони йдуть рівним рядом на всю ширину картки без кадрів позаду.',
                  'The more posters, the tighter they lie. Over 6, they go in a straight row across the whole card with no frames behind.',
                  'Чем больше постеров, тем плотнее они ложатся. Если их больше 6, они идут ровным рядом во всю ширину карточки без кадров сзади.'),
@@ -855,6 +858,7 @@ def poster_stack(rows):
     left part of the collage like on a movie card; two or more are fanned out like slightly turned playing cards."""
     pr = PREFS()
     fan_n, fan_deg = int(pr.get('fan_n', FAN)), float(pr.get('fan_deg', FAN_DEG))
+    rnd = pr.get('fan_ord') == 'random'
     if fan_n <= 0:
         return ''
     seen, urls = set(), []
@@ -866,8 +870,11 @@ def poster_stack(rows):
         if u:
             seen.add(m['poster'])
             urls.append(u)
-            if len(urls) >= fan_n:
+            if len(urls) >= fan_n and not rnd:
                 break
+    if rnd:                  # any of the folder's posters, shuffled on every page load
+        random.shuffle(urls)
+        urls = urls[:fan_n]
     if not urls:
         return ''
     if len(urls) == 1:
@@ -1571,9 +1578,12 @@ def p_settings(h, s, qs):
     body += ('<form class="set" method="post" action="%sapi/prefs"><label>%s</label>'
              '<p>%s<br><input type="number" name="fan_n" min="0" max="15" value="%d" style="width:90px"></p>'
              '<p>%s<br><input type="number" name="fan_deg" min="0" max="60" value="%g" style="width:90px"></p>'
+             '<p>%s<br><select class="btn" name="fan_ord"><option value="new"%s>%s</option><option value="random"%s>%s</option></select></p>'
              '<p class="muted" style="font-size:13px">%s</p><p><button class="btn">%s</button></p></form>') % (
         P, T(s, 'fan_h') % esc((db.idx['users'].get(REQ.uid) or {}).get('name', '')), T(s, 'fan_n'), int(pr.get('fan_n', FAN)),
-        T(s, 'fan_deg'), float(pr.get('fan_deg', FAN_DEG)), T(s, 'fan_help'), T(s, 'save'))
+        T(s, 'fan_deg'), float(pr.get('fan_deg', FAN_DEG)),
+        T(s, 'fan_ord'), '' if pr.get('fan_ord') == 'random' else ' selected', T(s, 'fan_new'),
+        ' selected' if pr.get('fan_ord') == 'random' else '', T(s, 'fan_rnd'), T(s, 'fan_help'), T(s, 'save'))
     # sources
     counts = {r['src']: r['c'] for r in lib.q("SELECT substr(path,1,instr(path,'/')-1) src, count(*) c FROM files GROUP BY src")}
     rows = ''
@@ -2017,6 +2027,7 @@ class H(BaseHTTPRequestHandler):
                 pr = PREFS()
                 pr['fan_n'] = int(num('fan_n', 0, 15, FAN))
                 pr['fan_deg'] = num('fan_deg', 0, 60, FAN_DEG)
+                pr['fan_ord'] = 'random' if f.get('fan_ord') == 'random' else 'new'
                 db.dirty.add(REQ.uid)
             raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(T(s, 'saved'))})
         if p == 'api/settings':

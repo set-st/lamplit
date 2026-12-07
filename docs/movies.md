@@ -147,7 +147,8 @@ and TMDB is asked only when you press a button.
   series, on its catalogue card) covers the left part of the preview frame, with a soft shadow on its right edge
   (`box-shadow`, which every supported browser down to iOS 8 Safari draws); episode cards keep just their frames. A folder
   card shows the posters inside it (newest first, each once; per profile in
-  Settings: how many, 0–15, 4 by default, and the spread in degrees between the outer cards, 21 by default; the more
+  Settings: how many, 0–15, 4 by default, the spread in degrees between the outer cards, 21 by default, and the order: newest first or random (any of
+  the folder's posters, shuffled on every page load); the more
   posters, the tighter they lie). With more than 6 posters there is no fan and no frames behind: the posters go in a
   straight row across the whole card, each overlapping the next, the newest on the left and on top: one lies over the left part of the collage like
   on a movie card, several are fanned out over it like slightly turned playing cards (`transform: rotate`).
