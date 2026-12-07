@@ -229,7 +229,7 @@ The watch page contains a native `<video controls>` element and a small script (
 |---|---|
 | Start | **iOS:** the `src` is set right away. Safari waits patiently for the playlist, and on iOS `play()` must run inside the user's tap. **Other browsers** give up on a playlist request after about 3 s, so the page first long-polls `/tube/api/ready` (shows "Preparing video…") and sets `src` only when the server confirms the stream is ready |
 | Browsers without HLS | Firefox (and other browsers that cannot play `.m3u8` themselves) get [hls.js](https://github.com/video-dev/hls.js), which feeds the same playlist and segments to the `<video>` element through Media Source Extensions. It is bundled in `tube/vendor/hls.min.js` (Apache-2.0), served gzip-compressed as `/tube/hls.min.js` and loaded only when needed. Its timeouts are raised so a segment the server is still downloading (up to 100 s) is waited for, not failed. iOS, Safari and Chrome keep the native player |
-| Resume | The last position comes from the history. Seeking is applied once the stream's seekable range allows it |
+| Resume | The last position comes from the history. Seeking is applied once the stream's seekable range allows it. Desktop browsers get `preload="auto"`, so the position, the duration and the progress bar show before Play; iOS keeps `preload="none"` |
 | Saving the position | `POST /tube/api/pos` every 10 s while playing, on pause and when leaving the page |
 | Quality | Switching changes the stream URL (`/hls/<id>/<new q>/…`), keeps the position and saves the choice in the settings cookie |
 | Speed | `playbackRate`, remembered in the settings |

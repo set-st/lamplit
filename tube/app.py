@@ -777,7 +777,7 @@ function waitOn(){if(D.live)return;target=v.currentTime||target;if(busy)return;b
 function waitOff(){busy=false;clearTimeout(wT);clearTimeout(pT);pw.style.display='none'}
 v.addEventListener('seeking',function(){target=v.currentTime;waitOn()},false);
 v.addEventListener('waiting',waitOn,false);
-['playing','seeked','pause','error','ended'].forEach(function(n){v.addEventListener(n,function(){if(n=='seeked'&&v.readyState<3)return;waitOff()},false)});
+['playing','seeked','pause','error','ended','canplay'].forEach(function(n){v.addEventListener(n,function(){if((n=='seeked'||n=='canplay')&&(v.readyState<3||v.seeking))return;waitOff()},false)});
 v.addEventListener('timeupdate',function(){if(busy&&!v.seeking&&v.readyState>=3)waitOff()},false);
 function seekable(){try{var s=v.seekable;return s&&s.length?s.end(s.length-1):0}catch(e){return 0}}
 function apply(){if(applied)return;var end=seekable();
@@ -801,8 +801,12 @@ function onErr(){if(++errs>2)return;
   document.getElementById('rt').onclick=function(e){e.preventDefault();msg.style.display='none';errs=0;reload(want)}})}
 v.addEventListener('error',function(){if(!hls)onErr()},false);
 function reload(t){setSrc(v.getAttribute('data-src').replace(/[?&]r=\d+$/,''),t,true)}
+/* Desktop browsers: read the stream before play, so the resume position and its frame show right away
+   (hls.js does this anyway). iOS keeps preload="none": the old iPad saves traffic and play() must come from the tap. */
+if(!IOS)v.preload='auto';
 if(!v.getAttribute('src'))setSrc(v.getAttribute('data-src'),want,false);
 else if(NOHLS){var s0=v.getAttribute('src');v.removeAttribute('src');++gen;attach(s0,false)}   /* ready already: saved, cached, live */
+else if(!IOS)v.load();
 /* captions list arrives once the server has the stream info */
 var cw=document.getElementById('cwrap');
 if(cw)X('GET',D.P+'api/subs?v='+D.id,null,function(s,t){var a=[];try{a=JSON.parse(t)}catch(e){}if(!a.length)return;
