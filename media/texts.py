@@ -189,6 +189,7 @@ TEXT = {
     'people': ('Люди', 'People', 'Люди'),
     'cancel': ('Скасувати', 'Cancel', 'Отмена'),
     'n_eps': ('серій: %d', 'episodes: %d', 'серий: %d'),
+    'season_n': ('Сезон %d', 'Season %d', 'Сезон %d'),
     'deepl_key': ('Ключ DeepL API (переклад біографій)', 'DeepL API key (translating biographies)', 'Ключ DeepL API (перевод биографий)'),
     'deepl_help': ('Необовʼязково. Безкоштовний ключ: deepl.com/pro-api → DeepL API Free, потім «API Keys» в обліковому записі. З ключем «Перекласти» йде через DeepL, без нього чи коли ліміт вичерпано — через Google.',
                    'Optional. A free key: deepl.com/pro-api → DeepL API Free, then “API Keys” in the account. With a key “Translate” goes through DeepL, without one or when its limit is used up, through Google.',

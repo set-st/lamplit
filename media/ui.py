@@ -342,6 +342,55 @@ def poster_stack_data(rows):
     return {'mode': 'fan', 'imgs': [{'src': u, 'left': 4 + k * span / (n - 1), 'deg': (k / (n - 1) - 0.5) * fan_deg} for k, u in enumerate(urls)]}
 
 
+_held = {}       # (folder, meta._ver) -> what it holds, see folder_key
+
+
+def folder_key(path):
+    """(catalogue key, season, a file id, how many files) when every video under this folder is described and they are
+    all one movie or one series (season: the one season of its episodes, else 0); None otherwise."""
+    k = (path, meta._ver[0])
+    if k not in _held:
+        out, ss, fid, n = set(), set(), None, 0
+        for r in lib.q("SELECT id FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'", (path, like_prefix(path))):
+            m = meta.get(r['id'])
+            if not m:
+                out = None
+                break
+            out.add(meta.key_of(r['id'], m))
+            ss.add(m['season'] if m['kind'] == 'tv' else 0)
+            fid, n = r['id'], n + 1
+        if len(_held) > 5000:
+            _held.clear()
+        _held[k] = (out.pop(), ss.pop() if len(ss) == 1 else 0, fid, n) if out and len(out) == 1 else None
+    return _held[k]
+
+
+def _series_files(key):
+    """How many files of the library belong to this series (by meta._ver)."""
+    k = ('#n', key, meta._ver[0])
+    if k not in _held:
+        files = {r['id'] for r in lib.q('SELECT id FROM files')}
+        _held[k] = sum(1 for f, m in list(meta.CACHE.items()) if m['kind'] == 'tv' and f in files and meta.key_of(f, m) == key)
+    return _held[k]
+
+
+def folder_title(s, path, name):
+    """A folder's name as shown: the title of the one movie or series it holds in the interface language ("Season 6"
+    for a season's folder inside a series' folder), else the readable folder name."""
+    h = folder_key(path) if path else None
+    if h:
+        up = folder_key(os.path.dirname(path)) if '/' in path else None
+        if h[0].startswith('tv:') and h[1] and up and up[0] == h[0]:
+            return T(s, 'season_n') % h[1]
+        m = meta.get(h[2])
+        if m:
+            t = (titles.get(m, s['lg']) or ((m['show'] or m['title']) if m['kind'] == 'tv' else m['title'])) or lib.dir_title(name)
+            if h[0].startswith('tv:') and h[1] and h[3] < _series_files(h[0]):     # one season of a series lying in several folders
+                t += ' · ' + T(s, 'season_n') % h[1]
+            return t
+    return lib.dir_title(name)
+
+
 def dir_card_data(s, d, title=None, sub=None, over='', href=None, rows=None):
     """A folder's card (parts/cards.html dir_card): frames of its videos, the posters of what it holds. sub: the caption
     (by default how many files and watched), over: the URL of a poster over the frames when it has no posters of its own,
@@ -353,6 +402,10 @@ def dir_card_data(s, d, title=None, sub=None, over='', href=None, rows=None):
     seen = sum(1 for i in sub_rows if (POS().get(i['id']) or {}).get('w'))
     if sub is None:
         sub = '%d %s%s' % (d['n'], T(s, 'files').lower(), (' · %s: %d' % (T(s, 'watched').lower(), seen)) if seen else '')
+        if title is None:
+            title = folder_title(s, d['path'], d['name'])
+            if title != lib.dir_title(d['name']):       # named after what it holds: the folder's own name below
+                sub = lib.dir_title(d['name']) + ' · ' + sub
     return {'kind': 'dir', 'url': href or P + 'd/' + urllib.parse.quote(d['path']), 'title': title or lib.dir_title(d['name']), 'sub': sub,
             'imgs': [] if st and st['mode'] == 'strip' else [fs[i] for i in ids if i in fs],    # the row of posters covers the frames
             'stack': st, 'over': over, 'icon': 'folder'}
@@ -371,9 +424,9 @@ def crumb_links(s, path, last_link=False):
     """The way to a folder for parts/common.html crumbs: ([{href, label}], the last part in bold or None)."""
     parts = path.split('/') if path else []
     links = [{'href': P + 'files', 'label': T(s, 'files_nav')}]
-    links += [{'href': P + 'd/' + urllib.parse.quote('/'.join(parts[:k + 1])), 'label': lib.dir_title(parts[k])}
+    links += [{'href': P + 'd/' + urllib.parse.quote('/'.join(parts[:k + 1])), 'label': folder_title(s, '/'.join(parts[:k + 1]), parts[k])}
               for k in range(len(parts) - (0 if last_link else 1))]
-    return links, None if last_link and parts else (lib.dir_title(parts[-1]) if parts else '')
+    return links, None if last_link and parts else (folder_title(s, path, parts[-1]) if parts else '')
 
 
 def art_url(kind, pth):

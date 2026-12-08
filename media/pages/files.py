@@ -76,6 +76,6 @@ def p_dir(h, s, path):
     lib.want_thumbs([f['id'] for f in files if f['thumb'] == 0][:60] + collage_ids(subs))
     links, last = crumb_links(s, path)
     episodes.want([meta.get(f['id']) for f in files], s['lg'])     # episode titles in this language, for the next visit
-    return page_t(s, lib.dir_title(d['name']), 'files/dir.html', 'files', links=links, last=last, subs=[dir_card_data(s, x) for x in subs],
+    return page_t(s, last, 'files/dir.html', 'files', links=links, last=last, subs=[dir_card_data(s, x) for x in subs],
                   files=[file_card_data(s, f, human_size(f['size'])) for f in files],
                   seen=sum(1 for f in files if (POS().get(f['id']) or {}).get('w')))
