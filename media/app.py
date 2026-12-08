@@ -2,7 +2,7 @@
 direct play when the browser can, on-demand HLS transcoding otherwise, and "open in an external player"."""
 import gzip, json, os, random, re, shutil, signal, subprocess, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import colls, lib, meta, play
+import colls, lib, meta, people, play
 
 P = '/movies/'
 PORT = int(os.environ.get('PORT', '8096'))
@@ -335,6 +335,9 @@ TEXT = {
     'tl_bad': ('Не схоже на посилання на список TMDB.', 'That does not look like a TMDB list address.', 'Не похоже на ссылку на список TMDB.'),
     'find_h': ('Пошук у TMDB', 'Find on TMDB', 'Поиск в TMDB'),
     'find_btn': ('&#128269; Знайти франшизи й теми в TMDB…', '&#128269; Find franchises and themes on TMDB…', '&#128269; Найти франшизы и темы в TMDB…'),
+    'ppl_find': ('Пошук людини: імʼя або прізвище', 'Find a person: first or last name', 'Поиск человека: имя или фамилия'),
+    'bio_more': ('більше', 'more', 'больше'),
+    'ppl_fill': ('завантажую фото й описи з TMDB: %d з %d', 'loading photos and biographies from TMDB: %d of %d', 'загружаю фото и описания из TMDB: %d из %d'),
     'coll_n': ('назв: %d', 'titles: %d', 'названий: %d'),
     'nm_h': ('Без опису', 'Without a description', 'Без описания'),
     'nm_help': ('Фільми й серіали без опису (назва, рік, TMDB) у вибраних папках, разом із вкладеними. Серії одного серіалу — одним рядком: '
@@ -689,6 +692,19 @@ h2{font-size:18px;margin:16px 12px 8px}
 @media (max-width:1300px){.card{width:25%}}
 @media (max-width:1000px){.card{width:33.33%}}
 @media (max-width:640px){.card{width:50%}}
+.card.pc{width:12.5%}
+form.psrch input[type=search]{background:#121212;border:1px solid #303030;color:inherit;-webkit-appearance:none;outline:none;display:block;width:100%;max-width:560px;box-sizing:border-box;padding:10px 16px;border-radius:22px;font-size:16px;margin:4px 0 6px}
+form.psrch span{display:block}
+.card.pc .th{padding-top:150%}
+.pini{position:absolute;left:0;top:0;right:0;bottom:0;display:block;text-align:center;font-size:30px;font-weight:600;color:#888;background:#2a2a2a}
+.card.pc .pini{padding-top:58%}
+@media (max-width:1300px){.card.pc{width:16.66%}}
+@media (max-width:1000px){.card.pc{width:20%}}
+@media (max-width:640px){.card.pc{width:33.33%}}
+.hero.pers{margin:6px 0 0}
+.hero span.pst.pini{position:relative;display:block;width:150px;height:225px;line-height:225px;padding:0;border-radius:8px;margin-right:16px;-webkit-flex-shrink:0;flex-shrink:0}
+@media (max-width:560px){.hero.pers .sh{display:block}.hero.pers .pst{float:left;margin:0 12px 6px 0}
+ .hero.pers img.pst,.hero span.pst.pini{width:96px;height:auto}.hero span.pst.pini{height:144px;line-height:144px}.hero.pers h1{font-size:22px}}
 .th{display:block;position:relative;padding-top:56.25%;background:#222;border-radius:10px;overflow:hidden}
 .th img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
 .th .fan{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.35)}
@@ -1560,7 +1576,7 @@ def p_series(h, s, qs):
     return page(s, it['title'], body, 'catalog')
 
 
-def cat_filter(s, qs, its):
+def cat_filter(s, qs, its, sdef='title'):
     """Apply the catalogue filters of the query string to the entries; returns (entries, filters)."""
     fl = {k: (qs.get(k) or '').strip() for k in ('q', 'g', 'y', 'p', 'k', 'w', 's')}
     out = its
@@ -1584,7 +1600,7 @@ def cat_filter(s, qs, its):
         def hay(x):
             return ' '.join([x['title'], x['otitle'], str(x['year'] or '')] + x['genres'] + [names.get(p, '') for p in x['pids']]).casefold()
         out = [x for x in out if all(w in hay(x) for w in words)]
-    srt = fl['s'] or 'title'
+    srt = fl['s'] or sdef
     if srt == 'year_d':
         out = sorted(out, key=lambda x: (-(x['year'] or 0), lib.natkey(x['title'])))
     elif srt == 'year_a':
@@ -1601,19 +1617,19 @@ def cat_tabs(s, on):
                                                   for k, u in (('catalog', 'catalog'), ('colls', 'colls'), ('people', 'people'), ('genres', 'genres'), ('years', 'years')))
 
 
-def p_catalog(h, s, qs, base='catalog', fixed=None, head=''):
+def p_catalog(h, s, qs, base='catalog', fixed=None, head='', sdef='title'):
     """The catalogue: described videos with filters and sorting. Person and genre pages are the same with one filter fixed."""
     qs = dict(qs)
     qs.update(fixed or {})
     its = meta.items()
-    res, fl = cat_filter(s, qs, its)
+    res, fl = cat_filter(s, qs, its, sdef)
     o = max(0, int(qs.get('o') or 0)) if (qs.get('o') or '').isdigit() else 0
     part = res[o:o + CAT_PAGE]
     fids = [f for x in part for f in x['fids'][:1]]
     files = {r['id']: r for r in lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(fids)), fids)} if fids else {}
     lib.want_thumbs([i for i, f in files.items() if f['thumb'] == 0])
     cards = ''.join(item_card(s, x, files) for x in part)
-    keep = {k: v for k, v in fl.items() if v and k not in (fixed or {})}
+    keep = {k: v for k, v in fl.items() if v and k not in (fixed or {}) and not (k == 's' and v == sdef)}
     more = ('<div class="morew"><a href="#" class="btn more" data-u="%s">%s</a></div>' % (
         esc(cat_url(base, frag=1, o=o + CAT_PAGE, **keep)), T(s, 'more'))) if o + CAT_PAGE < len(res) else ''
     if qs.get('frag'):
@@ -1643,7 +1659,7 @@ def p_catalog(h, s, qs, base='catalog', fixed=None, head=''):
     if 'y' not in (fixed or {}):
         form += sel('y', yopts, fl['y'])
     form += sel('w', (('', T(s, 'c_any_w')), ('0', T(s, 'c_unw')), ('1', T(s, 'c_w'))), fl['w'])
-    form += sel('s', (('title', T(s, 's_title')), ('year_d', T(s, 's_year_d')), ('year_a', T(s, 's_year_a')), ('added', T(s, 's_added'))), fl['s'] or 'title')
+    form += sel('s', (('title', T(s, 's_title')), ('year_d', T(s, 's_year_d')), ('year_a', T(s, 's_year_a')), ('added', T(s, 's_added'))), fl['s'] or sdef)
     if fl['p'] and 'p' not in (fixed or {}):
         pr = meta.person(int(fl['p'])) if fl['p'].isdigit() else None
         form += '<input type="hidden" name="p" value="%s">' % esc(fl['p'])
@@ -1669,17 +1685,48 @@ def p_catalog_page(h, s, qs):
     return page(s, T(s, 'catalog'), body, 'catalog')
 
 
+def fmt_date(d):
+    """'1956-07-09' -> '09.07.1956'."""
+    p = (d or '').split('-')
+    return '.'.join(reversed(p)) if len(p) == 3 else (d or '')
+
+
 def p_person(h, s, pid, qs):
     pr = meta.person(pid)
     if not pr:
         return None
+    if qs.get('frag'):
+        return p_catalog(h, s, qs, 'person/%d' % pid, {'p': str(pid)}, sdef='year_d')
     its = [x for x in meta.items() if pid in x['pids']]
     roles = sorted({x['pids'][pid] for x in its})
-    head = cat_tabs(s, 'people') + '<div class="crumbs"><b>%s</b>%s%s</div>' % (
-        esc(pr['name']), (' · <span class="muted">%s</span>' % ', '.join(T(s, 'as_dir' if r == 'director' else 'as_cast') for r in roles)) if roles else '',
-        (' · <a href="https://www.themoviedb.org/person/%d" target="_blank" rel="noopener">TMDB</a>' % pr['tmdb']) if pr['tmdb'] else '')
-    body = p_catalog(h, s, qs, 'person/%d' % pid, {'p': str(pid)}, head)
-    return body if qs.get('frag') else page(s, pr['name'], body, 'catalog')
+    inf = people.ensure(pr['tmdb'], s['lg']) or {}
+    ph = art_url('profile', inf.get('photo'))
+    ln = [', '.join(T(s, 'as_dir' if r == 'director' else 'as_cast') for r in roles)] if roles else []
+    if inf.get('born'):
+        ln.append(fmt_date(inf['born']) + ((' – ' + fmt_date(inf['died'])) if inf.get('died') else ''))
+    if inf.get('place'):
+        ln.append(esc(inf['place']))
+    if pr['tmdb']:
+        ln.append('<a href="https://www.themoviedb.org/person/%d" target="_blank" rel="noopener">TMDB</a>' % pr['tmdb'])
+    bio = inf.get('bio') or ''
+    if len(bio) > 600:                 # the beginning, the rest behind "More"
+        cut = bio.rfind(' ', 0, 520)
+        bio_html = ('<p class="ov">%s<span class="bmore">… <a href="#" onclick="var p=this.parentNode;p.style.display=\'none\';'
+                    'p.nextSibling.style.display=\'inline\';return false">%s</a></span><span style="display:none">%s</span></p>') % (
+            esc(bio[:cut]).replace('\n', '<br>'), T(s, 'bio_more'), esc(bio[cut:]).replace('\n', '<br>'))
+    else:
+        bio_html = '<p class="ov">%s</p>' % esc(bio).replace('\n', '<br>') if bio else ''
+    hero = ('<div class="hero pers"><div class="sh">%s<div class="meta"><h1 style="margin:0 0 4px">%s</h1><div class="ln">%s</div>%s</div></div></div>') % (
+        ('<img class="pst" src="%s" alt="">' % ph) if ph else '<span class="pst pini">%s</span>' % esc(initials(pr['name'])),
+        esc(pr['name']), ' · '.join(ln), bio_html)
+    head = cat_tabs(s, 'people') + '<div class="crumbs"><a href="%speople">%s</a> /</div><div class="pad">%s</div>' % (P, T(s, 'people'), hero)
+    body = p_catalog(h, s, qs, 'person/%d' % pid, {'p': str(pid)}, head, sdef='year_d')   # a filmography: the newest first
+    return page(s, pr['name'], body, 'catalog')
+
+
+def initials(name):
+    w = [x for x in name.split() if x[:1].isalpha()]
+    return ''.join(x[0] for x in (w[:1] + w[-1:] if len(w) > 1 else w)).upper() or '?'
 
 
 def p_genre(h, s, name, qs):
@@ -1688,31 +1735,54 @@ def p_genre(h, s, name, qs):
     return body if qs.get('frag') else page(s, name, body, 'catalog')
 
 
+PPL_PAGE = 24
+
+
+def person_card(s, pid, name, n, roles, inf):
+    url = '%sperson/%d' % (P, pid)
+    ph = art_url('profile', (inf or {}).get('photo'))
+    img = ('<img src="%s" alt="" loading="lazy">' % ph) if ph else '<span class="pini">%s</span>' % esc(initials(name))
+    sub = T(s, 'coll_n') % n + ((' · ' + T(s, 'as_dir')) if 'director' in roles else '')
+    return '<div class="card pc"><a class="th" href="%s">%s</a><a class="t" href="%s">%s</a><small>%s</small></div>' % (
+        url, img, url, esc(name), sub)
+
+
 def p_people(h, s, qs):
+    """Everyone in the credits of the catalogue: photo cards, filtered by name and role, sorted by count or name,
+    loaded a page at a time ("Show more")."""
     its = meta.items()
     cnt, role = {}, {}
     for x in its:
         for pid, job in x['pids'].items():
             cnt[pid] = cnt.get(pid, 0) + 1
             role.setdefault(pid, set()).add(job)
-    names = {r['id']: r['name'] for r in lib.q('SELECT id, name FROM people')}
+    rows = {r['id']: r for r in lib.q('SELECT id, name, tmdb FROM people')}
     qq = (qs.get('q') or '').strip().casefold()
     r = qs.get('r') or ''
     srt = qs.get('s') or 'count'
-    ppl = [pid for pid in cnt if pid in names and (not qq or all(w in names[pid].casefold() for w in qq.split()))
+    ppl = [pid for pid in cnt if pid in rows and (not qq or all(w in rows[pid]['name'].casefold() for w in qq.split()))
            and (not r or ('director' if r == 'dir' else 'cast') in role[pid])]
-    ppl.sort(key=(lambda p: lib.natkey(names[p])) if srt == 'name' else (lambda p: (-cnt[p], lib.natkey(names[p]))))
-    shown = ppl[:400]
+    ppl.sort(key=(lambda p: lib.natkey(rows[p]['name'])) if srt == 'name' else (lambda p: (-cnt[p], lib.natkey(rows[p]['name']))))
+    o = int(qs['o']) if (qs.get('o') or '').isdigit() else 0
+    part = ppl[o:o + PPL_PAGE]
+    inf = people.infos()
+    cards = ''.join(person_card(s, p, rows[p]['name'], cnt[p], role[p], inf.get(rows[p]['tmdb'])) for p in part)
+    keep = {k: v for k, v in (('q', qs.get('q') or ''), ('r', r), ('s', srt if srt != 'count' else '')) if v}
+    more = ('<div class="morew"><a href="#" class="btn more" data-u="%s">%s</a></div>' % (
+        esc(cat_url('people', frag=1, o=o + PPL_PAGE, **keep)), T(s, 'more'))) if o + PPL_PAGE < len(ppl) else ''
+    if qs.get('frag'):
+        return cards + more
+    people.fill_start(s['lg'])
     sel = lambda name, opts, cur: '<select class="btn" name="%s" onchange="this.form.submit()">%s</select>' % (name, ''.join(
         '<option value="%s"%s>%s</option>' % (v, ' selected' if v == cur else '', esc(l)) for v, l in opts))
-    body = cat_tabs(s, 'people') + ('<form class="flt" method="get" action="%speople"><input type="text" name="q" value="%s" placeholder="%s"> %s%s'
-                                    '<button class="btn">%s</button></form>') % (
-        P, esc(qs.get('q') or ''), T(s, 'search'), sel('r', (('', T(s, 'r_any')), ('cast', T(s, 'r_cast')), ('dir', T(s, 'r_dir'))), r),
+    body = cat_tabs(s, 'people') + ('<form class="flt psrch" method="get" action="%speople"><input type="search" name="q" value="%s" placeholder="%s" autocomplete="off">'
+                                    '<span>%s%s<button class="btn">%s</button></span></form>') % (
+        P, esc(qs.get('q') or ''), T(s, 'ppl_find'), sel('r', (('', T(s, 'r_any')), ('cast', T(s, 'r_cast')), ('dir', T(s, 'r_dir'))), r),
         sel('s', (('count', T(s, 's_count')), ('name', T(s, 's_name'))), srt), ICON['search'])
-    body += '<p class="pad muted" style="margin:4px 0">%s</p>' % (T(s, 'c_found') % len(ppl))
-    body += '<div class="chips pad">%s</div>' % ''.join('<a href="%sperson/%d">%s<small>%d</small></a>' % (P, p, esc(names[p]), cnt[p]) for p in shown)
-    if len(ppl) > len(shown):
-        body += '<p class="pad muted">…</p>'
+    fl = people.FILL
+    body += '<p class="pad muted" style="margin:4px 0">%s%s</p>' % (
+        T(s, 'c_found') % len(ppl), (' · ' + T(s, 'ppl_fill') % (fl['done'], fl['total'])) if fl['running'] else '')
+    body += ('<div class="grid">%s%s</div>' % (cards, more)) if cards else '<p class="pad muted">%s</p>' % T(s, 'nores')
     return page(s, T(s, 'people'), body, 'catalog')
 
 
@@ -2648,7 +2718,7 @@ class H(BaseHTTPRequestHandler):
             if 'gzip' in (self.headers.get('Accept-Encoding') or ''):
                 raise R(200, HLSJS_GZ, 'application/javascript', {'Content-Encoding': 'gzip', 'Cache-Control': 'max-age=604800'})
             raise R(200, STATIC['hls.min.js'], 'application/javascript', {'Cache-Control': 'max-age=604800'})
-        m = re.match(r'^art/(poster|backdrop)/([\w.-]+\.(?:jpg|jpeg|png|webp))$', p)
+        m = re.match(r'^art/(poster|backdrop|profile)/([\w.-]+\.(?:jpg|jpeg|png|webp))$', p)
         if m:
             fp = meta.art_file(m.group(1), '/' + m.group(2))
             if not os.path.exists(fp):

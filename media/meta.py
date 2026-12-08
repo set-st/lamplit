@@ -139,7 +139,12 @@ def fetch_art(kind, p):
 
 
 def used_art():
-    return {(k, r[k]) for r in lib.q("SELECT DISTINCT poster, backdrop FROM meta") for k in ('poster', 'backdrop') if r[k]}
+    out = {(k, r[k]) for r in lib.q("SELECT DISTINCT poster, backdrop FROM meta") for k in ('poster', 'backdrop') if r[k]}
+    try:                     # people photos (people.py) are in use as long as their person is known
+        out |= {('profile', r['photo']) for r in lib.q("SELECT photo FROM person_info WHERE photo!=''")}
+    except Exception:
+        pass
+    return out
 
 
 def unused_art():

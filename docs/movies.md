@@ -18,6 +18,7 @@ Address: `http://<server>:8080/movies/`.
 - [Names without metadata](#names-without-metadata)
 - [Descriptions (TMDB or by hand)](#descriptions-tmdb-or-by-hand)
 - [Movies in several files or versions](#movies-in-several-files-or-versions)
+- [People](#people)
 - [Without a description](#without-a-description)
 - [Collections](#collections)
 - [Playback: original or transcoded](#playback-original-or-transcoded)
@@ -183,6 +184,19 @@ size, folder) that opens the chosen copy from the same moment (`watch/<id>?t=<se
 parts. Collections keep a movie whichever of its files it was added by.
 
 Nothing has to be configured: it works for any such set; describing the parts differently splits them again.
+
+## People
+
+The People tab of the catalogue: everyone in the credits as photo cards (name, how many titles, "director"), 24 at a
+time with "Show more", a search field for a name on top, a role filter and sorting (by count or by name). A person's
+page: the photo, roles, dates and place of birth, the biography (in the interface language, else in English; a long
+one is cut with "more"), the TMDB link, and their titles in the library (newest first, the catalogue's filters).
+
+Photos and biographies come from TMDB (`person/<id>`) for people with a TMDB id, kept in `media.db` (`person_info`,
+by TMDB person, so re-saving a description keeps them) and the photos in `media-data/art/profile/`. Opening the
+People tab fetches everyone still missing in the background, four requests at a time, the most frequent people
+first (the tab shows the progress); opening a person's page fetches that person right away. Nothing is fetched
+without a TMDB key.
 
 ## Without a description
 
@@ -360,7 +374,7 @@ All under `/movies/`.
 `person/<id>` · `genre/<name>` · `catalog?q=&k=&g=&y=&w=&s=&p=&o=` · `people?q=&r=&s=` · `genres` · `years` · `colls` · `colls/find[?kq=&kall=1]` · `coll/<id>[?e=1&q=&kq=]`
 
 **Media:** `f/<id>/<name>[?dl=1]` (original, Range) · `hls/<id>/<quality>/a<track>/index.m3u8`, `…/sNNNNN.ts` ·
-`m3u/<id>.m3u` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` · `art/poster|backdrop/<name>.jpg` · `hls.min.js` · `icon.png`
+`m3u/<id>.m3u` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` · `art/poster|backdrop|profile/<name>.jpg` · `hls.min.js` · `icon.png`
 
 **API:** GET `api/activity` (count and panel HTML), `api/thumbs?ids=` (ready previews), `api/use?u=` (switch profile),
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
