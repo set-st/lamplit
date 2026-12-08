@@ -17,6 +17,7 @@ Address: `http://<server>:8080/movies/`.
 - [Preview frames](#preview-frames)
 - [Names without metadata](#names-without-metadata)
 - [Descriptions (TMDB or by hand)](#descriptions-tmdb-or-by-hand)
+- [Collections](#collections)
 - [Playback: original or transcoded](#playback-original-or-transcoded)
 - [External players](#external-players)
 - [Subtitles and audio tracks](#subtitles-and-audio-tracks)
@@ -159,6 +160,23 @@ and TMDB is asked only when you press a button.
   source was unavailable during that scan; the button removes them all at once.
 - Descriptions belong to the file id (its path); rescans and the full rebuild keep them.
 
+## Collections
+
+Hand-made groups of catalogue entries, a tab of the catalogue (`colls`) and a row on the home page:
+
+- **Franchise** ("Harry Potter", "Star Wars"): its parts in the order of their years. **Theme** ("New Year movies"): by title.
+- A member is a catalogue entry: a movie, or a whole series at once (its key, so new episodes are in it too). A moved
+  movie file stays in its collections.
+- **Creating:** on the Collections tab (name and kind), or on a watch page: "Add to collection" → an existing one, or the
+  name of a new one.
+- **Editing** (`coll/<id>?e=1`): rename, change the kind, delete (the videos stay), remove entries, add entries found by
+  title, year, genre or person.
+- **From TMDB** (with a TMDB key): "The whole franchise from TMDB" on a movie's page takes the TMDB collection the movie
+  belongs to, creates it here (or uses the one made from it before) and adds every part that is in the library;
+  "Find the parts on TMDB" in a franchise's editor looks up the TMDB collection by its name. Parts that are not
+  described with their TMDB id are not found; they can be added by hand.
+- The watch page and the series page list the collections an entry is in.
+
 ## Playback: original or transcoded
 
 The quality menu has **Original** and the transcode sizes 1080p, 720p, 480p, 360p that are not above the source
@@ -286,7 +304,7 @@ right away, folders get their previews as you open them.
 All under `/movies/`.
 
 **Pages:** `/` · `d/<folder path>` · `watch/<id>[?play=1]` · `search?q=` · `new?o=` (more recent files) · `settings` · `settings/browse?m=src|cache&p=` · `who[?m=1]` · `edit/<id>` ·
-`person/<id>` · `genre/<name>` · `catalog?q=&k=&g=&y=&w=&s=&p=&o=` · `people?q=&r=&s=` · `genres` · `years`
+`person/<id>` · `genre/<name>` · `catalog?q=&k=&g=&y=&w=&s=&p=&o=` · `people?q=&r=&s=` · `genres` · `years` · `colls` · `coll/<id>[?e=1&q=]`
 
 **Media:** `f/<id>/<name>[?dl=1]` (original, Range) · `hls/<id>/<quality>/a<track>/index.m3u8`, `…/sNNNNN.ts` ·
 `m3u/<id>.m3u` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` · `art/poster|backdrop/<name>.jpg` · `hls.min.js` · `icon.png`
@@ -295,7 +313,7 @@ All under `/movies/`.
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, optional `t`),
-`api/meta_save`, `api/meta_del`, `api/tmdb_key`, `api/tails_clean`
+`api/meta_save`, `api/meta_del`, `api/coll` (`a=new|add|rm|upd|del|tmdb`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
 
 ## Configuration
 
@@ -340,7 +358,7 @@ Without Intel graphics remove the `devices:` lines of the `media` service; it th
 
 ## Data
 
-`media-data/`: `config.json` (sources, exclusions, cache folder and limits), `media.db` (SQLite: files, folders and descriptions),
+`media-data/`: `config.json` (sources, exclusions, cache folder and limits), `media.db` (SQLite: files, folders, descriptions and collections),
 `thumbs/`, `art/` (TMDB posters and backdrops), `cache/` (HLS segments), `subs/`, `profiles.json`, `users/`. Worth a backup: `config.json`, `profiles.json`,
 `users/`, `media.db` (descriptions); everything else is rebuilt.
 
