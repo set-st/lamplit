@@ -13,7 +13,13 @@ the browsers get, so the app does not need updating when the service changes.
 2. On the first start enter the address of the Movies page, for example `http://192.168.1.10:8080/movies/`.
 
 Later the address is changed with the Menu key of the remote, in the page's Settings ("Server address in the app",
-shown only inside the app) or on the "Cannot open" screen.
+shown only inside the app), on the "Cannot open" screen, or with Back on the first page ("Leave the app?" →
+"Server address"; a TV remote may have no Menu key).
+
+Saving checks the address (`api/ping` of the service): a missing `movies/` is added, `https://` on a plain-http server
+becomes `http://`; anything else is explained and a second press ("Save anyway") keeps it. A page that cannot open
+shows the "Cannot open" screen instead of staying black: no answer, an https/certificate error, an HTTP error, or
+nothing loaded in 30 seconds.
 
 The APK is signed with one key (`android-signing/`, not in git, and the repository secrets), so a newer version
 installs over the old one and keeps the address.

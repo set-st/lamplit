@@ -13,4 +13,14 @@
     <string name="apk_downloading">Загрузка обновления…</string>
     <string name="apk_failed">Не удалось установить обновление: %1$s</string>
     <string name="choose_player">Открыть в плеере</string>
+    <string name="checking">Проверяю адрес…</string>
+    <string name="check_ssl">Сервер не отвечает по https. Попробуйте адрес с http://</string>
+    <string name="check_down">Сервер не отвечает: %1$s</string>
+    <string name="check_notours">По этому адресу не страница «Фильмы» (%1$s). Обычно адрес заканчивается на /movies/</string>
+    <string name="check_fixed">Сохранено как %1$s</string>
+    <string name="save_anyway">Сохранить всё равно</string>
+    <string name="ssl_error">Не удалось защищённое соединение. Если на сервере нет https, укажите адрес с http://</string>
+    <string name="timeout">Страница не открылась за 30 секунд.</string>
+    <string name="exit">Выйти</string>
+    <string name="exit_q">Выйти из приложения?</string>
 </resources>

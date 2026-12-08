@@ -12,8 +12,14 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import java.net.HttpURLConnection
+import java.net.URL
+import javax.net.ssl.SSLException
 
-/** The server address: asked for on the first start, later from the Menu key, the page's Settings or the error screen. */
+/** The server address: asked for on the first start, later from the Menu key, the page's Settings, the error screen
+ *  or the Back dialog. Before saving, the address is checked (api/ping of the media service): a missing "movies/"
+ *  or https on a plain-http server is put right by itself; anything else is explained, and "Save anyway" keeps it. */
 class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,15 +70,51 @@ class SettingsActivity : Activity() {
         row.addView(cancel)
         box.addView(row)
 
+        var force = false          // the check failed once: the next Save keeps the address as typed
+        var checking = false
+
         fun done() {
+            if (checking) return
             var u = input.text.toString().trim()
             if (!u.startsWith("http://") && !u.startsWith("https://") || u.length < 10) {
                 err.text = getString(R.string.bad_url)
                 return
             }
-            if (!u.endsWith("/") && !u.substringAfter("://").contains("/")) u += "/"
-            Prefs.setUrl(this, u)
-            finish()
+            if (!u.endsWith("/")) u += "/"
+            if (force) {
+                Prefs.setUrl(this, u)
+                finish()
+                return
+            }
+            checking = true
+            err.setTextColor(Color.rgb(170, 170, 170))
+            err.text = getString(R.string.checking)
+            Thread {
+                // the address as typed, then with "movies/" added, then over http when https was typed
+                val cands = mutableListOf(u)
+                if (!u.trimEnd('/').endsWith("/movies")) cands.add(u + "movies/")
+                if (u.startsWith("https://")) cands.toList().forEach { cands.add("http://" + it.removePrefix("https://")) }
+                var ok: String? = null
+                var first: String? = null
+                for (c in cands) {
+                    val r = probe(c)
+                    if (r == null) { ok = c; break }
+                    if (first == null) first = r
+                }
+                runOnUiThread {
+                    checking = false
+                    if (ok != null) {
+                        Prefs.setUrl(this, ok)
+                        if (ok != u) Toast.makeText(this, getString(R.string.check_fixed, ok), Toast.LENGTH_LONG).show()
+                        finish()
+                    } else {
+                        err.setTextColor(Color.rgb(255, 120, 120))
+                        err.text = first ?: ""
+                        force = true
+                        save.text = getString(R.string.save_anyway)
+                    }
+                }
+            }.start()
         }
         save.setOnClickListener { done() }
         cancel.setOnClickListener { finish() }
@@ -80,11 +122,37 @@ class SettingsActivity : Activity() {
             if (action == EditorInfo.IME_ACTION_DONE || (ev != null && ev.keyCode == KeyEvent.KEYCODE_ENTER)) { done(); true } else false
         }
 
+        input.addTextChangedListener(object : android.text.TextWatcher {    // a new address is checked again
+            override fun afterTextChanged(e: android.text.Editable?) {
+                if (force) { force = false; save.text = getString(R.string.save); err.text = "" }
+            }
+            override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+        })
+
         val scroll = ScrollView(this)
         scroll.setBackgroundColor(Color.rgb(15, 15, 15))
         scroll.addView(box)
         setContentView(scroll)
         scroll.fitsSystemWindows = true        // clear of the status and navigation bars (Android 15 draws under them)
         input.requestFocus()
+    }
+
+    /** null when [u] is the media service, else why not (in words for the user). */
+    private fun probe(u: String): String? {
+        return try {
+            val c = URL(u + "api/ping").openConnection() as HttpURLConnection
+            c.connectTimeout = 6000
+            c.readTimeout = 6000
+            c.instanceFollowRedirects = true
+            val code = c.responseCode
+            val body = if (code == 200) c.inputStream.bufferedReader().use { it.readText() } else ""
+            c.disconnect()
+            if (code == 200 && body.contains("media-library")) null else getString(R.string.check_notours, "HTTP $code")
+        } catch (e: SSLException) {
+            getString(R.string.check_ssl)
+        } catch (e: Exception) {
+            getString(R.string.check_down, e.message ?: e.javaClass.simpleName)
+        }
     }
 }

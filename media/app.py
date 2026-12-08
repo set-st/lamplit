@@ -2705,6 +2705,8 @@ class H(BaseHTTPRequestHandler):
         if p == 'api/trs':
             ids, html_ = trs_block(s)
             raise R(200, json.dumps({'ids': ','.join(ids), 'html': html_}), 'application/json')
+        if p == 'api/ping':           # the Android app checks a server address with this
+            raise R(200, json.dumps({'app': 'media-library'}), 'application/json')
         if p == 'api/activity':
             n = len(play.activity()) + (1 if lib.busy() else 0)
             raise R(200, json.dumps({'n': n, 'html': activity_html(s), 'ids': sorted(play.busy_ids())}), 'application/json')

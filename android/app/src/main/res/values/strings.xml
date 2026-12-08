@@ -13,4 +13,14 @@
     <string name="apk_downloading">Downloading the update…</string>
     <string name="apk_failed">Could not install the update: %1$s</string>
     <string name="choose_player">Open with</string>
+    <string name="checking">Checking the address…</string>
+    <string name="check_ssl">The server does not answer over https. Try the address with http://</string>
+    <string name="check_down">The server does not answer: %1$s</string>
+    <string name="check_notours">This address is not the Movies page (%1$s). The address usually ends with /movies/</string>
+    <string name="check_fixed">Saved as %1$s</string>
+    <string name="save_anyway">Save anyway</string>
+    <string name="ssl_error">Secure connection failed. If the server has no https, use an address with http://</string>
+    <string name="timeout">The page did not open in 30 seconds.</string>
+    <string name="exit">Exit</string>
+    <string name="exit_q">Leave the app?</string>
 </resources>

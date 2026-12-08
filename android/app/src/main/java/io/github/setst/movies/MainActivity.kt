@@ -1,6 +1,7 @@
 package io.github.setst.movies
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.app.Activity
 import android.app.UiModeManager
 import android.content.ActivityNotFoundException
@@ -9,8 +10,11 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -18,9 +22,11 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -44,6 +50,9 @@ class MainActivity : Activity() {
     private var fullView: View? = null
     private var fullCallback: WebChromeClient.CustomViewCallback? = null
     private var loadedBase = ""
+    private val ui = Handler(Looper.getMainLooper())
+    private var pageDone = false      // the first page finished loading (else the watchdog shows the error screen)
+    private val watchdog = Runnable { if (!pageDone && errorView == null) showError(loadedBase, getString(R.string.timeout)) }
 
     private val isTv: Boolean
         get() {
@@ -129,6 +138,9 @@ class MainActivity : Activity() {
     private fun load() {
         hideError()
         loadedBase = Prefs.url(this)
+        pageDone = false
+        ui.removeCallbacks(watchdog)
+        ui.postDelayed(watchdog, 30000)
         web.loadUrl(loadedBase)
         web.requestFocus()
     }
@@ -168,8 +180,20 @@ class MainActivity : Activity() {
         if (errorView != null) { finish(); return }
         web.evaluateJavascript("(window.tvBack&&window.tvBack())?'1':'0'") { r ->
             if (r != null && r.contains("1")) return@evaluateJavascript
-            if (web.canGoBack()) web.goBack() else finish()
+            if (web.canGoBack()) web.goBack() else askExit()
         }
+    }
+
+    /** Back with nowhere to go back to: leave, or change the server address (a TV remote may have no Menu key,
+     *  and a wrong address may show a page without our Settings). */
+    private fun askExit() {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setMessage(R.string.exit_q)
+            .setPositiveButton(R.string.exit) { _, _ -> finish() }
+            .setNeutralButton(R.string.settings) { _, _ -> startActivity(Intent(this, SettingsActivity::class.java)) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+            .getButton(AlertDialog.BUTTON_POSITIVE)?.requestFocus()
     }
 
     // ------------------------------------------------------------ the page side
@@ -226,6 +250,21 @@ class MainActivity : Activity() {
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) showError(request.url.toString(), error.description?.toString() ?: "")
         }
+
+        /** https to a server that has none (or a bad certificate): the page would just stay black. */
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            handler.cancel()
+            showError(error.url ?: loadedBase, getString(R.string.ssl_error))
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (request.isForMainFrame && response.statusCode >= 400)
+                showError(request.url.toString(), "HTTP " + response.statusCode + " " + (response.reasonPhrase ?: ""))
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (errorView == null) { pageDone = true; ui.removeCallbacks(watchdog) }
+        }
     }
 
     inner class Chrome : WebChromeClient() {
@@ -271,6 +310,7 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ "cannot open" screen
     private fun showError(url: String, what: String) {
         hideError()
+        ui.removeCallbacks(watchdog)
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.gravity = Gravity.CENTER
@@ -308,6 +348,7 @@ class MainActivity : Activity() {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
     override fun onDestroy() {
+        ui.removeCallbacks(watchdog)
         web.destroy()
         super.onDestroy()
     }

@@ -13,4 +13,14 @@
     <string name="apk_downloading">Завантаження оновлення…</string>
     <string name="apk_failed">Не вдалося встановити оновлення: %1$s</string>
     <string name="choose_player">Відкрити в плеєрі</string>
+    <string name="checking">Перевіряю адресу…</string>
+    <string name="check_ssl">Сервер не відповідає по https. Спробуйте адресу з http://</string>
+    <string name="check_down">Сервер не відповідає: %1$s</string>
+    <string name="check_notours">За цією адресою не сторінка «Фільми» (%1$s). Зазвичай адреса закінчується на /movies/</string>
+    <string name="check_fixed">Збережено як %1$s</string>
+    <string name="save_anyway">Зберегти все одно</string>
+    <string name="ssl_error">Не вдалося захищене зʼєднання. Якщо на сервері немає https, вкажіть адресу з http://</string>
+    <string name="timeout">Сторінка не відкрилася за 30 секунд.</string>
+    <string name="exit">Вийти</string>
+    <string name="exit_q">Вийти із застосунку?</string>
 </resources>
