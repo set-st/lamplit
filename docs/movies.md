@@ -191,7 +191,10 @@ The People tab of the catalogue: everyone in the credits as photo cards (name, h
 time with "Show more", a search field for a name on top, a role filter and sorting (by count or by name). A person's
 page: the photo, roles, dates and place of birth, the biography (in the interface language, else in English; a long
 one is cut with "more"), the TMDB link, and their titles in the library (newest first, the catalogue's filters), each captioned with what the person is in it
-(the character, "director", "creator" of a series).
+(the character, "director", "creator" of a series). Character names are shown in the interface language: the names
+on a page that have no translation yet are translated at once in one request (DeepL with its key, as separate texts
+with a hint that they are character names; else Google, one per line) and kept in `media.db` (`role_tr`), so each
+name is translated once per language. The cast on a watch page is translated the same way.
 
 Photos and biographies come from TMDB (`person/<id>`) for people with a TMDB id, kept in `media.db` (`person_info`,
 by TMDB person, so re-saving a description keeps them) and the photos in `media-data/art/profile/`. Opening the

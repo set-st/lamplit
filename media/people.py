@@ -203,3 +203,62 @@ def translate(tmdb, lang):
     with lib._db_lock:
         lib.ex('INSERT OR REPLACE INTO person_tr(tmdb, lang, bio) VALUES(?,?,?)', (tmdb, lang, tr))
     return tr
+
+
+# ---------------------------------------------------------------- character names in the interface language
+lib._db.execute('CREATE TABLE IF NOT EXISTS role_tr(src TEXT, lang TEXT, tr TEXT, PRIMARY KEY(src, lang))')
+_rlock = threading.Lock()
+
+
+def _translate_many(texts, lang):
+    """[translations] of short texts in one go: DeepL takes them as separate texts (with a hint that these are
+    character names); Google gets them one per line and they are split back. None when it failed."""
+    import json, urllib.parse, urllib.request
+    key = (lib.CFG.get('deepl_key') or '').strip()
+    if key:
+        try:
+            host = 'api-free.deepl.com' if key.endswith(':fx') else 'api.deepl.com'
+            body = urllib.parse.urlencode([('text', t) for t in texts] + [('target_lang', DEEPL_LANG.get(lang, 'EN-US')),
+                                          ('context', 'Character names from the cast list of a movie or TV series.')]).encode()
+            req = urllib.request.Request('https://%s/v2/translate' % host, data=body,
+                                         headers={'Authorization': 'DeepL-Auth-Key ' + key, 'User-Agent': 'media-library',
+                                                  'Content-Type': 'application/x-www-form-urlencoded'})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                out = [x['text'].strip() for x in json.loads(r.read().decode('utf-8')).get('translations') or []]
+            if len(out) == len(texts):
+                return out
+        except Exception as e:
+            print('deepl roles', e, flush=True)
+    try:
+        out = _google('\n'.join(texts), lang).split('\n')
+        out = [x.strip() for x in out]
+        return out if len(out) == len(texts) else None
+    except Exception as e:
+        print('google roles', e, flush=True)
+        return None
+
+
+def roles_in(texts, lang):
+    """{character name: the same in this language}: kept translations, the missing ones translated now in batches of
+    50 and kept (once per name and language). Untranslatable ones map to themselves."""
+    texts = [t for t in dict.fromkeys(texts) if t and t.strip()]
+    if lang == 'en' or not texts:
+        return {t: t for t in texts}
+    have = {}
+    for k in range(0, len(texts), 400):
+        part = texts[k:k + 400]
+        for r in lib.q('SELECT src, tr FROM role_tr WHERE lang=? AND src IN (%s)' % ','.join('?' * len(part)), [lang] + part):
+            have[r['src']] = r['tr']
+    todo = [t for t in texts if t not in have]
+    if todo and (meta.key() or lib.CFG.get('deepl_key')):
+        with _rlock:
+            for k in range(0, len(todo), 50):
+                part = todo[k:k + 50]
+                tr = _translate_many(part, lang)
+                if not tr:
+                    break
+                with lib._db_lock:
+                    for a, b in zip(part, tr):
+                        lib.ex('INSERT OR REPLACE INTO role_tr(src, lang, tr) VALUES(?,?,?)', (a, lang, b or a))
+                        have[a] = b or a
+    return {t: have.get(t, t) for t in texts}

@@ -1496,8 +1496,9 @@ def meta_block(s, f):
     if cs:
         out += '<div class="ln">%s: %s</div>' % (T(s, 'colls'), ', '.join('<a href="%scoll/%d">%s</a>' % (P, c['id'], esc(c['name'])) for c in cs))
     if cast:
+        tr = people.roles_in([c['role'] for c in cast if c['role']], s['lg'])    # character names in the interface language
         out += '<div class="ln" style="margin-top:6px">%s:</div><div class="chips">%s</div>' % (T(s, 'cast'), ''.join(
-            '<a href="%sperson/%d">%s%s</a>' % (P, c['id'], esc(c['name']), ('<small>%s</small>' % esc(c['role'])) if c['role'] else '')
+            '<a href="%sperson/%d">%s%s</a>' % (P, c['id'], esc(c['name']), ('<small>%s</small>' % esc(tr.get(c['role'], c['role']))) if c['role'] else '')
             for c in cast))
     out += '</div>'
     if pst or bdr:
@@ -1759,6 +1760,8 @@ def person_roles(s, pid):
     cr = {}
     for r in lib.q('SELECT fid, job, role FROM credits WHERE pid=?', (pid,)):
         cr.setdefault(r['fid'], []).append((r['job'], r['role'] or ''))
+    # character names in the interface language: translated once (all of this person's at a time) and kept
+    tr = people.roles_in([x for v in cr.values() for _, role in v for x in re.split(r'\s*/\s*|,\s+', role)], s['lg'])
 
     def lead(it):
         fids = meta.entry_fids(it['fids'][0]) if it['kind'] == 'movie' else it['fids']
@@ -1767,6 +1770,7 @@ def person_roles(s, pid):
             for job, role in cr.get(f, []):
                 jobs.add(job)
                 for x in re.split(r'\s*/\s*|,\s+', role):     # an episode's roles: "Rick / Morty", repeated per episode
+                    x = tr.get(x, x)
                     if x and x not in roles:
                         roles.append(x)
         out = []
