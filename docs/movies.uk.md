@@ -326,7 +326,7 @@ E-AC3, DTS, TrueHD): MX Player і плеєр Samsung не відтворюють
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, необов'язково `t`),
-`api/meta_save`, `api/meta_del`, `api/coll` (`a=new|add|rm|upd|del|tmdb`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
+`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
 
 ## Налаштування
 
