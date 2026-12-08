@@ -1,0 +1,30 @@
+{# Every page: the header (back, logo, search, navigation, activity, profile), the page's body, the shared scripts. #}
+<!DOCTYPE html><html lang="{{ lg }}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="{{ t('app') }}">
+<link rel="apple-touch-icon" href="{{ P }}icon.png"><link rel="icon" href="{{ P }}icon.png">
+<title>{{ title }}</title>
+<link rel="stylesheet" href="{{ static('app.css') }}">
+{% if theme_css %}<style>{{ theme_css|safe }}</style>{% endif %}
+<script>try{if(/MediaLibApp\/\S+ \(tv\)/.test(navigator.userAgent)||localStorage.tv=="1")document.documentElement.className+=" tv"}catch(e){}
+{# old iPads (iOS 5-10): the seasonal pictures stay still, constant repainting costs them too much #}
+if(/(iPad|iPhone|iPod).* OS [5-9]_|(iPad|iPhone|iPod).* OS 10_/.test(navigator.userAgent))document.documentElement.className+=" old"</script>
+</head><body>
+<div id="hd">
+{% if back %}<a id="bk" href="{{ P }}" onclick="if(history.length>1){history.back();return false}">{{ icon.back|safe }}</a>{% endif %}
+<a class="logo" href="{{ P }}">{{ icon.logo|safe }}<span>{{ t('app') }}</span></a>
+<form id="sf" action="{{ P }}search" autocomplete="off"><input name="q" type="search" placeholder="{{ ph }}" value="{{ sq }}"{% if night %} data-n="{{ night }}"{% endif %}>
+<button>{{ icon.search|safe }}</button></form>
+{% if night %}{# late evening by the device's clock: another hint in the empty field #}
+<script>(function(){var i=document.querySelector("#sf input"),h=new Date().getHours();if(i&&i.getAttribute("data-n")&&(h>=22||h<4))i.placeholder=i.getAttribute("data-n")})()</script>
+{% endif %}
+<span id="nav">{% for n in nav %}<a href="{{ n.href }}" class="{{ 'on' if n.on else '' }}"><i>{{ n.icon|safe }}</i><span>{{ n.label }}</span></a>{% endfor %}</span>
+<a id="act" href="#" class="{{ '' if busy else 'off' }}" title="{{ t('act') }}">{{ icon.act|safe }}</a><a id="who" href="{{ P }}who">{{ avatar|safe }}</a>
+</div>
+{{ body|safe }}
+<script>window.D={{ data_json|safe }};</script>
+<script src="{{ static('app.js') }}"></script>
+{{ scripts|safe }}
+</body></html>

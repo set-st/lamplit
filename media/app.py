@@ -2,7 +2,7 @@
 direct play when the browser can, on-demand HLS transcoding otherwise, and "open in an external player"."""
 import gzip, json, os, random, re, shutil, signal, subprocess, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import colls, lib, meta, people, play, seasons
+import colls, lib, meta, people, play, seasons, web
 
 P = '/movies/'
 PORT = int(os.environ.get('PORT', '8096'))
@@ -704,490 +704,10 @@ ICON = {
     'logo': '<svg viewBox="0 0 24 24" width="26" height="26"><rect x="1.5" y="3" width="21" height="18" rx="2.5" fill="#00897b"/><g fill="#0f0f0f"><rect x="3.5" y="4.3" width="2" height="1.6" rx=".4"/><rect x="7.5" y="4.3" width="2" height="1.6" rx=".4"/><rect x="11.5" y="4.3" width="2" height="1.6" rx=".4"/><rect x="15.5" y="4.3" width="2" height="1.6" rx=".4"/><rect x="19" y="4.3" width="2" height="1.6" rx=".4"/><rect x="3.5" y="18.1" width="2" height="1.6" rx=".4"/><rect x="7.5" y="18.1" width="2" height="1.6" rx=".4"/><rect x="11.5" y="18.1" width="2" height="1.6" rx=".4"/><rect x="15.5" y="18.1" width="2" height="1.6" rx=".4"/><rect x="19" y="18.1" width="2" height="1.6" rx=".4"/></g><rect x="3.5" y="7.5" width="17" height="9" rx="1" fill="#0a3c37"/><path d="M10.2 9.2l4.6 2.8-4.6 2.8z" fill="#fff"/></svg>',
 }
 
-CSS = r'''
-*{box-sizing:border-box;-webkit-tap-highlight-color:rgba(0,0,0,0)}
-html,body{margin:0;background:#0f0f0f;color:#f1f1f1;font-family:-apple-system,"Helvetica Neue",Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%}
-a{color:inherit;text-decoration:none}
-#hd{position:-webkit-sticky;position:sticky;top:0;z-index:10;background:#0f0f0f;border-bottom:1px solid #272727;padding:6px 8px;white-space:nowrap;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center}
-html.sa #hd{padding-top:26px}
-#bk{display:block;padding:4px 6px 0 0;line-height:0}
-.logo{display:block;font-weight:700;font-size:19px;padding:0 10px 0 2px;line-height:26px}
-.logo svg{vertical-align:middle;margin-right:5px}.logo span{vertical-align:middle}
-#sf{display:block;position:relative;-webkit-box-flex:1;-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0;max-width:560px;margin-right:auto}
-#sf input{width:100%;background:#121212;border:1px solid #303030;color:inherit;border-radius:18px;padding:7px 36px 7px 14px;font-size:15px;-webkit-appearance:none}
-#sf button{position:absolute;right:4px;top:3px;background:none;border:0;color:#aaa;padding:4px 8px}
-#nav{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px}
-#nav a{display:inline-block;padding:6px 8px;font-size:13px;border-radius:16px}
-#nav a.on{background:#272727}
-#nav a i{font-style:normal;display:inline-block;vertical-align:middle;margin-right:4px;line-height:0}
-#nav a span{vertical-align:middle}
-#who{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px;line-height:0}
-.pav{display:inline-block;border-radius:50%;color:#fff;text-align:center;font-weight:bold;vertical-align:middle}
-.pav i{font-style:normal}
-.pav.bd{position:relative}
-#who .pav .hat{top:-5px!important}
-.pav .hat{position:absolute;width:0;height:0;border-style:solid;border-color:transparent transparent #ffd23f;-webkit-transform:rotate(14deg);transform:rotate(14deg)}
-.pav .hat:after{content:"";position:absolute;left:-3px;top:-4px;width:6px;height:6px;border-radius:50%;background:#ff4d6d}
-/* centre the letter by its real cap height: phone fonts (Samsung and others) sit higher on line-height than desktop ones;
-   older browsers (the iPad) keep the line-height centring */
-@supports (text-box:trim-both cap alphabetic){.pav{display:-webkit-inline-flex;display:inline-flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center}
-.pav i{display:block;line-height:1;text-box:trim-both cap alphabetic}}
-#act{display:block;position:relative;-webkit-flex-shrink:0;flex-shrink:0;margin-left:4px;padding:5px;line-height:0;color:#3ea6ff}
-#act.off{display:none}
-#act svg{-webkit-animation:spin 1.6s linear infinite;animation:spin 1.6s linear infinite}
-@-webkit-keyframes spin{from{-webkit-transform:rotate(0)}to{-webkit-transform:rotate(360deg)}}
-@keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
-html.sa #actp{top:72px}
-#actp{position:fixed;top:52px;right:8px;width:380px;z-index:30;background:#212121;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.6);padding:10px 12px;font-size:14px;max-height:75vh;overflow-y:auto;-webkit-overflow-scrolling:touch;white-space:normal}
-#actp h4{margin:0 0 6px;font-size:15px}
-#actp .x{float:right;font-size:22px;line-height:18px;padding:0 4px}
-#thp{position:fixed;left:0;top:0;right:0;bottom:0;z-index:40;background:rgba(0,0,0,.75);overflow-y:auto;-webkit-overflow-scrolling:touch}
-#thp .bx{max-width:900px;margin:30px auto;background:#212121;border-radius:12px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.6)}
-html.sa #thp .bx{margin-top:46px}
-#thp h4{margin:2px 0 10px;font-size:16px}
-#thp .x{float:right;font-size:26px;line-height:20px;padding:0 4px}
-#thp .g{font-size:0}
-#thp .c{display:inline-block;width:32%;margin:0 1.33% 1.33% 0;vertical-align:top;position:relative;font-size:12px;cursor:pointer}
-#thp .c:nth-child(3n){margin-right:0}
-#thp .c i{display:block;position:relative;padding-top:56.25%;border-radius:6px;overflow:hidden;background:#111}
-#thp .c img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
-#thp .c span{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.7);color:#fff;padding:1px 5px;border-radius:4px}
-#thp .c.cur i{box-shadow:0 0 0 3px #00897b}
-#thp .c.busy{opacity:.5}
-#thp .ft{margin-top:6px}
-@media (max-width:560px){#thp .c{width:49%;margin:0 2% 2% 0}#thp .c:nth-child(3n){margin-right:2%}#thp .c:nth-child(2n){margin-right:0}#thp .bx{margin:10px 6px}}
-#actp .ar{padding:8px 0;border-top:1px solid #333}
-#actp small{display:block;color:#aaa;font-size:12px;line-height:1.35}
-.pb{display:block;height:4px;background:#444;border-radius:2px;margin-top:5px;overflow:hidden}
-.pb i{display:block;height:4px;background:#3ea6ff}
-@media (max-width:420px){#actp{left:6px;right:6px;width:auto}}
-@media (max-width:760px){#nav a span{display:none}#nav a{padding:6px 7px}#nav a i{margin-right:0}}
-@media (max-width:480px){.logo span{display:none}#hd{padding:6px 10px 6px 6px}#nav{margin-left:4px}#nav a{padding:6px 5px}#who{margin-left:8px}}
-/* phones: the logo only repeats the Home button, leave its room to the search */
-@media (max-width:440px){.logo{display:none}#bk{padding-right:4px}#sf{margin-left:2px}}
-h2{font-size:18px;margin:16px 12px 8px}
-.crumbs{padding:12px 12px 0;font-size:14px;color:#aaa;white-space:normal}
-.crumbs a{color:#3ea6ff}.crumbs b{color:#f1f1f1;font-size:20px;display:block;margin-top:4px}
-.muted{color:#aaa}.pad{padding:8px 12px}
-.grid{padding:0 6px;font-size:0}
-.card{display:inline-block;vertical-align:top;width:20%;padding:6px;font-size:14px;position:relative}
-@media (max-width:1300px){.card{width:25%}}
-@media (max-width:1000px){.card{width:33.33%}}
-@media (max-width:640px){.card{width:50%}}
-.card.pc{width:12.5%}
-form.psrch input[type=search]{background:#121212;border:1px solid #303030;color:inherit;-webkit-appearance:none;outline:none;display:block;width:100%;max-width:560px;box-sizing:border-box;padding:10px 16px;border-radius:22px;font-size:16px;margin:4px 0 6px}
-form.psrch span{display:block}
-.card.pc .th{padding-top:150%}
-.pini{position:absolute;left:0;top:0;right:0;bottom:0;display:block;text-align:center;font-size:30px;font-weight:600;color:#888;background:#2a2a2a}
-.card.pc .pini{padding-top:58%}
-@media (max-width:1300px){.card.pc{width:16.66%}}
-@media (max-width:1000px){.card.pc{width:20%}}
-@media (max-width:640px){.card.pc{width:33.33%}}
-.hero.pers{margin:6px 0 0}
-.hero span.pst.pini{position:relative;display:block;width:150px;height:225px;line-height:225px;padding:0;border-radius:8px;margin-right:16px;-webkit-flex-shrink:0;flex-shrink:0}
-@media (max-width:560px){.hero.pers .sh{display:block}.hero.pers .pst{float:left;margin:0 12px 6px 0}
- .hero.pers img.pst,.hero span.pst.pini{width:96px;height:auto}.hero span.pst.pini{height:144px;line-height:144px}.hero.pers h1{font-size:22px}}
-.th{display:block;position:relative;padding-top:56.25%;background:#222;border-radius:10px;overflow:hidden}
-.th img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
-.th .fan{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.35)}
-.th .fan img{top:auto;bottom:8%;width:auto;height:80%;max-width:none;border-radius:5px;box-shadow:3px 3px 12px rgba(0,0,0,.85);
- -webkit-transform-origin:50% 100%;transform-origin:50% 100%}
-.th .strip{position:absolute;left:0;top:0;right:0;bottom:0;background:#181818}
-.th .strip img{width:37.5%;height:100%;object-fit:cover;box-shadow:4px 0 12px rgba(0,0,0,.85)}
-.th img.pso{width:auto;height:100%;max-width:45%;object-fit:cover;box-shadow:4px 0 14px rgba(0,0,0,.85);border-radius:10px 0 0 10px}
-.th .col{position:absolute;left:0;top:0;width:100%;height:100%;font-size:0}
-.th .col img{position:static;display:inline-block;width:50%;height:50%;object-fit:cover;border:1px solid #0f0f0f}
-.th .fic{position:absolute;left:8px;bottom:6px;color:#fff;text-shadow:0 1px 3px #000;line-height:0}
-.card .t{display:block;font-weight:600;margin:6px 0 2px;max-height:2.7em;overflow:hidden;line-height:1.35em;word-wrap:break-word}
-.card small{display:block;font-size:12.5px;color:#aaa;line-height:1.4;max-height:2.8em;overflow:hidden;word-wrap:break-word}
-.dur,.res{position:absolute;bottom:5px;background:rgba(0,0,0,.8);color:#fff;font-size:12px;padding:1px 4px;border-radius:4px;font-weight:600}
-.dur{right:5px}.res{left:5px}
-.vers{position:absolute;right:6px;top:6px;height:22px;padding:0 6px;border-radius:11px;background:rgba(0,0,0,.8);color:#fff;font-size:12px;font-weight:700;line-height:22px}
-.vers svg{vertical-align:-2px;margin-right:3px}
-.card.w .vers,.card.tr .vers{right:36px}.card.w.tr .vers{right:66px}
-.ep{position:absolute;left:5px;top:5px;background:rgba(0,0,0,.75);color:#fff;font-size:12px;padding:1px 5px;border-radius:4px;font-weight:700}
-.pg{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.35)}
-.pg i{display:block;height:4px;background:#00bfa5}
-.wd{position:absolute;right:6px;top:6px;width:24px;height:24px;border-radius:50%;background:#2e9d4f;color:#fff;text-align:center;line-height:24px;font-size:15px;font-weight:700}
-.card.w img{opacity:.55}
-.card small a{color:#3ea6ff}
-.trc{display:none;position:absolute;right:6px;top:6px;width:24px;height:24px;border-radius:50%;background:#00897b;color:#fff;line-height:0;text-align:center}
-.trc svg{width:16px;height:16px;margin-top:4px}
-.card.tr .trc{display:block}.card.w .trc{right:36px}
-.morew{display:block;width:100%;text-align:center;padding:10px 0 4px;font-size:14px}
-.hrow{white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:0 6px;font-size:0}
-.hrow .card{width:260px;white-space:normal}
-@media (max-width:640px){.hrow .card{width:200px}}
-.btn{display:inline-block;padding:8px 14px;border-radius:18px;background:#272727;border:0;color:inherit;font-size:14px;font-family:inherit;margin:3px 4px 3px 0;vertical-align:middle;cursor:pointer}
-.btn.red{background:#00897b;color:#fff}
-select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
-#pw{position:relative;background:#000;width:100%}
-/* TV mode (the Android app on a TV, or ?tv=1): a visible focus for the remote, the player over the whole screen */
-.tv a:focus,.tv button:focus,.tv select:focus,.tv input:focus,.tv textarea:focus{outline:3px solid #fff;outline-offset:2px}
-.tv .card a.th{-webkit-transition:-webkit-transform .12s;transition:transform .12s}
-.tv .card a.th:focus{outline:none;box-shadow:0 0 0 4px #fff;-webkit-transform:scale(1.06);transform:scale(1.06);z-index:2}
-.tv .btn:focus,.tv .chips a:focus,.tv .tabs a:focus,.tv #nav a:focus{background:#f1f1f1;color:#0f0f0f;outline:none}
-.tv #pbig:focus{background:#00897b;outline:none;box-shadow:0 0 0 4px #fff}
-.tv #pbig:focus i{border-left-color:#fff}
-.tv #pres{pointer-events:none}
-.tvp #hd{display:none}
-.tvp #pw{position:fixed;left:0;top:0;right:0;bottom:0;z-index:100;background:#000}
-.tvp #pw video{width:100%;height:100%;max-height:none}
-#osd{display:none;position:absolute;left:0;right:0;bottom:0;padding:24px 32px 22px;color:#fff;font-size:18px;
- background:-webkit-linear-gradient(bottom,rgba(0,0,0,.85),rgba(0,0,0,0));background:linear-gradient(0deg,rgba(0,0,0,.85),rgba(0,0,0,0))}
-#osd b{display:block;font-size:20px;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#osd .ob{display:block;height:6px;background:rgba(255,255,255,.3);border-radius:3px;margin-top:10px}
-#osd .ob i{display:block;height:6px;background:#00bfa5;border-radius:3px;width:0}
-#osd .st{float:right;color:#ccc}
-.tvp #osd.on{display:block}
-#pw video{display:block;width:100%;max-height:78vh;background:#000}
-/* iOS 8 keeps its big start button over the picture after a pause and resume: hidden while playing */
-#v.pl::-webkit-media-controls-start-playback-button{display:none!important}
-#v.pl::-webkit-media-controls-start-playback-background{display:none!important}
-#pmsg,#pwait{display:none;position:absolute;left:50%;top:40%;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);background:rgba(0,0,0,.8);color:#fff;padding:10px 16px;border-radius:10px;text-align:center;font-size:15px;max-width:90%;white-space:normal}
-#pwait{pointer-events:none}
-/* looks like the browser's own button on pause (Chrome/WebView): a white disc, dark triangle */
-#pbig{display:none;position:absolute;left:50%;top:45%;width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 1px 6px rgba(0,0,0,.35)}
-/* while ours is shown the browser's own overlay button under it is hidden (it peeked out as a dark ring) */
-#v.big::-webkit-media-controls-overlay-play-button{display:none!important}
-/* the triangle is drawn, not a ▶ character: Android and iOS turn that into a grey emoji square */
-#pbig i{position:absolute;left:50%;top:50%;width:0;height:0;margin:-14px 0 0 -9px;border-style:solid;border-width:14px 0 14px 24px;border-color:transparent transparent transparent #111}
-@media (hover:hover){#pbig:hover{background:#fff}}
-#pres{display:none;position:absolute;left:12px;top:12px;background:rgba(0,0,0,.75);color:#fff;padding:6px 12px;border-radius:16px;font-size:14px;cursor:pointer}
-#wt{max-width:1280px;margin:0 auto;padding:10px}
-#wt h1{font-size:20px;margin:10px 0 4px;word-wrap:break-word}
-.tools{margin:8px 0}
-.meta{margin:8px 0 4px;font-size:14px;line-height:1.55}
-.hero{position:relative;border-radius:12px;overflow:hidden;margin:10px 0 6px;background:#181818 center/cover no-repeat}
-.hero .sh{background:-webkit-linear-gradient(left,rgba(15,15,15,.95) 0%,rgba(15,15,15,.86) 55%,rgba(15,15,15,.6) 100%);
- background:linear-gradient(90deg,rgba(15,15,15,.95) 0%,rgba(15,15,15,.86) 55%,rgba(15,15,15,.6) 100%);padding:14px;display:-webkit-flex;display:flex}
-.hero img.pst{width:150px;height:auto;border-radius:8px;margin-right:16px;-webkit-flex-shrink:0;flex-shrink:0;-webkit-align-self:flex-start;align-self:flex-start;box-shadow:0 4px 18px rgba(0,0,0,.6)}
-.hero .meta{margin:0;-webkit-flex:1;flex:1;min-width:0}
-@media (max-width:560px){.hero img.pst{width:92px;margin-right:10px}}
-.artp{margin:6px 0}.artp img{height:120px;border-radius:6px;margin:0 8px 6px 0;vertical-align:top}
-.meta .ln{color:#aaa}.meta .ln a{color:#3ea6ff}
-.meta p.ov{margin:8px 0;color:#ddd;max-width:900px}
-.chips{margin:6px 0 2px}
-.chips.pts a{padding:3px 11px;margin:2px 3px 2px 0}.chips.pts a.on{background:#f1f1f1;color:#0f0f0f}
-.chips a{display:inline-block;padding:5px 12px;border-radius:16px;background:#272727;margin:3px 4px 3px 0;font-size:13.5px;line-height:1.35}
-.chips a small{color:#aaa;margin-left:4px}
-.chips.pad{padding:0 12px}
-.tabs{padding:6px 12px 0}.tabs a{display:inline-block;padding:7px 14px;border-radius:18px;margin:0 4px 4px 0;background:#1d1d1d;font-size:14px}
-.tabs a.on{background:#f1f1f1;color:#0f0f0f}
-form.flt{padding:6px 12px 2px}
-.clist{padding:0 12px;max-width:900px}
-.clist .cr{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:6px 0;border-bottom:1px solid #262626}
-.clist .cr img{height:66px;width:auto;max-width:118px;border-radius:6px;margin-right:12px;-webkit-flex-shrink:0;flex-shrink:0;background:#222}
-.clist .cr span{-webkit-flex:1;flex:1;min-width:0;font-size:15px}
-.clist .cr small{display:block;color:#aaa;font-size:12.5px;margin-top:2px;word-wrap:break-word;overflow-wrap:anywhere}
-.clist .cr>.btn,.clist .cr form{-webkit-flex-shrink:0;flex-shrink:0}
-@media (max-width:480px){.clist .cr img{max-width:84px;height:auto;max-height:66px}}
-.clist form,.ctl form{display:inline;margin:0 0 0 8px}
-.clist .cr.gone{border-left:3px solid #e53935;padding-left:8px;background:rgba(229,57,53,.08)}
-.clist .cr.gone small{color:#ef6b67}
-.clist .cr.gone img{opacity:.5}
-.clist .cr.gone .ph{display:block;height:66px;width:44px;border-radius:6px;margin-right:12px;background:#2a1a1a;-webkit-flex-shrink:0;flex-shrink:0}
-.gonen{color:#ef6b67}
-h2.gone{color:#ef6b67}
-.sg{padding:10px 0;border-bottom:1px solid #262626;font-size:15px}
-.sgp{margin:6px 0 4px;white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
-.sgp img{height:72px;width:auto;border-radius:5px;margin-right:5px;background:#222;vertical-align:top}
-.sg small{display:block;font-size:12.5px;margin-bottom:6px}
-.kwh{padding:12px 12px 2px;font-size:15px}.kwh form{display:inline;margin-left:8px}
-.crumbs span.muted{display:block;font-size:13px;margin-top:2px}
-form.flt select,form.flt input[type=text]{margin:3px 4px 3px 0;vertical-align:middle}
-form.flt input[type=text]{width:220px;max-width:100%;padding:8px 12px;border-radius:18px}
-.fchip{display:inline-block;padding:5px 6px 5px 12px;border-radius:16px;background:#00897b;color:#fff;margin:3px 4px 3px 0;font-size:13.5px}
-.fchip a{display:inline-block;padding:0 6px;margin-left:4px;color:#fff;font-weight:700}
-.yrs{padding:0 12px}.yrs h3{margin:14px 0 4px;font-size:15px;color:#aaa}
-form.ed{padding:8px 12px;max-width:760px}
-.trr{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;margin:4px 0}
-.trr span{width:42%;-webkit-flex-shrink:0;flex-shrink:0;padding-right:10px;font-size:14px;word-wrap:break-word}
-form.ed .trr input[type=text]{-webkit-flex:1;flex:1;min-width:0}
-form.ed label{display:block;margin:12px 0 4px;color:#aaa;font-size:14px}
-form.ed input[type=text],form.ed textarea,form.ed select{width:100%;box-sizing:border-box}
-form.ed .row{display:-webkit-flex;display:flex}form.ed .row>div{-webkit-flex:1;flex:1;margin-right:8px}form.ed .row>div:last-child{margin-right:0}
-#tres .r{display:-webkit-flex;display:flex;padding:8px;border-radius:8px;background:#1d1d1d;margin:6px 0;cursor:pointer}
-#tres .r:hover{background:#262626}
-#tres .r img,#tres .r i.np{width:46px;height:69px;border-radius:4px;margin-right:10px;-webkit-flex-shrink:0;flex-shrink:0;background:#333;object-fit:cover}
-#tres .r small{display:block;color:#aaa;font-size:12.5px;line-height:1.4;margin-top:2px}
-.tbox{background:#181818;border-radius:10px;padding:10px 12px;margin:10px 0}
-.info{font-size:13px;color:#aaa;line-height:1.6;margin-top:10px;word-wrap:break-word}
-.info b{color:#ddd;font-weight:600}
-.info .fl{margin:6px 0 0;padding:6px 0 0 10px;border-left:3px solid #333}
-.info .fl.cur{border-left-color:#00897b}
-.info .fl a{color:#ddd}
-.info .fl .cv{color:#3ea6ff;font-weight:600}
-.nav2{margin-top:6px}
-form.set{padding:8px 12px;max-width:640px}
-form.set label{display:block;margin:14px 0 6px;color:#aaa;font-size:14px}
-input[type=text],input[type=number]{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:15px;-webkit-appearance:none}
-.whos{text-align:center;padding:30px 10px}
-.srow{padding:8px 0;border-bottom:1px solid #272727}.srow small{color:#aaa}.srow form{margin-left:6px}
-.lrow{display:block;padding:9px 4px;border-bottom:1px solid #272727;font-size:15px;word-wrap:break-word}
-textarea{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:14px;font-family:inherit}
-div.set{padding:8px 12px;max-width:640px}div.set label{display:block;margin:14px 0 6px;color:#aaa;font-size:14px}
-button[disabled]{opacity:.4}
-.whos a.pf{display:inline-block;vertical-align:top;width:120px;margin:12px}
-.whos a.pf b{display:block;margin-top:8px;font-weight:normal;font-size:16px}
-.whos .pf.on .pav{box-shadow:0 0 0 3px #fff}
-'''
-
-JS = r'''
-(function(){
-var D=window.D||{};
-function $(id){return document.getElementById(id)}
-function xhr(m,u,data,cb){var x=new XMLHttpRequest();x.open(m,u,true);
- if(data)x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
- x.onreadystatechange=function(){if(x.readyState==4&&cb)cb(x.status,x.responseText)};x.send(data||null);return x}
-function enc(o){var a=[];for(var k in o)a.push(encodeURIComponent(k)+'='+encodeURIComponent(o[k]));return a.join('&')}
-function closest(el,cls){while(el&&el!==document){if((' '+el.className+' ').indexOf(' '+cls+' ')>=0)return el;el=el.parentNode}return null}
-window.M$={xhr:xhr,enc:enc,$:$,closest:closest};
-/* home-screen app (iOS): the status bar is drawn over the page, so the header gets room for it;
-   links are followed inside the app (iOS would open them in Safari) */
-if(window.navigator.standalone){document.documentElement.className+=' sa';
- document.addEventListener('click',function(e){var a=e.target;while(a&&a.nodeName!='A')a=a.parentNode;
-  if(a&&a.href&&!e.defaultPrevented&&!a.getAttribute('target')&&!a.getAttribute('download')&&a.getAttribute('href').charAt(0)!='#'){e.preventDefault();location.href=a.href}},false)}
-/* ---- the Android app and TV mode: the app adds "MediaLibApp/<version> (tv|phone)" to its user agent; ?tv=1 / ?tv=0
-   switches TV mode on/off in any browser (for trying it with a keyboard) */
-try{var qtv=/[?&]tv=([01])/.exec(location.search);if(qtv){if(qtv[1]=='1'){localStorage.tv='1';document.documentElement.className+=' tv'}
- else{localStorage.removeItem('tv');document.documentElement.className=document.documentElement.className.replace(/(^| )tv( |$)/,' ')}}}catch(e){}
-var TV=/(^| )tv( |$)/.test(document.documentElement.className);
-window.M$.TV=TV;
-if(window.MediaApp){var aps=$('appset');if(aps){aps.style.display='';aps.onclick=function(e){e.preventDefault();window.MediaApp.openSettings()}}}
-/* inside the app: install the APK from Settings directly (older app builds without installApk keep the plain download) */
-/* nginx passes the host without its port: show the address the browser really used */
-(function(){var u=$('apkurl'),d=$('apkdl');if(u&&d)u.innerHTML=d.href})();
-if(window.MediaApp&&window.MediaApp.installApk){var aks=$('apkset'),akd=$('apkdl');if(aks&&akd){
- var mine='';try{mine=window.MediaApp.version()}catch(e){}var srv=aks.getAttribute('data-ver');
- if(mine){$('apkver').innerHTML=aks.getAttribute('data-inst')+': '+mine}
- if(srv&&mine)akd.innerHTML='&#8595; '+aks.getAttribute(srv==mine?'data-reinst':'data-upd');
- akd.onclick=function(e){e.preventDefault();if(akd.getAttribute('data-busy'))return;akd.setAttribute('data-busy','1');
-  var t=akd.innerHTML;akd.innerHTML=aks.getAttribute('data-wait');window.MediaApp.installApk(akd.href);
-  setTimeout(function(){akd.removeAttribute('data-busy');akd.innerHTML=t},8000)}}}
-/* Back of the remote (the app calls tvBack; Escape in a browser): close a window or panel first; true = done here */
-var backs=[];window.M$.onBack=function(f){backs.unshift(f)};
-window.tvBack=function(){for(var i=0;i<backs.length;i++)if(backs[i]())return true;
- var w=document.getElementById('thp');if(w){var x=w.querySelector('.x');if(x)x.click();return true}
- if(actp){actp.parentNode.removeChild(actp);actp=null;return true}return false};
-if(TV){
- /* arrows move the focus to the nearest control in that direction (inside an open window, if any) */
- var focusSel='a[href],button,select,input,textarea,[tabindex="0"]';
- function shown(e){if(e.disabled||e.tabIndex<0||e.type=='hidden'||(e.tagName=='A'&&e.className=='t'))return null;
-  var r=e.getBoundingClientRect();if(r.width<2||r.height<2)return null;var st=getComputedStyle(e);if(st.visibility=='hidden')return null;return r}
- function cands(){var sc=document.getElementById('thp')||actp||document,l=sc.querySelectorAll(focusSel),o=[];
-  for(var i=0;i<l.length;i++){var r=shown(l[i]);if(r)o.push([l[i],r])}return o}
- function ov(a1,a2,b1,b2){return Math.min(a2,b2)-Math.max(a1,b1)}
- function score(c,r,d){var h=d=='l'||d=='r',
-   main=h?(r.left+r.width/2)-(c.left+c.width/2):(r.top+r.height/2)-(c.top+c.height/2),
-   side=h?(r.top+r.height/2)-(c.top+c.height/2):(r.left+r.width/2)-(c.left+c.width/2);
-  if((d=='r'||d=='d')?main<=2:main>=-2)return -1;
-  var gap=d=='r'?r.left-c.right:d=='l'?c.left-r.right:d=='d'?r.top-c.bottom:c.top-r.bottom;
-  var o=h?ov(c.top,c.bottom,r.top,r.bottom):ov(c.left,c.right,r.left,r.right);
-  return Math.max(gap,0)+Math.abs(main)*0.05+(o>0?0:Math.abs(side)*(h?3:1.5))}
- function keep(e){var r=e.getBoundingClientRect(),top=60,bot=window.innerHeight-20;
-  if(r.top<top||r.bottom>bot)window.scrollBy(0,r.top-(window.innerHeight-r.height)/2)}
- function inHd(e){while(e&&e!=document){if(e.id=='hd')return true;e=e.parentNode}return false}
- function first(){var c=document.querySelector('.card a.th');if(c&&shown(c)&&!document.getElementById('thp'))return c;
-  var l=cands();for(var i=0;i<l.length;i++){var e=l[i][0];
-   if(!inHd(e)&&e.id!='bk'&&!closest(e,'crumbs')&&!(e.tagName=='INPUT'&&/^(text|search|url|number)$/.test(e.type)))return e}return l.length?l[0][0]:null}
- function move(d){var a=document.activeElement,c=a&&a!=document.body?shown(a):null;
-  if(!c){var f=document.getElementById('pbig');f=f&&shown(f)?f:first();if(f){f.focus();keep(f)}return}
-  var l=cands(),best=null,bs=1e9;
-  for(var i=0;i<l.length;i++){if(l[i][0]==a)continue;var sc=score(c,l[i][1],d);if(sc>=0&&sc<bs){bs=sc;best=l[i][0]}}
-  if(best){best.focus();keep(best)}else if(d=='u')window.scrollTo(0,0);else if(d=='d')window.scrollBy(0,window.innerHeight*0.5)}
- window.M$.tvMove=move;window.M$.tvFirst=function(){var f=document.getElementById('pbig');f=f&&shown(f)?f:first();if(f){f.focus();keep(f)}};
- document.addEventListener('keydown',function(e){
-  if(window.M$.tvPlayerKey&&window.M$.tvPlayerKey(e))return;
-  if(e.keyCode==27){if(window.tvBack())e.preventDefault();return}
-  var d={37:'l',38:'u',39:'r',40:'d'}[e.keyCode];if(!d)return;var a=document.activeElement;
-  if(a&&(a.tagName=='TEXTAREA'||(a.tagName=='INPUT'&&/^(text|search|url|number|)$/.test(a.type)))&&(d=='l'||d=='r')){
-   try{if(d=='l'&&a.selectionStart>0||d=='r'&&a.selectionEnd<a.value.length)return}catch(x){}}
-  e.preventDefault();move(d)},true);
- setTimeout(function(){if(!document.activeElement||document.activeElement==document.body)window.M$.tvFirst()},50)}
-/* background activity */
-var act=$('act'),actp=null,actT=null;
-/* "being transcoded" badge on the video cards */
-function marks(ids){var cs=document.querySelectorAll('.card[data-id]');for(var i=0;i<cs.length;i++){var c=cs[i],on=ids.indexOf(c.getAttribute('data-id'))>=0,
- has=(' '+c.className+' ').indexOf(' tr ')>=0;if(on&&!has)c.className+=' tr';else if(!on&&has)c.className=(' '+c.className+' ').replace(' tr ',' ').replace(/^ +| +$/g,'')}}
-function actPoll(){clearTimeout(actT);
- if(document.hidden){actT=setTimeout(actPoll,5000);return}
- xhr('GET',D.P+'api/activity',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
-  if(r){act.className=r.n?'':'off';if(actp)actp.innerHTML=r.html;marks(r.ids||[]);trs(r.ids||[])}
-  actT=setTimeout(actPoll,actp?2000:(r&&r.n?4000:8000))})}
-/* home page: the "being transcoded" list follows the jobs */
-function trs(ids){var b=$('trs');if(!b)return;var u={},l=[];for(var i=0;i<ids.length;i++)if(!u[ids[i]]){u[ids[i]]=1;l.push(ids[i])}
- if(l.sort().join(',')==b.getAttribute('data-ids'))return;b.setAttribute('data-ids',l.join(','));
- xhr('GET',D.P+'api/trs',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}if(r){b.setAttribute('data-ids',r.ids);b.innerHTML=r.html;waitThumbs()}})}
-window.M$.act=function(){if(act)actPoll()};
-document.addEventListener('visibilitychange',function(){if(!document.hidden&&act)actPoll()},false);
-window.addEventListener('pageshow',function(e){if(e.persisted&&act)actPoll()},false);
-if(act){act.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
-  if(actp){actp.parentNode.removeChild(actp);actp=null;return}
-  actp=document.createElement('div');actp.id='actp';actp.innerHTML='…';document.body.appendChild(actp);actPoll()},false);
- document.addEventListener('click',function(e){if(!actp)return;var n=e.target;
-  if(n.className=='x'){e.preventDefault();actp.parentNode.removeChild(actp);actp=null;return}
-  while(n&&n!=actp)n=n.parentNode;if(!n){actp.parentNode.removeChild(actp);actp=null}},false);
- actT=setTimeout(actPoll,act.className=='off'?8000:4000)}
-/* "Show more": the server returns the next cards and the next button */
-document.addEventListener('click',function(e){var a=closest(e.target,'more');if(!a)return;e.preventDefault();
- var w=a.parentNode;a.innerHTML='…';xhr('GET',a.getAttribute('data-u'),null,function(s,t){if(s!=200){a.innerHTML='!';return}
-  var d=document.createElement('div');d.innerHTML=t;var g=w.parentNode;while(d.firstChild)g.insertBefore(d.firstChild,w);g.removeChild(w);waitThumbs()})},false);
-/* previews that are still being made: reload them when ready */
-var pend=[],chkT=null;
-function waitThumbs(){pend=document.querySelectorAll('img[data-wait]');if(pend.length&&!chkT){tries=0;chk()}}
-var tries=0;
-function chk(){chkT=null;var ids=[];for(var i=0;i<pend.length;i++)if(pend[i].getAttribute('data-wait'))ids.push(pend[i].getAttribute('data-wait'));
- if(!ids.length||++tries>120)return;
- xhr('GET',D.P+'api/thumbs?ids='+ids.join(','),null,function(s,t){var r={};try{r=JSON.parse(t)}catch(e){}
-  for(var i=0;i<pend.length;i++){var id=pend[i].getAttribute('data-wait');if(id&&r[id]){pend[i].src=D.P+'th/'+id+'.jpg?v='+r[id];pend[i].removeAttribute('data-wait')}}
-  chkT=setTimeout(chk,5000)})}
-waitThumbs();
-})();
-'''
-
-PLAYER_JS = r'''
-(function(){
-var D=window.D,M=window.M$,v=M.$('v'),msg=M.$('pmsg'),pw=M.$('pwait');if(!v)return;
-var IOS=/iP(ad|hone|od)/.test(navigator.userAgent),AND=/Android/i.test(navigator.userAgent);
-var NOHLS=!IOS&&!v.canPlayType('application/vnd.apple.mpegurl')&&!!(window.MediaSource||window.ManagedMediaSource);
-var TVM=!!M.TV;if(TVM)v.removeAttribute('controls');
-var hls=null,gen=0,want=0,applied=true,armed=false,deferred=false,lastSave=0,mode='',origFailed=false;
-function canOrig(){if(!D.mime)return false;var r=v.canPlayType(D.mime);return r=='probably'||r=='maybe'}
-function fit(){var s=Math.min(screen.width,screen.height)*(window.devicePixelRatio||1),cap=s>=1000?1080:(s>=700?720:480);
- for(var i=0;i<D.qs.length;i++)if(D.qs[i]<=cap)return ''+D.qs[i];return ''+D.qs[D.qs.length-1]}
-function pick(){var p=D.pref;if(p=='orig'||(p=='auto'&&canOrig()))return 'orig';
- if(p!='auto'){for(var i=0;i<D.qs.length;i++)if(D.qs[i]<=+p)return ''+D.qs[i];return ''+D.qs[D.qs.length-1]}return fit()}
-function srcOf(m){return m=='orig'?D.P+'f/'+D.id+'/'+encodeURIComponent(D.name):D.P+'hls/'+D.id+'/'+m+'/a'+D.a+'/'+SID+'/index.m3u8'}
-var SID=Math.random().toString(36).slice(2,10)||'x';
-function useHls(cb){if(window.Hls)return cb();var sc=document.createElement('script');sc.src=D.P+'hls.min.js';sc.onload=cb;document.head.appendChild(sc)}
-function detach(){if(hls){try{hls.destroy()}catch(e){}hls=null}}
-function play(){var p=v.play();if(p&&p.catch)p.catch(function(){})}
-/* nothing that starts transcoding happens before Play: hls.js loads only the playlist (autoStartLoad off),
-   native HLS gets preload=none, the original only its metadata; the resume point is shown as a label meanwhile */
-function load(m,t,go){mode=m;want=t||0;applied=!want;armed=!!go||m=='orig';var g=++gen;detach();var src=srcOf(m);msg.style.display='none';
- v.preload=(m=='orig'&&!IOS)?'metadata':'none';
- /* desktop Chrome/Safari play HLS themselves and fetch the first segments despite preload=none: they get the
-    address only on Play (our button over the frame, or their own control) */
- if(!go&&(TVM||(m!='orig'&&!IOS&&!NOHLS))){deferred=true;v.removeAttribute('src');try{v.load()}catch(e){}big(true);var q0=M.$('qsel');if(q0)q0.value=m;return}
- deferred=false;big(false);
- var qs=M.$('qsel');if(qs)qs.value=m;
- if(m!='orig'&&NOHLS){useHls(function(){if(g!=gen)return;
-   var pol={default:{maxTimeToFirstByteMs:100000,maxLoadTimeMs:160000,timeoutRetry:{maxNumRetry:2,retryDelayMs:1000,maxRetryDelayMs:4000},errorRetry:{maxNumRetry:6,retryDelayMs:1000,maxRetryDelayMs:8000}}};
-   var h=hls=new Hls({startPosition:want>0?want:-1,autoStartLoad:!!go,maxBufferLength:30,fragLoadPolicy:pol,playlistLoadPolicy:pol,manifestLoadPolicy:pol});
-   h.on(Hls.Events.ERROR,function(e,d){if(!d.fatal||h!=hls)return;if(d.type==Hls.ErrorTypes.MEDIA_ERROR&&!h._r){h._r=1;h.recoverMediaError();return}fail()});
-   h.loadSource(src);h.attachMedia(v);if(go)play()});return}
- v.src=src;v.load();if(go)play()}
-function big(on){var b=M.$('pbig');if(b)b.style.display=on?'block':'none';v.className=v.className.replace(/(^| )big( |$)/g,' ')+(on?' big':'')}
-function go(){if(deferred){deferred=false;big(false);load(mode,want,true)}else play()}
-var pb=M.$('pbig');if(pb)pb.onclick=function(e){e.preventDefault();go()};
-v.addEventListener('play',function(){if(deferred){go();return}if(!armed){armed=true;if(hls&&!hls._go){hls._go=1;hls.startLoad(want>0?want:-1)}apply()}
- var r=M.$('pres');if(r)r.style.display='none'},false);
-function apply(){if(applied||!armed)return;var ok=false;try{var s=v.seekable;ok=s&&s.length&&s.end(s.length-1)>=want-1}catch(e){}
- if(ok||v.readyState>=1&&isFinite(v.duration)&&v.duration>=want){try{v.currentTime=want;applied=true}catch(e){}}}
-['loadedmetadata','durationchange','canplay','progress'].forEach(function(n){v.addEventListener(n,apply,false)});
-function fail(){if(mode=='orig'&&!origFailed){origFailed=true;msg.innerHTML=D.t.orig_fail;msg.style.display='block';
-  var t=v.currentTime||want;setTimeout(function(){load(fit(),t,true)},800);return}
- msg.innerHTML=D.t.err+'<br><a class="btn" href="#" id="rt">'+D.t.retry+'</a>';msg.style.display='block';
- M.$('rt').onclick=function(e){e.preventDefault();load(mode,v.currentTime||want,true)}}
-v.addEventListener('error',function(){if(!hls)fail()},false);
-/* waiting indicator */
-var wT=null;function wOn(){clearTimeout(wT);wT=setTimeout(function(){pw.innerHTML=v.readyState?D.t.loading:D.t.prep;pw.style.display='block'},700)}
-function wOff(){clearTimeout(wT);pw.style.display='none'}
-v.addEventListener('waiting',wOn,false);v.addEventListener('seeking',wOn,false);
-/* the transcoding this starts shows up in the header indicator right away */
-['playing','seeked'].forEach(function(n){v.addEventListener(n,function(){if(M.act)setTimeout(M.act,1500)},false)});
-['playing','pause','seeked','canplay','error','ended'].forEach(function(n){v.addEventListener(n,function(){if((n=='seeked'||n=='canplay')&&v.readyState<3)return;wOff()},false)});
-/* position */
-/* only a position that moved here is saved: a tab left open elsewhere does not overwrite a newer one on leaving */
-var lastT=D.pos||0;
-function save(f){var t=v.currentTime||0,now=+new Date;if(!f&&now-lastSave<10000)return;if(t<2||Math.abs(t-lastT)<1)return;lastSave=now;lastT=t;
- M.xhr('POST',D.P+'api/pos',M.enc({id:D.id,p:Math.floor(t),d:Math.floor(D.dur||v.duration||0)}))}
-v.addEventListener('timeupdate',function(){save(false)},false);
-v.addEventListener('pause',function(){save(true)},false);
-v.addEventListener('playing',function(){big(false);if(!/(^| )pl( |$)/.test(v.className))v.className+=' pl'},false);
-['pause','ended','emptied'].forEach(function(n){v.addEventListener(n,function(){v.className=v.className.replace(/(^| )pl( |$)/g,' ')},false)});
-window.addEventListener('pagehide',function(){save(true)},false);
-/* controls */
-var qs=M.$('qsel');if(qs){var o=qs.querySelector('option[value=orig]');if(o&&!canOrig())o.text=D.t.orig_no;
- qs.onchange=function(){origFailed=false;load(qs.value,v.currentTime||want,!v.paused);M.xhr('POST',D.P+'api/set',M.enc({q:qs.value}))}}
-var as=M.$('asel');if(as)as.onchange=function(){D.a=+as.value;load(mode=='orig'?fit():mode,v.currentTime||want,!v.paused)};
-var cs=M.$('csel');if(cs)cs.onchange=function(){var tr=v.textTracks||[],key=cs.value;
- for(var i=0;i<tr.length;i++)tr[i].mode='disabled';if(!key)return;
- var el=M.$('tr-'+key);if(!el){el=document.createElement('track');el.kind='subtitles';el.id='tr-'+key;el.label=cs.options[cs.selectedIndex].text;
-  el.srclang='xx';el.src=D.P+'sub/'+D.id+'/'+key+'.vtt';v.appendChild(el)}
- setTimeout(function(){for(var i=0;i<tr.length;i++)tr[i].mode=(tr[i].label==el.label)?'showing':'disabled'},300)};
-var ap=M.$('ap');if(ap)ap.onchange=function(){M.xhr('POST',D.P+'api/set',M.enc({ap:ap.checked?1:0}))};
-v.addEventListener('ended',function(){M.xhr('POST',D.P+'api/pos',M.enc({id:D.id,p:Math.floor(D.dur||0),d:Math.floor(D.dur||0),w:1}));
- if(ap&&ap.checked&&D.next)location.href=D.P+'watch/'+D.next+'?play=1'},false);
-/* external player: the built-in one stops (and its encoder with it, it would only take the NAS bandwidth the
-   external player needs); on Android the app is chosen by an intent with the resume position (MX Player: int,
-   VLC: long milliseconds), VLC is asked for by its package name */
-var url=location.protocol+'//'+location.host+D.P+'f/'+D.id+'/'+encodeURIComponent(D.name);
-function leave(){var t=v.currentTime||want||0;save(true);try{v.pause()}catch(e){}
- M.xhr('POST',D.P+'api/stop',M.enc({id:D.id,s:SID}));if(mode&&mode!='orig')load(mode,t,false)}   /* re-armed, loads again on Play */
-function at(){var t=v.currentTime||0;if(t<2)t=want||0;return Math.floor(t*1000)}
-function intent(extra,path){return 'intent://'+location.host+(path||D.P+'f/'+D.id+'/'+encodeURIComponent(D.name))+'#Intent;scheme='+location.protocol.replace(':','')+
- ';type=video/*;S.title='+encodeURIComponent(D.title)+';'+extra+'end'}
-/* "compatible": the film remuxed for any player (video copied when it is H.264, sound to AAC), seekable */
-var xc=M.$('xcmp');if(xc)xc.onclick=function(){var h=cmpPath();
- if(AND)xc.href=intent('i.position='+at()+';',h);
- else if(IOS)xc.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(location.protocol+'//'+location.host+h);
- else xc.href=D.P+'m3u/'+D.id+'.m3u?c='+D.a;leave()};
-/* Android players (MX Player, Samsung's) cannot play Dolby / DTS sound: for such a track the plain button gives the
-   compatible stream too; VLC (its own button) plays the original */
-function dolby(){return /^(ac3|eac3|dts|truehd|mlp)$/.test((D.ac||[])[D.a]||'')}
-function cmpPath(){return D.P+'cmp/'+D.id+'/a'+D.a+'/'+encodeURIComponent(D.title.replace(/[\/\\?#%]/g,' '))+'.ts'}
-var ex=M.$('xpl');if(ex){
- if(IOS)ex.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url);
- else if(!AND)ex.href=D.P+'m3u/'+D.id+'.m3u';
- ex.onclick=function(){if(AND)ex.href=intent('i.position='+at()+';',dolby()?cmpPath():'');leave()}}
-var vl=M.$('xvlc');if(vl){
- if(IOS)vl.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(url);
- else if(!AND)vl.href='vlc://'+url;
- vl.onclick=function(){if(AND)vl.href=intent('package=org.videolan.vlc;l.position='+at()+';');leave()}}
-var lk=M.$('xlink');if(lk)lk.onclick=function(e){e.preventDefault();window.prompt(D.t.copy,url)};
-/* TV: the player takes the whole screen while playing; OK pauses, left/right seek (longer when held),
-   up/down show the bar, Back leaves the full screen; the app's media keys come as tvKey() */
-if(TVM){var osd=document.createElement('div');osd.id='osd';osd.innerHTML='<span class="st"></span><b></b><span class="tm"></span><i class="ob"><i></i></i>';
- M.$('pw').appendChild(osd);osd.querySelector('b').innerHTML=document.title.replace(/</g,'&lt;');var osdT=null,held=0;
- function fmt(x){x=Math.max(0,Math.floor(x||0));var h=Math.floor(x/3600),m=Math.floor(x/60)%60,s=x%60;return (h?h+':'+(m<10?'0':''):'')+m+':'+(s<10?'0':'')+s}
- function osdDraw(){var d=v.duration||D.dur||0;osd.querySelector('.tm').innerHTML=fmt(v.currentTime)+' / '+fmt(d);
-  osd.querySelector('.ob i').style.width=(d?Math.min(100,100*v.currentTime/d):0)+'%';osd.querySelector('.st').innerHTML=v.paused?'&#10074;&#10074;':''}
- function osdOn(){osdDraw();osd.className='on';clearTimeout(osdT);if(!v.paused)osdT=setTimeout(function(){osd.className=''},3500)}
- v.addEventListener('timeupdate',function(){if(osd.className)osdDraw()},false);
- v.addEventListener('pause',function(){osdOn()},false);
- v.addEventListener('play',function(){var h=document.documentElement;if(!/ tvp/.test(h.className))h.className+=' tvp';osdOn()},false);
- function leave(){var h=document.documentElement;h.className=h.className.replace(/ tvp/g,'');if(!v.paused)v.pause();big(true);var b=M.$('pbig');if(b)b.focus()}
- v.addEventListener('ended',function(){if(!(ap&&ap.checked&&D.next))leave()},false);
- function seek(dt){var d=v.duration||D.dur||0,t=Math.max(0,Math.min((v.currentTime||0)+dt,d?d-1:1e9));v.currentTime=t;want=t;osdOn()}
- function toggle(){if(deferred)go();else if(v.paused)play();else v.pause();osdOn()}
- M.tvPlayerKey=function(e){if(!/ tvp/.test(document.documentElement.className))return false;var k=e.keyCode;
-  if(k==13||k==32){toggle();e.preventDefault();return true}
-  if(k==37||k==39){held=e.repeat?held+1:0;seek((k==39?1:-1)*(held>20?120:held>6?60:held>2?30:10));e.preventDefault();return true}
-  if(k==38||k==40){osdOn();e.preventDefault();return true}
-  if(k==27){leave();e.preventDefault();return true}return false};
- M.onBack(function(){if(/ tvp/.test(document.documentElement.className)){leave();return true}return false});
- window.tvKey=function(n){if(n=='playpause')toggle();else if(n=='play'){if(deferred)go();else play()}else if(n=='pause')v.pause();
-  else if(n=='ff')seek(30);else if(n=='rew')seek(-30);else if(n=='next'&&D.next)location.href=D.P+'watch/'+D.next+'?play=1';
-  else if(n=='prev'&&D.prev)location.href=D.P+'watch/'+D.prev+'?play=1'}}
-/* start */
-load(pick(),D.pos,D.autoplay);
-function ptm(x){x=Math.floor(x);var h=Math.floor(x/3600),m=Math.floor(x/60)%60,s=x%60;return (h?h+':'+(m<10?'0':''):'')+m+':'+(s<10?'0':'')+s}
-var pr=M.$('pres');if(pr){if(D.pos>0&&!D.autoplay){pr.innerHTML=D.t.resume+' '+ptm(D.pos);pr.style.display='block';
- pr.onclick=function(){go()}}}
-})();
-'''
-
-
 def page(s, title, body, active='', data=None, scripts=''):
+    """A whole page (templates/base.html) around the body."""
     d = {'P': P}
     d.update(data or {})
-    nact = len(play.activity()) + (1 if lib.busy() else 0)
-    # the catalogue is the start page; "Files" is the folder view (what the start page used to be)
-    nav = ''.join('<a href="%s" class="%s"><i>%s</i><span>%s</span></a>' % (
-        P + ('' if k == 'catalog' else k), 'on' if k == active or (k == 'catalog' and active == 'home') else '', ICON[k], T(s, 'files_nav' if k == 'files' else k))
-        for k in ('catalog', 'files', 'settings'))
     th = theme_of(s)
     ph, night = T(s, 'search'), ''
     if th in seasons.PH:
@@ -1196,29 +716,12 @@ def page(s, title, body, active='', data=None, scripts=''):
         ph = ph[::-1]
     elif th:
         night = seasons.NIGHT[LANGS.index(s['lg'])]
-    back = '' if active == 'home' else '<a id="bk" href="%s" onclick="if(history.length>1){history.back();return false}">%s</a>' % (P, ICON['back'])
-    return ('<!DOCTYPE html><html lang="%s"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<meta name="apple-mobile-web-app-capable" content="yes">'
-            '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
-            '<meta name="apple-mobile-web-app-title" content="%s">'
-            '<link rel="apple-touch-icon" href="%sicon.png"><link rel="icon" href="%sicon.png">'
-            '<title>%s</title><style>%s%s</style>'
-            '<script>try{if(/MediaLibApp\\/\\S+ \\(tv\\)/.test(navigator.userAgent)||localStorage.tv=="1")document.documentElement.className+=" tv"}catch(e){}'
-            # old iPads (iOS 5-10): the seasonal pictures stay still, constant repainting costs them too much
-            'if(/(iPad|iPhone|iPod).* OS [5-9]_|(iPad|iPhone|iPod).* OS 10_/.test(navigator.userAgent))document.documentElement.className+=" old"</script>'
-            '</head><body>'
-            '<div id="hd">%s<a class="logo" href="%s">%s<span>%s</span></a>'
-            '<form id="sf" action="%ssearch" autocomplete="off"><input name="q" type="search" placeholder="%s" value="%s"%s>'
-            '<button>%s</button></form>%s<span id="nav">%s</span>'
-            '<a id="act" href="#" class="%s" title="%s">%s</a><a id="who" href="%swho">%s</a></div>'
-            '%s<script>window.D=%s;</script><script>%s</script>%s</body></html>') % (
-        s['lg'], esc(T(s, 'app')), P, P, esc(title), CSS, seasons.css(th), back, P, ICON['logo'], T(s, 'app'), P, esc(ph),
-        esc(d.get('sq', '')), (' data-n="%s"' % esc(night)) if night else '', ICON['search'],
-        # late evening by the device's clock: another hint in the empty field
-        '<script>(function(){var i=document.querySelector("#sf input"),h=new Date().getHours();'
-        'if(i&&i.getAttribute("data-n")&&(h>=22||h<4))i.placeholder=i.getAttribute("data-n")})()</script>' if night else '', nav, '' if nact else 'off', T(s, 'act'), ICON['act'], P, avatar(REQ.uid),
-        body, json.dumps(d, ensure_ascii=False).replace('</', '<\\/'), JS, scripts)
+    # the catalogue is the start page; "Files" is the folder view (what the start page used to be)
+    nav = [{'href': P + ('' if k == 'catalog' else k), 'on': k == active or (k == 'catalog' and active == 'home'), 'icon': ICON[k],
+            'label': T(s, 'files_nav' if k == 'files' else k)} for k in ('catalog', 'files', 'settings')]
+    return web.render('base.html', lg=s['lg'], t=lambda k: T(s, k), title=title, theme_css=seasons.css(th), back=active != 'home',
+                      icon=ICON, ph=ph, night=night, sq=d.get('sq', ''), nav=nav, busy=len(play.activity()) + (1 if lib.busy() else 0),
+                      avatar=avatar(REQ.uid), body=body, data_json=json.dumps(d, ensure_ascii=False).replace('</', '<\\/'), scripts=scripts)
 
 
 def share_thumb(i):
@@ -2571,7 +2074,7 @@ if(pk)pk.onclick=function(e){e.preventDefault();shut();gen=0;box=document.create
             'ac': [x.get('codec') or '' for x in (json.loads(f['tracks'] or '{}').get('audio') or [])],
             'pref': s['q'], 'pos': start if start > 5 else 0, 'next': nxt, 'prev': prev, 'autoplay': qs.get('play') == '1',
             't': {k: T(s, k) for k in ('prep', 'loading', 'err', 'retry', 'orig_fail', 'orig_no', 'th_done', 'th_pick_h', 'th_more', 'th_wait', 'resume')} | {'copy': T(s, 'copy_hint')}}
-    return page(s, title, body, data=data, scripts='<script>%s</script>%s' % (PLAYER_JS, wjs))
+    return page(s, title, body, data=data, scripts='<script src="%s"></script>%s' % (web.static_url('player.js'), wjs))
 
 
 def p_settings(h, s, qs):
@@ -2880,6 +2383,12 @@ class H(BaseHTTPRequestHandler):
 
     def send(self, code, body=b'', ctype='text/html; charset=utf-8', headers=None):
         body = body if isinstance(body, bytes) else body.encode()
+        headers = dict(headers or {})
+        # pages and JSON go gzipped to browsers that ask (all do, iOS 8 Safari too): a catalogue page shrinks several times
+        if len(body) > 1400 and ctype.split(';')[0] in ('text/html', 'application/json') and 'Content-Encoding' not in headers \
+                and 'gzip' in (self.headers.get('Accept-Encoding') or ''):
+            body = gzip.compress(body, 5)
+            headers.update({'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding'})
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
@@ -3069,6 +2578,13 @@ class H(BaseHTTPRequestHandler):
         if p == 'app.apk' and os.path.exists(APK):
             raise R(200, open(APK, 'rb').read(), 'application/vnd.android.package-archive',
                     {'Content-Disposition': 'attachment; filename="movies-app.apk"', 'Cache-Control': 'no-cache'})
+        m = re.match(r'^static/([\w.-]+)$', p)
+        if m and m.group(1) in web.STATIC:      # styles and scripts: the URL carries their hash, so they are cached for good
+            b, gz, _ = web.STATIC[m.group(1)]
+            hd = {'Cache-Control': 'public, max-age=31536000', 'Vary': 'Accept-Encoding'}
+            if 'gzip' in (self.headers.get('Accept-Encoding') or ''):
+                b, hd['Content-Encoding'] = gz, 'gzip'
+            raise R(200, b, web.CTYPE.get(os.path.splitext(m.group(1))[1], 'application/octet-stream'), hd)
         if p == 'icon.png' and 'icon.png' in STATIC:
             raise R(200, STATIC['icon.png'], 'image/png', {'Cache-Control': 'max-age=604800'})
         raise R(404, 'not found')
