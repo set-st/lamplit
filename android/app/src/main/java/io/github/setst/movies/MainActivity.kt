@@ -20,6 +20,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -391,6 +392,16 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isTv(): Boolean = isTv
+
+        /** TV mode: a text field starts or ends editing (OK / up, down, Back): show or hide the on-screen keyboard. */
+        @JavascriptInterface
+        fun keyboard(show: Boolean) {
+            runOnUiThread {
+                val w = cur.web ?: return@runOnUiThread
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                if (show) imm.showSoftInput(w, 0) else imm.hideSoftInputFromWindow(w.windowToken, 0)
+            }
+        }
 
         @JavascriptInterface
         fun version(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }

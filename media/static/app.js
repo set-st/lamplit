@@ -33,7 +33,8 @@ if(window.MediaApp&&window.MediaApp.installApk){var aks=$('apkset'),akd=$('apkdl
 else if(window.MediaApp){var akd2=$('apkdl');if(akd2)akd2.onclick=function(e){e.preventDefault();window.MediaApp.openSettings()}}
 /* Back of the remote (the app calls tvBack; Escape in a browser): close a window or panel first; true = done here */
 var backs=[];window.M$.onBack=function(f){backs.unshift(f)};
-window.tvBack=function(){for(var i=0;i<backs.length;i++)if(backs[i]())return true;
+window.tvBack=function(){if(window.M$.tvEditOff&&window.M$.tvEditOff())return true;
+ for(var i=0;i<backs.length;i++)if(backs[i]())return true;
  var w=document.getElementById('thp');if(w){var x=w.querySelector('.x');if(x)x.click();return true}
  if(actp){actp.parentNode.removeChild(actp);actp=null;return true}return false};
 if(TV){
@@ -57,18 +58,37 @@ if(TV){
  function first(){var c=document.querySelector('.card a.th');if(c&&shown(c)&&!document.getElementById('thp'))return c;
   var l=cands();for(var i=0;i<l.length;i++){var e=l[i][0];
    if(!inHd(e)&&e.id!='bk'&&!closest(e,'crumbs')&&!(e.tagName=='INPUT'&&/^(text|search|url|number)$/.test(e.type)))return e}return l.length?l[0][0]:null}
+ /* text fields: the focus passes through them (read-only, so Android shows no keyboard); OK starts editing
+    (keyboard, the arrows left/right move the cursor), up/down, Back or Enter end it */
+ function isText(a){return a&&(a.tagName=='TEXTAREA'||(a.tagName=='INPUT'&&/^(text|search|url|number|email|password|tel|)$/.test(a.type)))}
+ function passive(a){if(isText(a)&&!a.readOnly&&!a.getAttribute('data-ed')){a.readOnly=true;a.setAttribute('data-ro','1')}}
+ function kb(on){try{if(window.MediaApp&&window.MediaApp.keyboard)window.MediaApp.keyboard(on)}catch(x){}}
+ function editOn(a){a.readOnly=false;a.setAttribute('data-ed','1');a.className+=' edit';
+  try{var n=a.value.length;a.setSelectionRange(n,n)}catch(x){}kb(true)}
+ function editOff(a){if(!a||!a.getAttribute('data-ed'))return false;a.removeAttribute('data-ed');
+  a.className=a.className.replace(/(^| )edit( |$)/,' ');a.readOnly=true;kb(false);return true}
+ window.M$.tvEditOff=function(){return editOff(document.activeElement)};
+ var tl=document.querySelectorAll('input,textarea');for(var ti=0;ti<tl.length;ti++)passive(tl[ti]);
+ document.addEventListener('focus',function(e){passive(e.target)},true);
+ document.addEventListener('blur',function(e){editOff(e.target)},true);
  function move(d){var a=document.activeElement,c=a&&a!=document.body?shown(a):null;
   if(!c){var f=document.getElementById('pbig');f=f&&shown(f)?f:first();if(f){f.focus();keep(f)}return}
   var l=cands(),best=null,bs=1e9;
   for(var i=0;i<l.length;i++){if(l[i][0]==a)continue;var sc=score(c,l[i][1],d);if(sc>=0&&sc<bs){bs=sc;best=l[i][0]}}
-  if(best){best.focus();keep(best)}else if(d=='u')window.scrollTo(0,0);else if(d=='d')window.scrollBy(0,window.innerHeight*0.5)}
+  if(best){passive(best);best.focus();keep(best)}else if(d=='u')window.scrollTo(0,0);else if(d=='d')window.scrollBy(0,window.innerHeight*0.5)}
  window.M$.tvMove=move;window.M$.tvFirst=function(){var f=document.getElementById('pbig');f=f&&shown(f)?f:first();if(f){f.focus();keep(f)}};
  document.addEventListener('keydown',function(e){
   if(window.M$.tvPlayerKey&&window.M$.tvPlayerKey(e))return;
   if(e.keyCode==27){if(window.tvBack())e.preventDefault();return}
-  var d={37:'l',38:'u',39:'r',40:'d'}[e.keyCode];if(!d)return;var a=document.activeElement;
-  if(a&&(a.tagName=='TEXTAREA'||(a.tagName=='INPUT'&&/^(text|search|url|number|)$/.test(a.type)))&&(d=='l'||d=='r')){
-   try{if(d=='l'&&a.selectionStart>0||d=='r'&&a.selectionEnd<a.value.length)return}catch(x){}}
+  var a=document.activeElement;
+  if(e.keyCode==13&&isText(a)){
+   if(!a.getAttribute('data-ed')){e.preventDefault();editOn(a);return}
+   if(a.tagName!='TEXTAREA'){setTimeout(function(){editOff(a)},0);return}}      /* Enter submits, then editing ends */
+  var d={37:'l',38:'u',39:'r',40:'d'}[e.keyCode];if(!d)return;
+  if(isText(a)&&a.getAttribute('data-ed')){
+   if(d=='l'||d=='r'){try{if(d=='l'&&a.selectionStart>0||d=='r'&&a.selectionEnd<a.value.length)return}catch(x){}}
+   if(a.tagName=='TEXTAREA'&&(d=='u'||d=='d'))return;
+   editOff(a)}
   e.preventDefault();move(d)},true);
  setTimeout(function(){if(!document.activeElement||document.activeElement==document.body)window.M$.tvFirst()},50)}
 /* background activity */

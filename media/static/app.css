@@ -120,6 +120,7 @@ select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 .tv .card a.th{-webkit-transition:-webkit-transform .12s;transition:transform .12s}
 .tv .card a.th:focus{outline:none;box-shadow:0 0 0 4px #fff;-webkit-transform:scale(1.06);transform:scale(1.06);z-index:2}
 .tv .btn:focus,.tv .chips a:focus,.tv .tabs a:focus,.tv #nav a:focus{background:#f1f1f1;color:#0f0f0f;outline:none}
+.tv input.edit:focus,.tv textarea.edit:focus{outline-color:#3ea6ff}
 .tv #pbig:focus{background:#00897b;outline:none;box-shadow:0 0 0 4px #fff}
 .tv #pbig:focus i{border-left-color:#fff}
 .tv #pres{pointer-events:none}

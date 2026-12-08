@@ -71,8 +71,9 @@ returns to the page, Menu pressed again opens Settings. Without the bar Menu ope
 The app adds `MediaLibApp/<version> (tv)` to its user agent; the page then switches to TV mode (`html.tv`):
 
 - **Arrows** move a clearly visible focus to the nearest control in that direction (cards grow and get a white
-  frame); inside an open window (preview picker, activity panel) only its controls are reachable. In text fields
-  left/right move the cursor until its end. OK opens, Back goes back.
+  frame); inside an open window (preview picker, activity panel) only its controls are reachable. The focus passes
+  through text fields without opening the keyboard; OK on a field starts editing (keyboard, blue frame, left/right
+  move the cursor), up/down, Back or Enter (which also searches) end it. OK opens, Back goes back.
 - **The player** has no browser controls: a round ▶ button over the frame (and "Resume from …"). While playing it
   takes the whole screen; OK pauses/continues, left/right seek 10 s (holding: 30 s, 60 s, 120 s), up/down show the
   bar with the title, time and progress; Back leaves the full screen (the page stays, ▶ continues).
