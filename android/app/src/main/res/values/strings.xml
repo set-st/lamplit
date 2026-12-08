@@ -27,7 +27,7 @@
     <string name="tab_books">Books</string>
     <string name="tab_tube">Tube</string>
     <string name="tabs_title">Tabs at the bottom</string>
-    <string name="tabs_help">Books and Tube open from the same server: the address above with books/ and tube/ instead of movies/. With one tab left the bar is hidden.</string>
+    <string name="tabs_help">Books and Tube open from the same server: the address above with books/ and tube/ instead of movies/. With one tab left the bar is hidden; a small round button at the bottom left opens Settings.</string>
     <string name="server_title">Server</string>
     <string name="address_hint">Movies page address</string>
     <string name="saved">Saved</string>
@@ -40,4 +40,5 @@
     <string name="ver_unknown">unknown</string>
     <string name="update_to">Update to %1$s</string>
     <string name="reinstall">Install again</string>
+    <string name="labels">Captions under the buttons</string>
 </resources>

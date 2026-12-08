@@ -92,6 +92,11 @@
                 android:drawableStart="@drawable/ic_tube"
                 android:text="@string/tab_tube" />
 
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/labels"
+                style="@style/Row"
+                android:text="@string/labels" />
+
             <com.google.android.material.divider.MaterialDivider
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

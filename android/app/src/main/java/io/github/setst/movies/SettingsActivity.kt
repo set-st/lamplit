@@ -22,7 +22,7 @@ import javax.net.ssl.SSLException
  * the error screen or the Back dialog; on the first start it asks for the server address.
  * - Server: the Movies address. Before saving it is checked (api/ping of the media service): a missing "movies/" or
  *   https on a plain-http server is put right by itself; anything else is explained, and "Save anyway" keeps it.
- * - Tabs at the bottom, keeping the screen on: applied at once.
+ * - Tabs at the bottom (and their captions), keeping the screen on: applied at once.
  * - App: the installed version and the one the server offers (api/ping "apk"), with a button to install it.
  */
 class SettingsActivity : AppCompatActivity() {
@@ -67,6 +67,10 @@ class SettingsActivity : AppCompatActivity() {
                 Prefs.setTab(this, key, on)
             }
         }
+
+        val labels = findViewById<MaterialSwitch>(R.id.labels)
+        labels.isChecked = Prefs.labels(this)
+        labels.setOnCheckedChangeListener { _, on -> Prefs.setLabels(this, on) }
 
         val keep = findViewById<MaterialSwitch>(R.id.keepOn)
         keep.isChecked = Prefs.keepOn(this)

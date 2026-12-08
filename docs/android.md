@@ -17,7 +17,7 @@ remote, the page's Settings ("Server address in the app", shown only inside the 
 Back on the first page ("Leave the app?" → "Settings"; a TV remote may have no Menu key).
 
 The Settings screen (native, Material 3) has: **Server** (the address, checked before saving), **Tabs at the bottom**
-(Movies, Books, Tube on or off), **Screen** ("Keep the screen on" while the app is open, on by default) and **App**
+(Movies, Books, Tube on or off, captions under the buttons), **Screen** ("Keep the screen on" while the app is open, on by default) and **App**
 (the installed version, the version the server offers, and "Update to …" / "Install again").
 
 Saving checks the address (`api/ping` of the service): a missing `movies/` is added, `https://` on a plain-http server
@@ -47,7 +47,9 @@ that service's tab.
 
 Each tab can be turned off in Settings ("Tabs at the bottom"; at least one stays on); the gear at the end of the bar
 opens Settings. With a single
-tab left the bar is hidden. On a TV only Movies is on by default. The bar also hides while the on-screen keyboard is
+tab left the bar is hidden and a small round gear button at the bottom left opens Settings instead (not on a TV:
+there the Menu key and the Back dialog do). The captions under the bar's buttons can be turned off ("Captions under
+the buttons"). On a TV only Movies is on by default. The bar also hides while the on-screen keyboard is
 open and during full-screen video.
 
 ## On a TV

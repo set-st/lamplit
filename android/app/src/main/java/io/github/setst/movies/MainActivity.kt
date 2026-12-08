@@ -36,6 +36,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.navigation.NavigationBarView
 
 /**
@@ -44,7 +45,7 @@ import com.google.android.material.navigation.NavigationBarView
  * - The server address is kept in preferences (SettingsActivity); it is asked for on the first start. It is the
  *   Movies address (".../movies/"); the other tabs are the same server with "books/" and "tube/" instead.
  * - Tabs can be turned off in the settings; with only one tab left the bar is hidden. The bar (Material 3) also has
- *   a gear that opens the app's settings screen.
+ *   a gear that opens the app's settings screen; without the bar a small round button (bottom left) does that.
  * - The page learns it runs in the app from the user agent ("MediaLibApp/<version> (tv)" or "(phone)") and from
  *   window.MediaApp; on a TV it switches to its remote-control mode (arrow navigation, full-screen player).
  * - Remote keys the page cannot get by itself (media keys, Back) are passed to window.tvKey / window.tvBack.
@@ -55,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var column: LinearLayout     // the pages and the tab bar under them
     private lateinit var pages: FrameLayout
     private lateinit var bar: BottomNavigationView
+    private lateinit var fab: FloatingActionButton   // settings when there is no tab bar (a single tab on)
     private var errorView: View? = null
     private var fullView: View? = null
     private var fullCallback: WebChromeClient.CustomViewCallback? = null
@@ -100,6 +102,17 @@ class MainActivity : AppCompatActivity() {
         }
         bar.setOnItemReselectedListener { item -> tabs.getOrNull(item.itemId)?.let { if (it.web != null) home(it) } }
         column.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // over the pages (its elevation keeps it above them and the error screen), bottom left, half transparent
+        fab = FloatingActionButton(this)
+        fab.size = FloatingActionButton.SIZE_MINI
+        fab.setImageResource(R.drawable.ic_settings)
+        fab.contentDescription = getString(R.string.settings)
+        fab.alpha = 0.75f
+        fab.setOnClickListener { openSettings() }
+        val fl = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.START)
+        fl.setMargins(dp(12), 0, 0, dp(12))
+        pages.addView(fab, fl)
         root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         // Android 15 draws apps under the status and navigation bars: keep the page clear of them
@@ -200,6 +213,8 @@ class MainActivity : AppCompatActivity() {
         val m = bar.menu
         m.clear()
         for ((i, t) in tabs.withIndex()) if (t.on) m.add(0, i, i, t.label).setIcon(t.icon)
+        bar.labelVisibilityMode = if (Prefs.labels(this)) NavigationBarView.LABEL_VISIBILITY_LABELED
+                                  else NavigationBarView.LABEL_VISIBILITY_UNLABELED
         m.add(0, SETTINGS, tabs.size, R.string.settings).setIcon(R.drawable.ic_settings)
         showBar()
     }
@@ -207,6 +222,8 @@ class MainActivity : AppCompatActivity() {
     private fun showBar() {
         val on = tabs.count { it.on } > 1 && !imeShown && fullView == null
         bar.visibility = if (on) View.VISIBLE else View.GONE
+        // no bar: the round settings button instead (not on a TV: its remote has the Menu key and the Back dialog)
+        fab.visibility = if (!on && !imeShown && fullView == null && !isTv && Prefs.url(this).isNotEmpty()) View.VISIBLE else View.GONE
         bar.setPadding(0, 0, 0, if (on) navBottom else 0)
         column.setPadding(0, 0, 0, if (on) 0 else maxOf(navBottom, imeBottom))
         paintBar()
@@ -538,6 +555,8 @@ object Prefs {
     fun setTab(c: Context, key: String, on: Boolean) = p(c).edit().putBoolean("tab_$key", on).apply()
     fun keepOn(c: Context): Boolean = p(c).getBoolean("keep_on", true)
     fun setKeepOn(c: Context, on: Boolean) = p(c).edit().putBoolean("keep_on", on).apply()
+    fun labels(c: Context): Boolean = p(c).getBoolean("labels", true)
+    fun setLabels(c: Context, on: Boolean) = p(c).edit().putBoolean("labels", on).apply()
     fun lastTab(c: Context): String = p(c).getString("last_tab", "movies") ?: "movies"
     fun setLastTab(c: Context, key: String) = p(c).edit().putString("last_tab", key).apply()
 

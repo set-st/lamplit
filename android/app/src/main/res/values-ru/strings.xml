@@ -27,7 +27,7 @@
     <string name="tab_books">Книги</string>
     <string name="tab_tube">Tube</string>
     <string name="tabs_title">Вкладки внизу</string>
-    <string name="tabs_help">Книги и Tube открываются с того же сервера: адрес выше, где вместо movies/ стоит books/ и tube/. Когда остаётся одна вкладка, панель прячется.</string>
+    <string name="tabs_help">Книги и Tube открываются с того же сервера: адрес выше, где вместо movies/ стоит books/ и tube/. Когда остаётся одна вкладка, панель прячется; Настройки тогда открывает маленькая круглая кнопка внизу слева.</string>
     <string name="server_title">Сервер</string>
     <string name="address_hint">Адрес страницы «Фильмы»</string>
     <string name="saved">Сохранено</string>
@@ -40,4 +40,5 @@
     <string name="ver_unknown">неизвестно</string>
     <string name="update_to">Обновить до %1$s</string>
     <string name="reinstall">Установить ещё раз</string>
+    <string name="labels">Подписи под кнопками</string>
 </resources>
