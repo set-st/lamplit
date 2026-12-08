@@ -186,7 +186,7 @@ Under the player, "Files: N" lists every file of the movie (each version and par
 resolution and codecs; the one playing is marked, a tap on another opens it.
 Copies share one description: it is stored once, with the first file of the best copy, and the other copies point to it
 (`meta_link`); editing any copy edits it for all of them, unless the edit makes it another movie (then that copy gets
-its own). Previews, positions and technical details stay per file. When the main copy loses its description or its file
+its own). Positions and technical details stay per file; a preview picked for one copy (the picker or "Preview from this frame") is copied to the other copies (the same part of each). When the main copy loses its description or its file
 is gone for good, the description moves to another copy. Parts of one copy keep their own descriptions; in folders and
 on the watch page each part's title says which part it is ("Shogun · part 2/8"), the catalogue card shows the movie.
 

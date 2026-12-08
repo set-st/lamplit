@@ -1152,6 +1152,29 @@ def page(s, title, body, active='', data=None, scripts=''):
         body, json.dumps(d, ensure_ascii=False).replace('</', '<\\/'), JS, scripts)
 
 
+def share_thumb(i):
+    """A preview chosen for one copy of a movie goes to its other copies too (the same part of each): they are one
+    movie and show one picture."""
+    vs = meta.versions(i)
+    me = next((u for u in vs if i in u), None)
+    r = lib.q1('SELECT thumb, thumb_t FROM files WHERE id=?', (i,))
+    if len(vs) < 2 or not me or not r or r['thumb'] != 1:
+        return 0
+    k, n = me.index(i), 0
+    for u in vs:
+        if u is me or len(u) != len(me):
+            continue
+        try:
+            os.makedirs(os.path.dirname(lib.thumb_path(u[k])), exist_ok=True)
+            shutil.copyfile(lib.thumb_path(i), lib.thumb_path(u[k]) + '.tmp')
+            os.replace(lib.thumb_path(u[k]) + '.tmp', lib.thumb_path(u[k]))
+        except OSError:
+            continue
+        lib.ex("UPDATE files SET thumb=1, thumb_t=?, err='' WHERE id=?", (r['thumb_t'], u[k]))
+        n += 1
+    return n
+
+
 def thumb_img(f, cls=''):
     if f['thumb'] == 1:
         return '<img src="%sth/%s.jpg?v=%d" alt="" loading="lazy"%s>' % (P, f['id'], int(f['thumb_t'] * 10), cls)
@@ -3249,6 +3272,8 @@ class H(BaseHTTPRequestHandler):
                 ok_ = re.match(r'^\w{12}$', i) and lib.pick_cand(i, int(f.get('gen', 0)), int(f.get('k', -1)))
             except ValueError:
                 ok_ = False
+            if ok_:
+                share_thumb(i)
             r = lib.q1('SELECT thumb_t FROM files WHERE id=?', (i,)) if ok_ else None
             raise R(200 if r else 409, json.dumps({'v': int(r['thumb_t'] * 10) if r else 0}), 'application/json')
         if p == 'api/rethumb':
@@ -3256,6 +3281,8 @@ class H(BaseHTTPRequestHandler):
             if not re.match(r'^\w{12}$', i):
                 raise R(400, 'bad id')
             ok_ = lib.remake_thumb(i, f.get('t') if f.get('t') not in (None, '') else None)
+            if ok_:
+                share_thumb(i)
             r = lib.q1('SELECT thumb,thumb_t FROM files WHERE id=?', (i,))
             raise R(200 if ok_ and r and r['thumb'] == 1 else 500, json.dumps({'v': int(r['thumb_t'] * 10) if r else 0}), 'application/json')
         if p == 'api/profile':
