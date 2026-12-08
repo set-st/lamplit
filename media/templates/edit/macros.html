@@ -1,0 +1,4 @@
+{# The description editor's pieces. #}
+
+{# a text field of the form: its label, the input (name, id m_<name>) #}
+{% macro field(name, label, value) %}<label>{{ label }}</label><input type="text" name="{{ name }}" id="m_{{ name }}" value="{{ value }}">{% endmacro %}

@@ -28,5 +28,5 @@ if(/(iPad|iPhone|iPod).* OS [5-9]_|(iPad|iPhone|iPod).* OS 10_/.test(navigator.u
 {% block body %}{{ body|safe }}{% endblock %}
 <script>window.D={{ data_json|safe }};</script>
 <script src="{{ static('app.js') }}"></script>
-{{ scripts|safe }}
+{% block scripts %}{{ scripts|safe }}{% endblock %}{# a page's own scripts: from Python (scripts) or the page template #}
 </body></html>

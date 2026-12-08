@@ -1,0 +1,31 @@
+{# The settings area's pieces (pages/settings.py computes their values). #}
+
+{# a choice that saves itself: opts [(value, label)], cur: the value now #}
+{% macro sel(name, opts, cur) %}
+<select class="btn" name="{{ name }}" onchange="this.form.submit()">
+{%- for v, l in opts %}<option value="{{ v }}"{% if cur == v %} selected{% endif %}>{{ l }}</option>{% endfor -%}
+</select>
+{%- endmacro %}
+
+{# a button posting to api/nometa (a: add|del, path) #}
+{% macro nm_form(a, path, label, cls='btn') %}
+<form method="post" action="{{ P }}api/nometa" style="display:inline"><input type="hidden" name="a" value="{{ a }}"><input type="hidden" name="path" value="{{ path }}">
+{#- #}<button class="{{ cls }}">{{ label }}</button></form>
+{%- endmacro %}
+
+{# videos without a description in the chosen folders (nometa_data) #}
+{% macro nometa(nm) %}
+<div class="set" id="nometa"><label>{{ t('nm_h') }}</label><p class="muted" style="font-size:13px;margin:4px 0">{{ t('nm_help') }}</p><p><b>{{ t('nm_dirs') }}</b></p>
+{%- for r in nm.roots %}<div class="srow"><a href="{{ P }}d/{{ r.q }}">{{ r.path }}</a>{{ nm_form('del', r.path, '&times;'|safe) }}</div>
+{%- else %}<p class="muted">{{ t('nm_none_dirs') }}</p>{% endfor %}
+{#- #}<form method="post" action="{{ P }}api/nometa"><input type="hidden" name="a" value="add"><select class="btn" name="path" style="max-width:100%">
+{#- #}<option value="">{{ t('nm_pick') }}</option>
+{%- for d in nm.dirs %}<option value="{{ d.path }}">{{ '&nbsp;&nbsp;&nbsp;'|safe * d.depth }}{{ d.name }}</option>{% endfor %}</select> <button class="btn">+ {{ t('add') }}</button></form>
+{%- if nm.roots %}{% if not nm.rows %}<p class="muted">{{ t('nm_all') }}</p>
+{%- else %}<p style="margin-top:12px">{{ t('nm_found')|format(nm.n_movies, nm.n_series) }}</p><div class="clist" style="padding:0">
+{%- for x in nm.rows %}<div class="cr"><a href="{{ P }}watch/{{ x.fid }}"><img src="{{ P }}th/{{ x.fid }}.jpg" alt="" loading="lazy"></a><span>
+{%- if x.kind_t %}<b>{{ t(x.kind_t) }}</b> · {% endif %}{{ x.title }}<small>{{ x.sub }}</small></span>
+{#- #}<a class="btn" href="{{ P }}edit/{{ x.fid }}?nm=1">{{ t('nm_do') }}</a></div>{% endfor %}</div>
+{%- if nm.more %}<p class="muted">{{ t('nm_more')|format(nm.more) }}</p>{% endif %}
+{%- endif %}{% endif %}</div>
+{%- endmacro %}

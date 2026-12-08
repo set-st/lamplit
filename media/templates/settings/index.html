@@ -1,0 +1,58 @@
+{# Settings (pages/settings.py p_settings): this browser's choices (a cookie), the Android app, this profile's folder fan,
+   sources, exclusions, keys, videos without a description, leftovers, the library and the cache. #}
+{% extends 'base.html' %}
+{% import 'settings/macros.html' as sm %}
+{% block body %}
+{% if msg %}<p class="pad" style="color:#3ea6ff">{{ msg }}</p>{% endif %}
+{#- #}<form class="set" method="post" action="{{ P }}api/settings"><label>{{ t('lang') }}</label>{{ sm.sel('lg', langs, cur.lg) }}<label>{{ t('defq') }}</label>{{ sm.sel('q', quals, cur.q) }}
+{#- #}<label>{{ t('th_l') }}</label>{{ sm.sel('th', themes, cur.th) }}<p><button class="btn red">{{ t('save') }}</button></p></form>
+{#- the Android app: its own address setting (only inside the app) and the APK to install (inside the app the button
+    installs it straight away, MediaApp.installApk, see app.js) #}
+<div class="set" id="appset" style="display:none"><a class="btn red" href="#">{{ t('app_set') }}</a></div>
+{%- if apk %}<div class="set" id="apkset" data-ver="{{ apk.ver }}" data-upd="{{ t('app_upd') }}" data-reinst="{{ t('app_reinst') }}" data-wait="{{ t('app_wait') }}" data-inst="{{ t('app_inst') }}">
+{#- #}<label>{{ t('app_h') }}</label><p><a class="btn" id="apkdl" href="{{ P }}app.apk" download>&#8595; {{ t('app_dl') }}</a> <span class="muted">
+{%- if apk.ver %}{{ t('app_ver') }} {{ apk.ver }} · {% endif %}{{ apk.size }} · <span id="apkurl">{{ apk.url }}</span></span></p><p class="muted" id="apkver"></p>
+{#- #}<p class="muted" style="font-size:13px">{{ t('app_help') }}</p></div>{% endif %}
+{#- this profile's folder fan #}
+<form class="set" method="post" action="{{ P }}api/prefs"><label>{{ t('fan_h')|format(fan.name) }}</label>
+{#- #}<p>{{ t('fan_n') }}<br><input type="number" name="fan_n" min="0" max="15" value="{{ fan.n }}" style="width:90px"></p>
+{#- #}<p>{{ t('fan_deg') }}<br><input type="number" name="fan_deg" min="0" max="60" value="{{ fan.deg }}" style="width:90px"></p>
+{#- #}<p>{{ t('fan_ord') }}<br><select class="btn" name="fan_ord"><option value="new"{% if not fan.rnd %} selected{% endif %}>{{ t('fan_new') }}</option><option value="random"{% if fan.rnd %} selected{% endif %}>{{ t('fan_rnd') }}</option></select></p>
+{#- #}<p class="muted" style="font-size:13px">{{ t('fan_help') }}</p><p><button class="btn">{{ t('save') }}</button></p></form>
+{#- sources #}
+<div class="set"><label>{{ t('sources') }}</label>
+{%- for x in sources %}<div class="srow"><b>{{ x.name }}</b> <span class="muted">{{ x.path }}</span><br><small>
+{%- if x.ok %}{{ t('src_ok') }}{% else %}<span style="color:#f66">{{ t('src_down') }}</span>{% endif %} · {{ x.n }} {{ t('files')|lower }}</small>
+{#- #}<form method="post" action="{{ P }}api/src_del" style="display:inline"><input type="hidden" name="name" value="{{ x.name }}">
+{#- #}<button class="btn" onclick="return confirm('{{ t('src_del_q')|format(x.name) }}?')">{{ t('delete') }}</button></form></div>
+{%- else %}<p class="muted">{{ t('empty') }}</p>{% endfor %}
+{#- #}<p><a class="btn red" href="{{ P }}settings/browse?m=src">+ {{ t('src_add') }}</a></p></div>
+{#- #}<form class="set" method="post" action="{{ P }}api/exclude"><label>{{ t('exclude') }}</label><p class="muted" style="margin:4px 0">{{ t('exclude_help') }}</p>
+{#- #}<textarea name="ex" rows="6" style="width:100%">{{ exclude }}</textarea><p><button class="btn">{{ t('save') }}</button></p></form>
+{#- DeepL key (translating biographies on request) #}
+<form class="set" method="post" action="{{ P }}api/deepl_key"><label>{{ t('deepl_key') }}</label>
+{#- #}<input type="text" name="key" value="{{ deepl_key }}" style="width:100%;box-sizing:border-box" autocomplete="off" spellcheck="false">
+{#- #}<p class="muted" style="font-size:13px;margin:6px 0">{{ t('deepl_help') }}</p><p><button class="btn">{{ t('save') }}</button></p></form>
+{#- TMDB key #}
+<form class="set" method="post" action="{{ P }}api/tmdb_key"><label>{{ t('tmdb_key') }}</label>
+{#- #}<input type="text" name="key" value="{{ tmdb_key }}" style="width:100%;box-sizing:border-box" autocomplete="off" spellcheck="false">
+{#- #}<p class="muted" style="font-size:13px;margin:6px 0">{{ t('tmdb_help')|safe }}</p><p><button class="btn">{{ t('save') }}</button></p>
+{#- #}<p class="muted" style="font-size:12px">{{ t('tmdb_note') }}</p></form>
+{{- sm.nometa(nometa) }}
+{#- leftovers of removed files #}
+<form class="set" method="post" action="{{ P }}api/tails_clean"><label>{{ t('tails') }}</label><p class="muted" style="font-size:13px;margin:4px 0">{{ t('tails_help')|format(tails.days) }}</p>
+{#- #}<p>{{ tails.line or t('t_none') }}</p>
+{%- if tails.line %}<p><button class="btn" onclick="return confirm('{{ t('t_clean_q') }}')">{{ t('t_clean') }}</button></p>{% endif %}</form>
+{#- library status and rescan #}
+<div class="set"><label>{{ t('library') }}</label><p>{{ t('lib_stat')|format(*libst.counts) }}<br><span class="muted">{{ t('last_scan') }}: {{ libst.last }}{% if libst.err %} · {{ libst.err }}{% endif %}</span></p>
+{#- #}<form method="post" action="{{ P }}api/rescan" style="display:inline"><button class="btn red">{{ t('rescan') }}</button></form>
+{#- #}<form method="post" action="{{ P }}api/rebuild" style="display:inline"><button class="btn" onclick="return confirm('{{ t('rebuild_q') }}')">{{ t('rebuild') }}</button></form>
+{#- #}<p class="muted" style="font-size:13px">{{ t('rescan_help') }}</p></div>
+{#- cache #}
+<div class="set"><label>{{ t('cache') }}</label><p><b>{{ cache.dir }}</b>{% if not cache.wr %} <span style="color:#f66">{{ t('not_writable') }}</span>{% endif %}<br>
+{{- cache.size }} · {{ t('encoder') }}: {{ t('gpu' if cache.gpu else 'cpu') }}</p>
+{#- #}<p><a class="btn" href="{{ P }}settings/browse?m=cache">{{ t('cache_change') }}</a>
+{%- if cache.default %}<form method="post" action="{{ P }}api/cache_set" style="display:inline"><input type="hidden" name="path" value="{{ cache.default }}"><button class="btn">{{ t('cache_default') }}</button></form>{% endif %}</p>
+{#- #}<form method="post" action="{{ P }}api/cache_limits">{{ t('cache_gb') }} <input type="text" name="gb" value="{{ cache.gb }}" size="4"> GB · {{ t('cache_days') }} <input type="text" name="days" value="{{ cache.days }}" size="4"> <button class="btn">{{ t('save') }}</button></form>
+{#- #}<form method="post" action="{{ P }}api/clearcache"><button class="btn">{{ t('clear') }}</button></form></div>
+{% endblock %}

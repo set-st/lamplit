@@ -1,0 +1,63 @@
+{# The description editor (pages/edit.py p_edit): the TMDB search (its script below fills the form), the form, removing the
+   description. #}
+{% extends 'base.html' %}
+{% import 'edit/macros.html' as em %}
+{% block body %}
+<div class="crumbs"><a href="{{ P }}watch/{{ i }}">{{ ftitle }}</a> / <b>{{ t('edit_meta') }}</b></div>
+{#- #}<form class="ed" method="post" action="{{ P }}api/meta_save"><input type="hidden" name="id" value="{{ i }}">
+{%- if nm %}<input type="hidden" name="nm" value="1">{% endif %}
+{#- #}<input type="hidden" name="tmdb" id="m_tmdb" value="{{ d.tmdb or '' }}"><input type="hidden" name="people" id="m_people" value="{{ people }}">
+{#- #}<input type="hidden" name="poster" id="m_poster" value="{{ d.poster or '' }}"><input type="hidden" name="backdrop" id="m_backdrop" value="{{ d.backdrop or '' }}">
+{#- #}<p class="muted" style="margin:0">{{ path }}</p>
+{%- if search %}<div class="tbox"><b>{{ t('tmdb_h') }}</b><div class="row" style="margin-top:8px"><div style="-webkit-flex:3;flex:3"><input type="text" id="tq" value="{{ search.q }}"></div>
+{#- #}<div><input type="text" id="ty" value="{{ search.y }}" placeholder="{{ t('f_year') }}"></div></div>
+{#- #}<p><a class="btn red" href="#" id="tgo">{{ t('tmdb_find') }}</a></p><p class="muted" id="tst"></p><div id="tres"></div></div>
+{%- else %}<p class="tbox muted">{{ t('tmdb_nokey') }} <a href="{{ P }}settings">{{ t('settings') }}</a></p>{% endif %}
+{#- #}<label>{{ t('art') }}</label><div class="artp" id="artp"></div>
+{#- #}<label>{{ t('f_kind') }}</label><select class="btn" name="kind" id="m_kind"><option value="movie"{% if not tv %} selected{% endif %}>{{ t('k_movie') }}</option><option value="tv"{% if tv %} selected{% endif %}>{{ t('k_tv') }}</option></select>
+{#- #}<div id="tvf"{% if not tv %} style="display:none"{% endif %}><div class="row"><div>{{ em.field('show', t('f_show'), v.show) }}</div></div>
+{#- #}<div class="row"><div>{{ em.field('season', t('f_season'), v.season) }}</div>
+{#- #}<div>{{ em.field('episode', t('f_episode'), v.episode) }}</div></div>
+{#- #}{{ em.field('ep_title', t('f_ep_title'), v.ep_title) }}</div>
+{#- #}<div class="row"><div style="-webkit-flex:3;flex:3">{{ em.field('title', t('f_title'), v.title) }}</div>
+{#- #}<div>{{ em.field('year', t('f_year'), v.year) }}</div></div>
+{#- #}{{ em.field('otitle', t('f_otitle'), v.otitle) }}
+{#- #}{{ em.field('genres', t('f_genres'), genres) }}
+{#- #}<label>{{ t('f_overview') }}</label><textarea name="overview" id="m_overview" rows="5">{{ v.overview }}</textarea>
+{#- #}{{ em.field('directors', t('f_directors'), directors) }}
+{#- #}<label>{{ t('f_cast') }}</label><textarea name="cast" id="m_cast" rows="8">{{ cast }}</textarea>
+{#- #}<label id="sall"{% if not tv %} style="display:none"{% endif %}><input type="checkbox" name="series" value="1"{% if not have %} checked{% endif %}> {{ t('series_all') }}</label>
+{%- if nparts %}<label id="pall"{% if tv %} style="display:none"{% endif %}><input type="checkbox" name="parts" value="1"{% if not have %} checked{% endif %}> {{ t('parts_all')|format(nparts) }}</label>{% endif %}
+{#- #}<p style="margin-top:14px"><button class="btn red">{{ t('save') }}</button> <a class="btn" href="{{ P }}watch/{{ i }}">{{ t('cancel') }}</a></p></form>
+{%- if have %}<form class="ed" method="post" action="{{ P }}api/meta_del"><input type="hidden" name="id" value="{{ i }}">
+{#- #}<button class="btn" onclick="return confirm('{{ t('meta_del_q') }}')">{{ t('meta_del') }}</button></form>{% endif %}
+{% endblock %}
+{% block scripts %}{% raw %}<script>(function(){var M=window.M$,D=window.D;function $(i){return M.$(i)}
+function art(){var p=$('m_poster').value,b=$('m_backdrop').value,h='';
+ if(p)h+='<img src="'+(D.art[p]||D.img+'w154'+p)+'" alt="">';if(b)h+='<img src="'+(D.art[b]||D.img+'w300'+b)+'" alt="">';
+ $('artp').innerHTML=h?h+'<br><a class="btn" href="#" id="artrm">'+D.t.art_rm+'</a>':'<span class="muted">'+D.t.art_none+'</span>';
+ var r=$('artrm');if(r)r.onclick=function(e){e.preventDefault();$('m_poster').value='';$('m_backdrop').value='';art()}}
+art();
+var kd=$('m_kind');function kshow(){var tv=kd.value=='tv';$('tvf').style.display=tv?'':'none';$('sall').style.display=tv?'':'none';if($('pall'))$('pall').style.display=tv?'none':''}kd.onchange=kshow;
+function put(k,v){var e=$('m_'+k);if(e)e.value=(v===null||v===undefined)?'':v}
+function fill(d){kd.value=d.kind;kshow();put('tmdb',d.tmdb);put('title',d.title);put('otitle',d.otitle);put('year',d.year||'');
+ put('genres',(d.genres||[]).join(', '));put('overview',d.overview);if(d.kind=='tv'){put('show',d.show);if(d.ep_title)put('ep_title',d.ep_title)}
+ var ppl={},c=[],i;for(i=0;i<d.cast.length;i++){c.push(d.cast[i].name+(d.cast[i].role?' — '+d.cast[i].role:''));ppl[d.cast[i].name]=d.cast[i].tmdb}
+ var ds=[];for(i=0;i<d.directors.length;i++){ds.push(d.directors[i].name);ppl[d.directors[i].name]=d.directors[i].tmdb}
+ put('cast',c.join('\n'));put('directors',ds.join(', '));put('people',JSON.stringify(ppl));put('poster',d.poster||'');put('backdrop',d.backdrop||'');art()}
+function esc(t){var e=document.createElement('div');e.appendChild(document.createTextNode(t||''));return e.innerHTML}
+var go=$('tgo'),st=$('tst'),res=$('tres'),found=[];
+if(go)go.onclick=function(e){e.preventDefault();st.innerHTML='…';res.innerHTML='';
+ M.xhr('GET',D.P+'api/tmdb_search?q='+encodeURIComponent($('tq').value)+'&y='+encodeURIComponent($('ty').value)+'&k='+kd.value,null,function(code,t){
+  var r={};try{r=JSON.parse(t)}catch(x){}if(code!=200){st.innerHTML=D.t.tmdb_err+': '+esc(r.err||code);return}
+  found=r.items||[];if(!found.length){st.innerHTML=D.t.tmdb_none;return}st.innerHTML=D.t.tmdb_pick;var h='';
+  for(var i=0;i<found.length;i++){var x=found[i];h+='<div class="r" data-i="'+i+'">'+(x.poster?'<img src="'+x.poster+'" alt="">':'<i class="np"></i>')+
+   '<div><b>'+esc(x.title)+'</b>'+(x.year?' ('+x.year+')':'')+'<small>'+(x.kind=='tv'?D.t.k_tv_s:D.t.k_movie)+(x.otitle&&x.otitle!=x.title?' · '+esc(x.otitle):'')+'</small><small>'+esc(x.overview)+'</small></div></div>'}
+  res.innerHTML=h})};
+if(res)res.onclick=function(e){var n=e.target;while(n&&n!=res&&!n.getAttribute('data-i'))n=n.parentNode;if(!n||n==res)return;
+ var x=found[+n.getAttribute('data-i')];st.innerHTML='…';
+ M.xhr('GET',D.P+'api/tmdb_get?k='+x.kind+'&id='+x.id+'&s='+encodeURIComponent($('m_season').value)+'&e='+encodeURIComponent($('m_episode').value),null,function(code,t){
+  var r={};try{r=JSON.parse(t)}catch(y){}if(code!=200){st.innerHTML=D.t.tmdb_err+': '+esc(r.err||code);return}
+  fill(r);res.innerHTML='';st.innerHTML=D.t.tmdb_filled;window.scrollTo(0,$('m_kind').getBoundingClientRect().top+window.pageYOffset-80)})};
+})();</script>{% endraw %}
+{% endblock %}

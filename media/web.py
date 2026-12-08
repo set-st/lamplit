@@ -5,6 +5,7 @@ How the HTML is made (pages move here from Python string building one area at a 
 - templates/base.html is the frame (header, page data, scripts). A page template extends it and fills its body:
   {% extends 'base.html' %}{% block body %}...{% endblock %}; Python renders it with ui.page_t(s, title, 'area/name.html',
   active, data, scripts, **values). Pages not moved yet still pass their body as HTML to ui.page().
+  A page's own inline scripts go verbatim into {% block scripts %}{% raw %}...{% endraw %}{% endblock %} (after app.js).
 - One folder per area for its pages (catalog/, files/, ...); an area's own macros go to <area>/macros.html.
   parts/*.html hold the macros shared by the pages: parts/cards.html (thumbnails, file/folder cards, grids),
   parts/common.html (tabs, crumbs, the avatar, the "more" button, notes).

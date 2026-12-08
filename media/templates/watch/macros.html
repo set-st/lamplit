@@ -1,0 +1,42 @@
+{# The watch page's pieces (pages/watch.py computes their values). #}
+
+{# several copies of one movie (version_data): pick which one to watch, from the same moment #}
+{% macro version_sel(vs) %}
+{% if vs %}<select class="btn" id="vsel" title="{{ t('version') }}" onchange="var v=document.getElementById('v');location.href=D.P+'watch/'+this.value+'?t='+Math.floor(v&&v.currentTime||D.pos||0)">
+{%- for o in vs %}<option value="{{ o.id }}"{% if o.on %} selected{% endif %}>{{ o.label }}</option>{% endfor -%}
+</select>{% endif %}
+{%- endmacro %}
+
+{# year, genres, overview, directors and cast (meta_block_data); also under a series' seasons on its catalogue page #}
+{% macro meta_block(m) %}
+{% if m %}{% set inner %}<div class="meta"><div class="ln">
+{%- for x in m.ln %}{{ ' · ' if not loop.first }}
+{%- if x.k == 'show' %}{{ t('series') }}: <b>{{ x.v }}</b>
+{%- elif x.k == 'year' %}<a href="{{ P }}catalog?y={{ x.v }}">{{ x.v }}</a>
+{%- elif x.k == 'genres' %}{% for q, g in x.v %}{{ ', ' if not loop.first }}<a href="{{ P }}genre/{{ q }}">{{ g }}</a>{% endfor %}
+{%- elif x.k == 'tmdb' %}<a href="https://www.themoviedb.org/{{ x.v[0] }}/{{ x.v[1] }}" target="_blank" rel="noopener">TMDB</a>
+{%- else %}{{ x.v }}{% endif %}
+{%- endfor %}</div>
+{%- if m.overview %}<p class="ov">{{ m.overview }}</p>{% endif %}
+{%- if m.dirs %}<div class="ln">{{ t(m.dirs_t) }}: {% for c in m.dirs %}{{ ', ' if not loop.first }}<a href="{{ P }}person/{{ c.id }}">{{ c.name }}</a>{% endfor %}</div>{% endif %}
+{%- if m.parts %}<div class="ln">{{ t('parts') }}: <span class="chips pts">
+{%- for x in m.parts %}<a href="{{ P }}watch/{{ x }}"{% if x == m.fid %} class="on"{% endif %}>{{ loop.index }}</a>{% endfor %}</span></div>{% endif %}
+{%- if m.colls %}<div class="ln">{{ t('colls') }}: {% for c in m.colls %}{{ ', ' if not loop.first }}<a href="{{ P }}coll/{{ c.id }}">{{ c.name }}</a>{% endfor %}</div>{% endif %}
+{%- if m.cast %}<div class="ln" style="margin-top:6px">{{ t('cast') }}:</div><div class="chips">
+{%- for c in m.cast %}<a href="{{ P }}person/{{ c.id }}">{{ c.name }}{% if c.role %}<small>{{ c.role }}</small>{% endif %}</a>{% endfor %}</div>{% endif -%}
+</div>{% endset %}
+{% if m.pst or m.bdr %}<div class="hero"{% if m.bdr %} style="background-image:url({{ m.bdr }})"{% endif %}><div class="sh">
+{%- if m.pst %}<img class="pst" src="{{ m.pst }}" alt="">{% endif %}{{ inner }}</div></div>
+{%- else %}{{ inner }}{% endif %}
+{% endif %}
+{%- endmacro %}
+
+{# under the player: the file, or every file of the movie (files_info_data), the one playing marked #}
+{% macro files_info(fi) %}
+{% if fi.rows is none %}<div class="info"><b>{{ t('file') }}:</b> {{ fi.path }}<br>{{ fi.line }}{{ fi.seen }}</div>
+{%- else %}<div class="info"><b>{{ t('files_c') }}: {{ fi.n }}</b>
+{%- for r in fi.rows %}<div class="fl{{ ' cur' if r.cur }}"><b>{{ r.lab }}</b>{% if r.cur %} · <span class="cv">&#9654; {{ t('now_t') }}</span>{% endif %}<br>
+{%- if r.cur %}{{ r.path }}{% else %}<a href="{{ P }}watch/{{ r.id }}">{{ r.path }}</a>{% endif %}<br>{{ r.line }}{{ fi.seen if r.cur }}</div>
+{%- endfor %}</div>
+{%- endif %}
+{%- endmacro %}

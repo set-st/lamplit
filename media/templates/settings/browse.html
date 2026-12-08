@@ -1,0 +1,15 @@
+{# The folder picker (pages/settings.py p_browse): for a new source (mode src) or the cache folder (mode cache). #}
+{% extends 'base.html' %}
+{% block body %}
+<h2>{{ title }}</h2><div class="crumbs"><b>{{ cur }}</b>
+{%- for r in roots %} <a class="btn" href="{{ P }}settings/browse?m={{ mode }}&amp;p={{ r.q }}">{{ r.path }}</a>{% endfor %}</div>
+{%- if mode == 'src' %}<form class="set" method="post" action="{{ P }}api/src_add"><input type="hidden" name="path" value="{{ cur }}">
+{#- #}<label>{{ t('src_name') }}</label><input type="text" name="name" value="{{ name }}"> <button class="btn red">{{ t('src_use') }}</button></form>
+{%- else %}<form class="set" method="post" action="{{ P }}api/cache_set"><input type="hidden" name="path" value="{{ cur }}">
+{#- #}<p class="muted">{{ t('cache_help') }}</p><button class="btn red"{% if not wr %} disabled{% endif %}>{{ t('cache_use') }}</button>
+{%- if not wr %} <span style="color:#f66">{{ t('not_writable') }}</span>{% endif %}</form>{% endif %}
+{#- #}<div class="pad">
+{%- if up %}<a class="lrow" href="{{ P }}settings/browse?m={{ mode }}&amp;p={{ up }}">&#8593; ..</a>{% endif %}
+{%- for x in subs %}<a class="lrow" href="{{ P }}settings/browse?m={{ mode }}&amp;p={{ x.q }}">&#128193; {{ x.name }}</a>{% endfor %}
+{%- if not up and not subs %}<p class="muted">{{ t('empty') }}</p>{% endif %}</div>
+{% endblock %}

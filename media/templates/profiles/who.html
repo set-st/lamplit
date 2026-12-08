@@ -1,0 +1,19 @@
+{# "Who is watching" (pages/profiles.py p_who): pick a profile, or (manage) rename, set birthdays, delete, add. #}
+{% extends 'base.html' %}
+{% import 'parts/common.html' as common %}
+{% import 'profiles/macros.html' as pm %}
+{% block body %}
+<div class="whos"><h2>{{ t('who') }}</h2>
+{%- for u in users %}
+{%- if manage %}<div class="pf" style="display:inline-block;vertical-align:top;width:200px;margin:12px">{{ common.avatar(u.av) }}<form method="post" action="{{ P }}api/profile">
+{#- #}<input type="hidden" name="a" value="ren"><input type="hidden" name="u" value="{{ u.id }}"><p><input type="text" name="name" value="{{ u.name }}" style="width:160px"></p>
+{#- #}<p class="muted" style="margin:4px 0;font-size:13px">{{ t('bday_l') }}</p><p>{{ pm.bday_sel('bd', u.bd, 32) }} {{ pm.bday_sel('bm', u.bm, 13) }}</p>
+{#- #}<button class="btn">{{ t('save') }}</button>
+{%- if can_del %}<button class="btn" name="a" value="del" onclick="return confirm('{{ t('delete') }}?')">{{ t('delete') }}</button>{% endif %}</form></div>
+{%- else %}<a class="pf{{ ' on' if u.on }}" href="{{ P }}api/use?u={{ u.id }}">{{ common.avatar(u.av) }}<b>{{ u.name }}</b></a>{% endif %}
+{%- endfor %}
+{%- if manage %}<div style="margin-top:20px"><form method="post" action="{{ P }}api/profile"><input type="hidden" name="a" value="add">
+{#- #}<input type="text" name="name" placeholder="{{ t('name') }}"> <button class="btn red">+ {{ t('add') }}</button></form>
+{#- #}<p><a class="btn" href="{{ P }}who">{{ t('done') }}</a></p></div>
+{%- else %}<p style="margin-top:24px"><a class="btn" href="{{ P }}who?m=1">{{ t('manage') }}</a></p>{% endif %}</div>
+{% endblock %}

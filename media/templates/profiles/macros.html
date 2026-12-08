@@ -1,0 +1,16 @@
+{# The profiles area's pieces (pages/profiles.py computes their values). #}
+
+{# a day or a month of the birthday: options 01..n-1 after "—" #}
+{% macro bday_sel(name, cur, n) %}
+<select class="btn" name="{{ name }}"><option value="">—</option>
+{%- for k in range(1, n) %}{% set v = '%02d'|format(k) %}<option value="{{ v }}"{% if cur == v %} selected{% endif %}>{{ v }}</option>{% endfor -%}
+</select>
+{%- endmacro %}
+
+{# the activity list (activity_data), sent by api/activity to the scripts: [{title, href, sub, pct}] #}
+{% macro activity(rows) %}
+<a href="#" class="x">&times;</a><h4>{{ t('act') }}</h4>
+{%- for r in rows %}<div class="ar">{% if r.href %}<a href="{{ r.href }}"><b>{{ r.title }}</b></a>{% else %}<b>{{ r.title }}</b>{% endif %}<small>{{ r.sub }}</small>
+{%- if r.pct is not none %}<span class="pb"><i style="width:{{ r.pct }}%"></i></span>{% endif %}</div>
+{%- else %}<p class="muted">{{ t('act_none') }}</p>{% endfor %}
+{%- endmacro %}
