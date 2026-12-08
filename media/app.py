@@ -2304,11 +2304,11 @@ def p_settings(h, s, qs):
         # inside the app the button installs the APK straight away (MediaApp.installApk), see JS
         body += ('<div class="set" id="apkset" data-ver="%s" data-upd="%s" data-reinst="%s" data-wait="%s" data-inst="%s">'
                  '<label>%s</label><p><a class="btn" id="apkdl" href="%sapp.apk" download>&#8595; %s</a> '
-                 '<span class="muted">%s%s · <span id="apkurl">http://%s%sapp.apk</span></span></p><p class="muted" id="apkver"></p>'
+                 '<span class="muted">%s%s · <span id="apkurl">%s://%s%sapp.apk</span></span></p><p class="muted" id="apkver"></p>'
                  '<p class="muted" style="font-size:13px">%s</p></div>') % (
             esc(ver), T(s, 'app_upd'), T(s, 'app_reinst'), T(s, 'app_wait'), T(s, 'app_inst'),
             T(s, 'app_h'), P, T(s, 'app_dl'), (T(s, 'app_ver') + ' ' + esc(ver) + ' · ') if ver else '',
-            human_size(os.path.getsize(APK)), esc(host), P, T(s, 'app_help'))
+            human_size(os.path.getsize(APK)), 'https' if h.headers.get('X-Forwarded-Proto') == 'https' else 'http', esc(host), P, T(s, 'app_help'))
     # this profile's folder fan
     pr = PREFS()
     body += ('<form class="set" method="post" action="%sapi/prefs"><label>%s</label>'
@@ -2734,10 +2734,11 @@ class H(BaseHTTPRequestHandler):
             if not f:
                 raise R(404, 'not found')
             host = self.headers.get('Host') or 'localhost'
-            url = 'http://%s%sf/%s/%s' % (host, P, f['id'], urllib.parse.quote(f['name']))
+            sch = 'https' if self.headers.get('X-Forwarded-Proto') == 'https' else 'http'     # nginx says how the page came
+            url = '%s://%s%sf/%s/%s' % (sch, host, P, f['id'], urllib.parse.quote(f['name']))
             cm = re.match(r'^(\d+)$', qs.get('c', ''))   # "compatible": the remuxed stream of that audio track
             if cm:
-                url = 'http://%s%scmp/%s/a%s/%s.ts' % (host, P, f['id'], cm.group(1), urllib.parse.quote(f['id']))
+                url = '%s://%s%scmp/%s/a%s/%s.ts' % (sch, host, P, f['id'], cm.group(1), urllib.parse.quote(f['id']))
             body = '#EXTM3U\n#EXTINF:%d,%s\n%s\n' % (int(f['dur']), lib.title_of(f['name']), url)
             raise R(200, body.encode(), 'audio/x-mpegurl', {'Content-Disposition': "attachment; filename*=UTF-8''%s.m3u" % urllib.parse.quote(lib.title_of(f['name']))})
         m = re.match(r'^sub/(\w{12})/([\w]+)\.vtt$', p)

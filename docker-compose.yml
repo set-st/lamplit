@@ -28,8 +28,13 @@ services:
     restart: unless-stopped
     ports:
       - "${HTTP_PORT:-8080}:8080"
+      - "${HTTPS_PORT:-443}:8443"
+    # reloads every 12 hours, so a renewed certificate is picked up
+    command: ["/bin/sh", "-c", "(while :; do sleep 43200; nginx -s reload; done) & exec nginx -g 'daemon off;'"]
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs/tls:/etc/nginx/tls:ro
+      - ./certs/letsencrypt:/etc/letsencrypt:ro
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/books.xslt:/etc/nginx/books.xslt:ro
       - ./nginx/touch.js:/etc/nginx/touch.js:ro
@@ -37,6 +42,16 @@ services:
       - ./nginx/retry.html:/etc/nginx/static/__retry.html:ro
       - ./books:/srv/books:ro
       - ./export:/srv/export:ro
+
+  # Renews the Let's Encrypt certificate of the https address (DNS check through Cloudflare); see tools/cert.sh
+  certbot:
+    image: certbot/dns-cloudflare
+    container_name: certbot
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --quiet; sleep 12h & wait $$!; done"]
+    volumes:
+      - ./certs/letsencrypt:/etc/letsencrypt
+      - ./certs/cloudflare.ini:/cloudflare.ini:ro
 
   fb2-converter:
     build: ./fb2c

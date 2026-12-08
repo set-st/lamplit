@@ -145,7 +145,8 @@ scp "Книга.fb2" user@server:light-book-reader/books/"Ім'я Автора"/
 
 | Сервіс | Порт | Призначення |
 |---|---|---|
-| `proxy` | 8080 | nginx: бібліотека, читалка, файли книг, ZIP; фронт для Browservice |
+| `proxy` | 8080, 443 | nginx: бібліотека, читалка, файли книг, ZIP; фронт для Browservice; https, щойно `tools/cert.sh` отримав сертифікат |
+| `certbot` | — | поновлює сертифікат Let's Encrypt https-адреси (перевірка через DNS Cloudflare) |
 | `reader` | (8090) | читалка та бібліотека — `reader/app.py`, Python stdlib + Pillow для обкладинок |
 | `fb2-converter` | — | FB2 → EPUB ([fb2converter](https://github.com/rupor-github/fb2converter)), збирання ZIP |
 | `vnc-panel` | 5900 | Chromium-кіоск + TigerVNC для панелі Home Assistant |
@@ -231,6 +232,11 @@ docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -
   python3 tools/fix_epub_notes.py --write "books/Автор/Книга.epub"    # виправити
   ```
 - `tools/md2pdf.py` — Markdown → PDF через Chromium з образу панелі (на сервері нічого не потрібно встановлювати).
+- `tools/cert.sh ІМʼЯ` — https зі справжнім сертифікатом без відкриття сервера в інтернет: сертифікат Let's Encrypt з
+  перевіркою через DNS Cloudflare. Потрібні `certs/cloudflare.ini` (`dns_cloudflare_api_token = …`, токен із правом
+  Zone → DNS → Edit; `chmod 600`) і DNS-запис `ІМʼЯ` → локальна адреса сервера (A, без проксі). Скрипт пише
+  `certs/tls/https.conf` для nginx (порт 443); сервіс `certbot` поновлює сертифікат, nginx перечитує його кожні 12 год.
+  `certs/` не в git. Звичайний `http://…:8080` лишається для старих пристроїв (iPad на iOS 8).
 
 ## Безпека
 

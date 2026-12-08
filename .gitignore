@@ -28,3 +28,6 @@ android/build/
 android/app/build/
 android/local.properties
 android-signing/
+
+# TLS: the Cloudflare DNS token and Let's Encrypt certificates (tools/cert.sh)
+certs/

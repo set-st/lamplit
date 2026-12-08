@@ -146,7 +146,8 @@ scp "Book.fb2" user@server:light-book-reader/books/"Author Name"/
 
 | Service | Port | Purpose |
 |---|---|---|
-| `proxy` | 8080 | nginx: library, reader, book files, ZIP; front end for Browservice |
+| `proxy` | 8080, 443 | nginx: library, reader, book files, ZIP; front end for Browservice; https once `tools/cert.sh` has a certificate |
+| `certbot` | — | renews the Let's Encrypt certificate of the https address (DNS check through Cloudflare) |
 | `reader` | (8090) | reader and library — `reader/app.py`, Python stdlib + Pillow for covers |
 | `fb2-converter` | — | FB2 → EPUB ([fb2converter](https://github.com/rupor-github/fb2converter)), ZIP builder |
 | `vnc-panel` | 5900 | Chromium kiosk + TigerVNC for the Home Assistant panel |
@@ -232,6 +233,11 @@ use `--force-recreate` rather than `nginx -s reload`.
   python3 tools/fix_epub_notes.py --write "books/Author/Book.epub"    # fix
   ```
 - `tools/md2pdf.py` — Markdown → PDF using Chromium from the panel image (nothing to install on the server).
+- `tools/cert.sh NAME` — https with a real certificate without opening the server to the internet: a Let's Encrypt
+  certificate checked through Cloudflare DNS. Needs `certs/cloudflare.ini` (`dns_cloudflare_api_token = …`, a token
+  with Zone → DNS → Edit; `chmod 600`) and a DNS record `NAME` → the server's LAN address (A, not proxied). It writes
+  `certs/tls/https.conf` for nginx (port 443); the `certbot` service renews the certificate, nginx reloads every 12 h.
+  `certs/` is not in git. The plain `http://…:8080` stays for old devices (an iPad on iOS 8).
 
 ## Security
 
