@@ -393,7 +393,7 @@ in the CSS, nothing is loaded.
 - The birthday of the current profile comes first, then holidays, then the season.
 - Some holidays change the hint in the empty field ("What shall we watch over the holidays?"); late in the evening
   (22:00–4:00 by the device's clock) the usual hint becomes "Something before sleep?".
-- Pictures move slowly; while the field has the focus only the tinted background stays. Old iPads (iOS 10 and older)
+- Pictures move slowly and stop while the field has the focus. Old iPads (iOS 10 and older)
   get still pictures (only the garland blinks), so does a device asking for reduced motion.
 - On New Year, Halloween and Valentine's Day the home page shows a shelf ("For the holidays", "Scary for Halloween",
   "Something romantic"): a collection named for the holiday first, then entries with its TMDB keywords (from "Find

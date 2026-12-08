@@ -1,7 +1,7 @@
 """Seasonal look of the search field: a background for the season (winter, spring, summer, autumn) and for the big
 international holidays around their dates (New Year and Christmas, Valentine's Day, Women's Day, Easter, Halloween,
-April Fools' Day), Ukrainian state holidays, and a profile's birthday. Pictures are small SVG tiles in the CSS (nothing is loaded), some of them slowly move; while the
-field has the focus only the plain tinted background stays, so the text is easy to read."""
+April Fools' Day), Ukrainian state holidays, and a profile's birthday. Pictures are small SVG tiles in the CSS
+(nothing is loaded); some of them slowly move, and stop while the field has the focus."""
 import datetime, urllib.parse
 
 THEMES = ('newyear', 'valentine', 'women', 'easter', 'fools', 'halloween', 'ukraine', 'bday', 'winter', 'spring', 'summer', 'autumn')
@@ -200,8 +200,7 @@ def css(name):
         out += '@keyframes sfm{from{background-position:%s}to{background-position:%s}}' % (pos(False), pos(True))
     else:
         out += '}'
-    out += ('#sf input:focus{background-image:-webkit-linear-gradient(left,%s,%s);background-image:linear-gradient(to right,%s,%s);'
-            '-webkit-animation:none;animation:none}') % (a, b, a, b)
+    out += '#sf input:focus{-webkit-animation-play-state:paused;animation-play-state:paused}'   # still while typing
     out += '#sf input::-webkit-input-placeholder{color:rgba(255,255,255,.72)}#sf input::placeholder{color:rgba(255,255,255,.72)}'
     if accent == 'lights':     # a garland along the top edge of the field, its lights running
         out += ('#sf:before{content:"";position:absolute;left:16px;right:40px;top:-5px;height:12px;background:%s repeat-x;'
