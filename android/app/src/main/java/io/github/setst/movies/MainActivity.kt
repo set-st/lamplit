@@ -36,8 +36,11 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * The whole app: the media service in a full-screen WebView.
- * - The server address is kept in preferences (SettingsActivity); it is asked for on the first start.
+ * The whole app: the media service in a full-screen WebView, plus tabs at the bottom for the other services of the same
+ * server (Books, Tube), each in its own WebView that keeps its page while another tab is open.
+ * - The server address is kept in preferences (SettingsActivity); it is asked for on the first start. It is the
+ *   Movies address (".../movies/"); the other tabs are the same server with "books/" and "tube/" instead.
+ * - Tabs can be turned off in the settings; with only one tab left the bar is hidden.
  * - The page learns it runs in the app from the user agent ("MediaLibApp/<version> (tv)" or "(phone)") and from
  *   window.MediaApp; on a TV it switches to its remote-control mode (arrow navigation, full-screen player).
  * - Remote keys the page cannot get by itself (media keys, Back) are passed to window.tvKey / window.tvBack.
@@ -45,21 +48,33 @@ import android.widget.Toast
  */
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
-    private lateinit var web: WebView
+    private lateinit var column: LinearLayout     // the pages and the tab bar under them
+    private lateinit var pages: FrameLayout
+    private lateinit var bar: LinearLayout
     private var errorView: View? = null
     private var fullView: View? = null
     private var fullCallback: WebChromeClient.CustomViewCallback? = null
     private var loadedBase = ""
     private val ui = Handler(Looper.getMainLooper())
-    private var pageDone = false      // the first page finished loading (else the watchdog shows the error screen)
-    private val watchdog = Runnable { if (!pageDone && errorView == null) showError(loadedBase, getString(R.string.timeout)) }
+    private var imeShown = false
+    private val restored = HashMap<String, Bundle>()    // WebView states after the activity was re-created
 
-    private val isTv: Boolean
-        get() {
-            val ui = getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
-            return ui.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
-                packageManager.hasSystemFeature("android.software.leanback")
-        }
+    /** One section of the server in its own WebView (made when the tab is first opened). */
+    private inner class Tab(val key: String, val icon: String, val label: Int) {
+        var web: WebView? = null
+        var done = false                     // its first page finished loading (else the watchdog shows the error screen)
+        var error: Pair<String, String>? = null
+        var button: View? = null
+        val on: Boolean get() = Prefs.tab(this@MainActivity, key)
+        val home: String get() = if (key == "movies") Prefs.url(this@MainActivity) else Prefs.root(this@MainActivity) + key + "/"
+    }
+    private val tabs = listOf(Tab("movies", "🎬", R.string.tab_movies), Tab("books", "📚", R.string.tab_books), Tab("tube", "▶", R.string.tab_tube))
+    private var cur = tabs[0]
+    private val web: WebView get() = cur.web!!
+
+    private val watchdog = Runnable { if (!cur.done && cur.error == null) fail(cur, cur.home, getString(R.string.timeout)) }
+
+    private val isTv: Boolean get() = Prefs.tv(this)
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,9 +82,15 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         root = FrameLayout(this)
         root.setBackgroundColor(Color.rgb(15, 15, 15))
-        web = WebView(this)
-        web.setBackgroundColor(Color.rgb(15, 15, 15))
-        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        pages = FrameLayout(this)
+        column.addView(pages, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.setBackgroundColor(Color.rgb(33, 33, 33))
+        column.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+        root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         // Android 15 draws apps under the status and navigation bars: keep the page clear of them
         // (not in full-screen video, which should cover everything)
@@ -80,6 +101,8 @@ class MainActivity : Activity() {
                 val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val ime = insets.getInsets(WindowInsets.Type.ime())     // the on-screen keyboard does not resize by itself any more
                 v.setPadding(b.left, b.top, b.right, maxOf(b.bottom, ime.bottom))
+                val shown = ime.bottom > b.bottom                           // no tab bar over the keyboard
+                if (shown != imeShown) { imeShown = shown; showBar() }
             } else {
                 @Suppress("DEPRECATION")
                 v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
@@ -88,7 +111,21 @@ class MainActivity : Activity() {
         }
 
         WebView.setWebContentsDebuggingEnabled(true)
-        val st = web.settings
+        if (savedInstanceState != null) {
+            for (t in tabs) savedInstanceState.getBundle("web_" + t.key)?.let { restored[t.key] = it }
+            tabs.firstOrNull { it.key == savedInstanceState.getString("tab") }?.let { cur = it }
+            if (restored.isNotEmpty()) loadedBase = Prefs.url(this)
+        } else {
+            tabs.firstOrNull { it.key == Prefs.lastTab(this) }?.let { cur = it }
+        }
+        if (Prefs.url(this).isEmpty()) startActivity(Intent(this, SettingsActivity::class.java))
+        // the pages are opened by onResume (it also follows changes made in the settings)
+    }
+
+    private fun newWeb(): WebView {
+        val w = WebView(this)
+        w.setBackgroundColor(Color.rgb(15, 15, 15))
+        val st = w.settings
         st.javaScriptEnabled = true
         st.domStorageEnabled = true
         st.mediaPlaybackRequiresUserGesture = false      // autoplay of the next episode
@@ -97,52 +134,163 @@ class MainActivity : Activity() {
         val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "1" }
         st.userAgentString = st.userAgentString + " MediaLibApp/" + version + (if (isTv) " (tv)" else " (phone)")
 
-        web.addJavascriptInterface(Bridge(), "MediaApp")
-        web.webViewClient = Client()
-        web.webChromeClient = Chrome()
-        web.setDownloadListener { url, _, _, mime, _ ->
+        w.addJavascriptInterface(Bridge(), "MediaApp")
+        w.webViewClient = Client()
+        w.webChromeClient = Chrome()
+        w.setDownloadListener { url, _, _, mime, _ ->
             if (mime == Installer.APK_MIME || Uri.parse(url).path.orEmpty().endsWith(".apk")) Installer.install(this, url)
             else openOutside(Uri.parse(url), mime)
         }
-        web.isFocusable = true
-        web.isFocusableInTouchMode = true
-
-        if (Prefs.url(this).isEmpty()) {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        } else if (savedInstanceState != null) {
-            web.restoreState(savedInstanceState)
-            loadedBase = Prefs.url(this)
-        } else {
-            load()
-        }
+        w.isFocusable = true
+        w.isFocusableInTouchMode = true
+        return w
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        web.saveState(outState)
+        outState.putString("tab", cur.key)
+        for (t in tabs) t.web?.let { w -> val b = Bundle(); w.saveState(b); outState.putBundle("web_" + t.key, b) }
     }
 
     override fun onResume() {
         super.onResume()
-        web.onResume()
         val url = Prefs.url(this)
-        if (url.isNotEmpty() && url != loadedBase) load()   // first start or the address was changed
-        else if (url.isEmpty() && errorView == null) showError("—", getString(R.string.settings_help))
+        if (url.isEmpty()) {
+            if (errorView == null) showError("—", getString(R.string.settings_help))
+            return
+        }
+        if (url != loadedBase) {             // first start or the address was changed: every tab starts again
+            for (t in tabs) drop(t)
+            loadedBase = url
+        }
+        for (t in tabs) if (!t.on) drop(t)   // tabs turned off in the settings
+        makeBar()
+        select(if (cur.on) cur else tabs.firstOrNull { it.on } ?: tabs[0])
     }
 
     override fun onPause() {
-        web.onPause()
+        cur.web?.onPause()
         super.onPause()
     }
 
-    private fun load() {
+    // ------------------------------------------------------------ tabs
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun makeBar() {
+        bar.removeAllViews()
+        for (t in tabs) {
+            t.button = null
+            if (!t.on) continue
+            val b = LinearLayout(this)
+            b.orientation = LinearLayout.VERTICAL
+            b.gravity = Gravity.CENTER
+            b.isFocusable = true
+            b.isClickable = true
+            val icon = TextView(this)
+            icon.text = t.icon
+            icon.textSize = 20f
+            icon.gravity = Gravity.CENTER
+            val name = TextView(this)
+            name.text = getString(t.label)
+            name.textSize = 12f
+            name.gravity = Gravity.CENTER
+            b.addView(icon)
+            b.addView(name)
+            b.setOnClickListener { if (t === cur && t.web != null) home(t) else select(t) }
+            b.setOnFocusChangeListener { _, _ -> paintBar() }
+            bar.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            t.button = b
+        }
+        showBar()
+    }
+
+    private fun showBar() {
+        bar.visibility = if (tabs.count { it.on } > 1 && !imeShown) View.VISIBLE else View.GONE
+        paintBar()
+    }
+
+    private fun paintBar() {
+        for (t in tabs) {
+            val b = t.button as? LinearLayout ?: continue
+            val c = if (t === cur) Color.rgb(62, 166, 255) else Color.rgb(170, 170, 170)
+            (b.getChildAt(1) as TextView).setTextColor(c)
+            (b.getChildAt(0) as TextView).alpha = if (t === cur) 1f else 0.6f
+            b.setBackgroundColor(if (b.isFocused) Color.rgb(60, 60, 60) else Color.TRANSPARENT)
+        }
+    }
+
+    /** Show [t] (its WebView is made and its page opened the first time), or open [url] in it. */
+    private fun select(t: Tab, url: String? = null) {
+        if (fullView != null) exitFull()
+        val first = t.web == null
+        if (first) {
+            val w = newWeb()
+            t.web = w
+            pages.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        if (t !== cur) cur.web?.onPause()
+        cur = t
+        Prefs.setLastTab(this, t.key)
+        for (x in tabs) x.web?.visibility = if (x === t) View.VISIBLE else View.GONE
+        t.web?.onResume()
+        paintBar()
         hideError()
-        loadedBase = Prefs.url(this)
-        pageDone = false
-        ui.removeCallbacks(watchdog)
-        ui.postDelayed(watchdog, 30000)
-        web.loadUrl(loadedBase)
+        if (url != null) {
+            restored.remove(t.key)
+            home(t, url)
+        } else if (first) {
+            val saved = restored.remove(t.key)
+            if (saved != null) { t.web?.restoreState(saved); t.done = true } else home(t)
+        } else {
+            t.error?.let { showError(it.first, it.second) }
+        }
         web.requestFocus()
+    }
+
+    /** Open the start page of [t] (also on a tap on the tab that is already open). */
+    private fun home(t: Tab, url: String = t.home) {
+        val w = t.web ?: return
+        t.done = false
+        t.error = null
+        if (t === cur) {
+            hideError()
+            ui.removeCallbacks(watchdog)
+            ui.postDelayed(watchdog, 30000)
+        }
+        w.loadUrl(url)
+        w.requestFocus()
+    }
+
+    private fun drop(t: Tab) {
+        restored.remove(t.key)
+        val w = t.web ?: return
+        pages.removeView(w)
+        w.destroy()
+        t.web = null
+        t.done = false
+        t.error = null
+    }
+
+    private fun tabOf(v: WebView): Tab? = tabs.firstOrNull { it.web === v }
+
+    /** The tab a page of our server belongs to (null: none, e.g. the wall panel at "/"). */
+    private fun ownerOf(uri: Uri): Tab? {
+        val path = uri.path ?: return null
+        val rootPath = Uri.parse(Prefs.root(this)).path ?: "/"
+        val moviesPath = Uri.parse(Prefs.url(this)).path ?: "/movies/"
+        if (moviesPath.trimEnd('/').isNotEmpty() && path.startsWith(moviesPath.trimEnd('/'))) return tabs[0]
+        if (!path.startsWith(rootPath)) return null
+        val rest = path.removePrefix(rootPath)
+        return when {
+            rest.startsWith("books") || rest.startsWith("read/") -> tabs[1]
+            rest.startsWith("tube") -> tabs[2]
+            else -> null
+        }
+    }
+
+    private fun fail(t: Tab, url: String, what: String) {
+        t.error = Pair(url, what)
+        if (t === cur) showError(url, what)
     }
 
     // ------------------------------------------------------------ keys
@@ -164,7 +312,7 @@ class MainActivity : Activity() {
             else -> null
         }
         if (media != null && errorView == null) {
-            if (event.action == KeyEvent.ACTION_DOWN) web.evaluateJavascript("window.tvKey&&window.tvKey('$media')", null)
+            if (event.action == KeyEvent.ACTION_DOWN) cur.web?.evaluateJavascript("window.tvKey&&window.tvKey('$media')", null)
             return true
         }
         if (code == KeyEvent.KEYCODE_BACK) {
@@ -174,13 +322,18 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
-    /** Back: leave full screen, else let the page close its player/panel, else go back, else leave the app. */
+    /** Back: leave full screen, else let the page close its player/panel, else go back, else return to the first
+     *  tab, else leave the app. */
     private fun back() {
         if (fullView != null) { exitFull(); return }
-        if (errorView != null) { finish(); return }
-        web.evaluateJavascript("(window.tvBack&&window.tvBack())?'1':'0'") { r ->
+        val first = tabs.firstOrNull { it.on }
+        if (errorView != null) { if (first != null && first !== cur) select(first) else finish(); return }
+        val w = cur.web ?: return
+        w.evaluateJavascript("(window.tvBack&&window.tvBack())?'1':'0'") { r ->
             if (r != null && r.contains("1")) return@evaluateJavascript
-            if (web.canGoBack()) web.goBack() else askExit()
+            if (w.canGoBack()) w.goBack()
+            else if (first != null && first !== cur) select(first)
+            else askExit()
         }
     }
 
@@ -218,7 +371,16 @@ class MainActivity : Activity() {
             val scheme = uri.scheme ?: ""
             if (scheme == "http" || scheme == "https") {
                 val base = Uri.parse(Prefs.url(this@MainActivity))
-                if (uri.host == base.host && uri.port == base.port) return false   // our server: stay inside
+                if (uri.host == base.host && uri.port == base.port) {             // our server: stay inside
+                    // a link to another section opens in its tab (when that tab is on)
+                    val to = ownerOf(uri)
+                    val from = tabOf(view)
+                    if (to != null && from != null && to !== from && to.on && request.isForMainFrame) {
+                        select(to, uri.toString())
+                        return true
+                    }
+                    return false
+                }
                 openOutside(uri, null)
                 return true
             }
@@ -248,22 +410,26 @@ class MainActivity : Activity() {
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (request.isForMainFrame) showError(request.url.toString(), error.description?.toString() ?: "")
+            val t = tabOf(view) ?: return
+            if (request.isForMainFrame) fail(t, request.url.toString(), error.description?.toString() ?: "")
         }
 
         /** https to a server that has none (or a bad certificate): the page would just stay black. */
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
-            showError(error.url ?: loadedBase, getString(R.string.ssl_error))
+            val t = tabOf(view) ?: return
+            fail(t, error.url ?: t.home, getString(R.string.ssl_error))
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            val t = tabOf(view) ?: return
             if (request.isForMainFrame && response.statusCode >= 400)
-                showError(request.url.toString(), "HTTP " + response.statusCode + " " + (response.reasonPhrase ?: ""))
+                fail(t, request.url.toString(), "HTTP " + response.statusCode + " " + (response.reasonPhrase ?: ""))
         }
 
         override fun onPageFinished(view: WebView, url: String) {
-            if (errorView == null) { pageDone = true; ui.removeCallbacks(watchdog) }
+            val t = tabOf(view) ?: return
+            if (t.error == null) { t.done = true; if (t === cur) ui.removeCallbacks(watchdog) }
         }
     }
 
@@ -273,7 +439,7 @@ class MainActivity : Activity() {
             fullView = view
             fullCallback = callback
             root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            web.visibility = View.GONE
+            column.visibility = View.GONE
             immersive(true)
             root.requestApplyInsets()
         }
@@ -285,12 +451,12 @@ class MainActivity : Activity() {
         val v = fullView ?: return
         root.removeView(v)
         fullView = null
-        web.visibility = View.VISIBLE
+        column.visibility = View.VISIBLE
         immersive(false)
         root.requestApplyInsets()
         fullCallback?.onCustomViewHidden()
         fullCallback = null
-        web.requestFocus()
+        cur.web?.requestFocus()
     }
 
     @Suppress("DEPRECATION")
@@ -328,20 +494,20 @@ class MainActivity : Activity() {
         row.setPadding(0, pad, 0, 0)
         val retry = Button(this)
         retry.text = getString(R.string.retry)
-        retry.setOnClickListener { load() }
+        retry.setOnClickListener { if (cur.web != null) home(cur) else recreate() }
         val set = Button(this)
         set.text = getString(R.string.settings)
         set.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         row.addView(retry)
         row.addView(set)
         box.addView(row)
-        root.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        pages.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         errorView = box
         retry.requestFocus()
     }
 
     private fun hideError() {
-        errorView?.let { root.removeView(it) }
+        errorView?.let { pages.removeView(it) }
         errorView = null
     }
 
@@ -349,12 +515,31 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         ui.removeCallbacks(watchdog)
-        web.destroy()
+        for (t in tabs) t.web?.destroy()
         super.onDestroy()
     }
 }
 
 object Prefs {
-    fun url(c: Context): String = c.getSharedPreferences("app", Context.MODE_PRIVATE).getString("url", "") ?: ""
-    fun setUrl(c: Context, u: String) = c.getSharedPreferences("app", Context.MODE_PRIVATE).edit().putString("url", u).apply()
+    private fun p(c: Context) = c.getSharedPreferences("app", Context.MODE_PRIVATE)
+    fun url(c: Context): String = p(c).getString("url", "") ?: ""
+    fun setUrl(c: Context, u: String) = p(c).edit().putString("url", u).apply()
+
+    /** The server itself: the Movies address without its "movies/" (e.g. https://host/movies/ -> https://host/). */
+    fun root(c: Context): String {
+        val u = url(c).trimEnd('/')
+        return if (u.endsWith("/movies")) u.removeSuffix("movies") else "$u/"
+    }
+
+    /** Is the tab on? All are on by default, except Books and Tube on a TV (its remote has no use for them). */
+    fun tab(c: Context, key: String): Boolean = p(c).getBoolean("tab_$key", key == "movies" || !tv(c))
+    fun setTab(c: Context, key: String, on: Boolean) = p(c).edit().putBoolean("tab_$key", on).apply()
+    fun lastTab(c: Context): String = p(c).getString("last_tab", "movies") ?: "movies"
+    fun setLastTab(c: Context, key: String) = p(c).edit().putString("last_tab", key).apply()
+
+    fun tv(c: Context): Boolean {
+        val ui = c.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
+        return ui.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            c.packageManager.hasSystemFeature("android.software.leanback")
+    }
 }

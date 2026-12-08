@@ -74,7 +74,8 @@ Everything runs with one command via Docker Compose on a home Linux server.
 - profiles with positions, "continue watching", watched marks, autoplay of the next part or episode, birthdays;
 - a seasonal and holiday look of the search field, holiday shelves on the start page;
 - an [Android app](docs/android.md) for Android TV / Google TV (remote control) and phones: a full-screen WebView of
-  the same pages, signed and built on GitHub Actions, updating itself from the server.
+  the same pages, signed and built on GitHub Actions, updating itself from the server; tabs at the bottom open
+  Movies, Books and Tube (each can be turned off).
 
 **Home Assistant panel for an old iPad**
 - `vnc-panel`: Chromium in kiosk mode on a virtual screen + a VNC server. The iPad connects with any VNC

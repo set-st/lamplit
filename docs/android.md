@@ -31,6 +31,19 @@ asks to allow installing apps from Movies. Versions installed before 1.0.3 lack 
 way; install 1.0.3 once by hand. The server version comes from `media-data/app/movies-app.version`, written by
 `tools/fetch-android-apk.sh`.
 
+## Tabs: Movies, Books, Tube
+
+A bar at the bottom switches between the three services of the server: 🎬 Movies, 📚 Books (the library and the
+reader) and ▶ Tube. Each tab keeps its own page while another one is open; a tap on the open tab returns to its start
+page, and Back on the first page of a tab goes to the first tab before asking to leave. The tabs need no addresses of
+their own: from the Movies address (`https://host/movies/`) the app cuts `movies/` and opens `https://host/books/` and
+`https://host/tube/`. A link of the server that leads to another service (say, from Movies to `/read/…`) opens in
+that service's tab.
+
+Each tab can be turned off in the app's address screen ("Tabs at the bottom"; at least one stays on). With a single
+tab left the bar is hidden. On a TV only Movies is on by default. The bar also hides while the on-screen keyboard is
+open and during full-screen video.
+
 ## On a TV
 
 The app adds `MediaLibApp/<version> (tv)` to its user agent; the page then switches to TV mode (`html.tv`):

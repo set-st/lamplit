@@ -565,7 +565,8 @@ changes. On a TV the page switches to TV mode: bigger controls, a focus frame mo
 playback in the built-in player or a chosen external one (with the resume position). The app checks the server
 address before saving it and shows a "Cannot open" screen instead of a black one. GitHub Actions builds a signed APK
 on every change; `tools/fetch-android-apk.sh` puts it on the server, Settings offers it for download, and the app
-updates itself from there.
+updates itself from there. A bar at the bottom also opens the server's Books and Tube in their own tabs (each can be
+turned off).
 
 ## Technologies
 

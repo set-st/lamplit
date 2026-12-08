@@ -1,6 +1,7 @@
 package io.github.setst.movies
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType
@@ -8,6 +9,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -17,7 +19,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import javax.net.ssl.SSLException
 
-/** The server address: asked for on the first start, later from the Menu key, the page's Settings, the error screen
+/** The server address and the tabs at the bottom. The address is asked for on the first start, later from the Menu key, the page's Settings, the error screen
  *  or the Back dialog. Before saving, the address is checked (api/ping of the media service): a missing "movies/"
  *  or https on a plain-http server is put right by itself; anything else is explained, and "Save anyway" keeps it. */
 class SettingsActivity : Activity() {
@@ -129,6 +131,36 @@ class SettingsActivity : Activity() {
             override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
             override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
         })
+
+        // tabs at the bottom of the main screen: on and off at once (at least one stays on)
+        val tabsTitle = TextView(this)
+        tabsTitle.text = getString(R.string.tabs_title)
+        tabsTitle.textSize = 20f
+        tabsTitle.setTextColor(Color.WHITE)
+        tabsTitle.setPadding(0, (28 * d).toInt(), 0, 0)
+        box.addView(tabsTitle)
+        val tabsHelp = TextView(this)
+        tabsHelp.text = getString(R.string.tabs_help)
+        tabsHelp.textSize = 15f
+        tabsHelp.setTextColor(Color.rgb(170, 170, 170))
+        tabsHelp.setPadding(0, (8 * d).toInt(), 0, (4 * d).toInt())
+        box.addView(tabsHelp)
+        val keys = listOf("movies" to R.string.tab_movies, "books" to R.string.tab_books, "tube" to R.string.tab_tube)
+        val boxes = ArrayList<CheckBox>()
+        for ((key, label) in keys) {
+            val cb = CheckBox(this)
+            cb.text = getString(label)
+            cb.textSize = 18f
+            cb.setTextColor(Color.WHITE)
+            cb.buttonTintList = ColorStateList.valueOf(Color.rgb(62, 166, 255))
+            cb.isChecked = Prefs.tab(this, key)
+            cb.setOnCheckedChangeListener { v, on ->
+                if (!on && boxes.none { it.isChecked }) { v.isChecked = true; return@setOnCheckedChangeListener }
+                Prefs.setTab(this, key, on)
+            }
+            boxes.add(cb)
+            box.addView(cb)
+        }
 
         val scroll = ScrollView(this)
         scroll.setBackgroundColor(Color.rgb(15, 15, 15))

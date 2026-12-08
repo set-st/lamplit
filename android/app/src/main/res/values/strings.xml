@@ -23,4 +23,9 @@
     <string name="timeout">The page did not open in 30 seconds.</string>
     <string name="exit">Exit</string>
     <string name="exit_q">Leave the app?</string>
+    <string name="tab_movies">Movies</string>
+    <string name="tab_books">Books</string>
+    <string name="tab_tube">Tube</string>
+    <string name="tabs_title">Tabs at the bottom</string>
+    <string name="tabs_help">Books and Tube open from the same server: the address above with books/ and tube/ instead of movies/.</string>
 </resources>
