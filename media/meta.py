@@ -21,6 +21,7 @@ CREATE INDEX IF NOT EXISTS people_name ON people(name);
 CREATE TABLE IF NOT EXISTS credits(fid TEXT, pid INTEGER, job TEXT, role TEXT DEFAULT '', ord INTEGER DEFAULT 0);
 CREATE INDEX IF NOT EXISTS credits_fid ON credits(fid);
 CREATE INDEX IF NOT EXISTS credits_pid ON credits(pid);
+CREATE TABLE IF NOT EXISTS meta_link(fid TEXT PRIMARY KEY, main TEXT);
 ''')
 
 if 'lang' not in [r[1] for r in lib._db.execute('PRAGMA table_info(meta)')]:
@@ -34,13 +35,99 @@ ART = os.path.join(lib.DATA, 'art')
 ART_SIZE = {'poster': 'w342', 'backdrop': 'w1280'}
 
 CACHE = {}                 # fid -> meta row as a dict (all of them: a few thousand at most), for cards and search
+# Other copies of a movie (versions, see _part_map) keep no description of their own: they point to the file that holds
+# it, the first file of the best copy (meta_link). CACHE has them too, as a copy of that row under their own fid.
+LINK = {}                  # fid -> fid holding its description
 
 
 def _load():
     with _lock:
         CACHE.clear()
+        LINK.clear()
         for r in lib.q('SELECT * FROM meta'):
             CACHE[r['fid']] = _row(r)
+        for r in lib.q('SELECT fid, main FROM meta_link'):
+            if r['main'] in CACHE and r['fid'] not in CACHE:
+                LINK[r['fid']] = r['main']
+                CACHE[r['fid']] = dict(CACHE[r['main']], fid=r['fid'])
+            else:
+                lib.ex('DELETE FROM meta_link WHERE fid=?', (r['fid'],))
+
+
+def src(fid):
+    """The file whose row holds this file's description (itself, or the main copy of the movie)."""
+    return LINK.get(fid, fid)
+
+
+def _ident(m):
+    return m['tmdb'] or (m['title'].casefold(), m['year'])
+
+
+def _views(main):
+    """Refresh the CACHE copies of the files linked to main."""
+    for f, m in list(LINK.items()):
+        if m == main:
+            CACHE[f] = dict(CACHE[main], fid=f)
+
+
+def _link(fid, main):
+    """fid drops its own description and shares main's."""
+    lib.ex('DELETE FROM meta WHERE fid=?', (fid,))
+    lib.ex('DELETE FROM credits WHERE fid=?', (fid,))
+    lib.ex('INSERT OR REPLACE INTO meta_link(fid, main) VALUES(?,?)', (fid, main))
+    LINK[fid] = main
+    CACHE[fid] = dict(CACHE[main], fid=fid)
+
+
+def _unlink(fid):
+    lib.ex('DELETE FROM meta_link WHERE fid=?', (fid,))
+    LINK.pop(fid, None)
+
+
+def _promote(old, new):
+    """Move the description held by old to new (one of its linked files); old's other links follow."""
+    _unlink(new)
+    lib.ex('DELETE FROM meta WHERE fid=?', (new,))
+    lib.ex('DELETE FROM credits WHERE fid=?', (new,))
+    lib.ex('UPDATE meta SET fid=? WHERE fid=?', (new, old))
+    lib.ex('UPDATE credits SET fid=? WHERE fid=?', (new, old))
+    lib.ex('UPDATE meta_link SET main=? WHERE main=?', (new, old))
+    for f, m in list(LINK.items()):
+        if m == old:
+            LINK[f] = new
+    CACHE[new] = dict(CACHE[old], fid=new)
+    CACHE.pop(old, None)
+
+
+def link_versions():
+    """Copies of one movie share one description: it stays with the first file of the best copy, the other copies'
+    own rows go (parts of one copy keep theirs: each is a file of its own, like an episode). Run after anything that
+    changes descriptions or files."""
+    pm = _part_map()
+    n = 0
+    with _lock, lib._db_lock:
+        for key, vl in pm['vers'].items():
+            main = vl[0][0]
+            if main not in CACHE:
+                continue
+            if main in LINK:                         # a better copy turned up: the description moves to it
+                old = LINK[main]
+                _promote(old, main)
+                if old in pm['map']:
+                    _link(old, main)
+                n += 1
+            for u in vl[1:]:
+                for f in u:
+                    if LINK.get(f) != main and f in CACHE and _ident(CACHE[f]) == _ident(CACHE[main]):
+                        if f not in LINK:
+                            for g, m in list(LINK.items()):   # files that pointed to f now point to main
+                                if m == f:
+                                    _link(g, main)
+                        _link(f, main)
+                        n += 1
+        if n:
+            lib.ex('DELETE FROM people WHERE id NOT IN (SELECT pid FROM credits)')
+    return n
 
 
 def _row(r):
@@ -55,11 +142,11 @@ def get(fid):
 
 def credits(fid):
     return [dict(r) for r in lib.q('SELECT c.job, c.role, c.ord, p.id, p.name, p.tmdb FROM credits c JOIN people p ON p.id=c.pid '
-                                   'WHERE c.fid=? ORDER BY c.job DESC, c.ord', (fid,))]
+                                   'WHERE c.fid=? ORDER BY c.job DESC, c.ord', (src(fid),))]
 
 
 def names_of(fid):
-    return ' '.join(r['name'] for r in lib.q('SELECT p.name FROM credits c JOIN people p ON p.id=c.pid WHERE c.fid=?', (fid,)))
+    return ' '.join(r['name'] for r in lib.q('SELECT p.name FROM credits c JOIN people p ON p.id=c.pid WHERE c.fid=?', (src(fid),)))
 
 
 # ---------------------------------------------------------------- display
@@ -164,10 +251,8 @@ def purge(fids):
     """Forget the descriptions of these (gone) files."""
     with _lock, lib._db_lock:
         for f in fids:
-            lib.ex('DELETE FROM meta WHERE fid=?', (f,))
-            lib.ex('DELETE FROM credits WHERE fid=?', (f,))
+            _drop(f)
             lib.ex('DELETE FROM tails WHERE fid=?', (f,))
-            CACHE.pop(f, None)
         _ver[0] += 1
         lib.ex('DELETE FROM people WHERE id NOT IN (SELECT pid FROM credits)')
 
@@ -181,6 +266,13 @@ def save(fid, d):
            int(d.get('season') or 0), int(d.get('episode') or 0), (d.get('ep_title') or '').strip(), int(d.get('tmdb') or 0), time.time(),
            d.get('lang') or '', _imgpath(d.get('poster')), _imgpath(d.get('backdrop')))
     with _lock, lib._db_lock:
+        if fid in LINK:          # a copy of a movie: the shared description, unless it now says another movie
+            mn = LINK[fid]
+            if row[1] == 'movie' and (row[11] or (row[2].casefold(), row[4])) == _ident(CACHE[mn]):
+                fid = mn
+                row = (mn,) + row[1:]
+            else:
+                _unlink(fid)
         lib.ex('INSERT OR REPLACE INTO meta(fid,kind,title,otitle,year,genres,overview,show,season,episode,ep_title,tmdb,updated,lang,poster,backdrop) '
                'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', row)
         lib.ex('DELETE FROM credits WHERE fid=?', (fid,))
@@ -191,16 +283,32 @@ def save(fid, d):
                            (fid, _person(p['name'], int(p.get('tmdb') or 0)), job, (p.get('role') or '').strip(), k))
         lib.ex('DELETE FROM people WHERE id NOT IN (SELECT pid FROM credits)')
         CACHE[fid] = _row(lib.q1('SELECT * FROM meta WHERE fid=?', (fid,)))
+        _views(fid)
         _ver[0] += 1
+    link_versions()
+
+
+def _drop(fid):
+    """This file loses its description; the copies sharing it keep it (it moves to one of them)."""
+    if fid in LINK:
+        _unlink(fid)
+    else:
+        deps = [f for f, m in LINK.items() if m == fid]
+        if deps:
+            live = {r['id'] for r in lib.q('SELECT id FROM files WHERE id IN (%s)' % ','.join('?' * len(deps)), deps)}
+            _promote(fid, sorted(deps, key=lambda f: f not in live)[0])
+        else:
+            lib.ex('DELETE FROM meta WHERE fid=?', (fid,))
+            lib.ex('DELETE FROM credits WHERE fid=?', (fid,))
+    CACHE.pop(fid, None)
 
 
 def remove(fid):
     with _lock, lib._db_lock:
-        lib.ex('DELETE FROM meta WHERE fid=?', (fid,))
-        lib.ex('DELETE FROM credits WHERE fid=?', (fid,))
+        _drop(fid)
         lib.ex('DELETE FROM people WHERE id NOT IN (SELECT pid FROM credits)')
-        CACHE.pop(fid, None)
         _ver[0] += 1
+    link_versions()
 
 
 def form_of(fid):
@@ -410,6 +518,14 @@ def on_scan(moves, added):
                     lib.ex('UPDATE credits SET fid=? WHERE fid=?', (b, a))
                 if a in CACHE:
                     CACHE[b] = dict(CACHE.pop(a), fid=b)
+                if a in LINK:
+                    lib.ex('UPDATE meta_link SET fid=? WHERE fid=?', (b, a))
+                    LINK[b] = LINK.pop(a)
+                lib.ex('UPDATE meta_link SET main=? WHERE main=?', (b, a))
+                for f, m in list(LINK.items()):
+                    if m == a:
+                        LINK[f] = b
+    link_versions()
     if added:
         threading.Thread(target=describe_new, args=(added,), daemon=True).start()
 
@@ -594,4 +710,5 @@ def all_genres():
 
 
 _load()
+threading.Thread(target=link_versions, daemon=True).start()
 lib.ON_SCAN.append(on_scan)

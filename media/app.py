@@ -1173,7 +1173,16 @@ def poster_over(fid, series=False):
     return '<img class="pso" src="%s" alt="" loading="lazy">' % u if u else ''
 
 
-def file_card(s, f, sub='', sub_html=None):
+def part_title(s, f):
+    """The title of a file; for a movie in several files, with which part it is ("Shogun · part 2/8")."""
+    t = meta.display_title(f)
+    pts = meta.parts(f['id'])
+    if len(pts) > 1 and f['id'] in pts:
+        t += ' · %s/%d' % (T(s, 'part_t') % (pts.index(f['id']) + 1), len(pts))
+    return t
+
+
+def file_card(s, f, sub='', sub_html=None, whole=False):
     pos = POS().get(f['id']) or {}
     watched = pos.get('w')
     pct = int(100 * pos['p'] / f['dur']) if pos.get('p') and f['dur'] and not watched else 0
@@ -1188,7 +1197,7 @@ def file_card(s, f, sub='', sub_html=None):
         '<i class="pg"><i style="width:%d%%"></i></i>' % pct if pct else '',
         '<span class="wd">&#10003;</span>' if watched else '',
         '<span class="vers" title="%s">%s%d</span>' % (T(s, 'copies_t') % nv, ICON['copies'], nv) if nv > 1 else '',
-        P, f['id'], esc(meta.display_title(f)), sub_html if sub_html is not None else esc(sub))
+        P, f['id'], esc(meta.display_title(f) if whole else part_title(s, f)), sub_html if sub_html is not None else esc(sub))
 
 
 FAN = 4          # defaults of a profile's folder fan: posters at most, degrees between the outer cards
@@ -1384,7 +1393,7 @@ def p_search(h, s, qs):
         names = {r['fid']: r['n'].casefold() for r in lib.q('SELECT c.fid, group_concat(p.name, \' \') n FROM credits c '
                                                              'JOIN people p ON p.id=c.pid GROUP BY c.fid')}
         for r in lib.q('SELECT * FROM files'):
-            hay = r['path'].casefold().replace('.', ' ').replace('_', ' ') + ' ' + meta.search_text(r['id']) + ' ' + names.get(r['id'], '')
+            hay = r['path'].casefold().replace('.', ' ').replace('_', ' ') + ' ' + meta.search_text(r['id']) + ' ' + names.get(meta.src(r['id']), '')
             if all(w in hay for w in words):
                 res.append(r)
         ppl = [r for r in lib.q('SELECT * FROM people ORDER BY name') if all(w in r['name'].casefold() for w in words)][:40]
@@ -1588,7 +1597,7 @@ def item_card(s, it, files, lead=None):
         sub.append(T(s, 'n_vers') % it['nv'])
     if it['kind'] == 'tv':
         sub.insert(0, it['title'])
-    return file_card(s, f, ' · '.join(sub))
+    return file_card(s, f, ' · '.join(sub), whole=True)   # the movie as a whole: its parts are counted below the title
 
 
 def series_dirs(it):
@@ -2351,10 +2360,7 @@ def p_watch(h, s, i, qs):
     if (qs.get('t') or '').isdigit():        # switched here from another version of the movie: go on from there
         start = int(qs['t'])
     prev, nxt = siblings(f)
-    title = meta.display_title(f)
-    pts = meta.parts(f['id'])
-    if len(pts) > 1:                 # a movie in several files: which part this is
-        title += ' · %d/%d' % (pts.index(f['id']) + 1, len(pts))
+    title = part_title(s, f)
     mime = codec_mime(f)
 
     def lbl(x):
@@ -2699,7 +2705,7 @@ def activity_html(s):
             T(s, 'act_thumb'), T(s, 'left'), st['thumb_left'], 100 - 100 * st['thumb_left'] // tot))
     for a in play.activity():
         f = lib.q1('SELECT * FROM files WHERE id=?', (a['id'],))
-        name = meta.display_title(f) if f else a['id']
+        name = part_title(s, f) if f else a['id']
         rows.append('<div class="ar"><a href="%swatch/%s"><b>%s</b></a><small>%s %dp · %s / %s%s</small><span class="pb"><i style="width:%d%%"></i></span></div>' % (
             P, a['id'], esc(name), T(s, 'act_tr'), a['q'], fmt_dur(a['done'] * play.SEG), fmt_dur(a['total'] * play.SEG),
             ((' · ' + T(s, 'act_paused')) if a['paused'] else '') +
