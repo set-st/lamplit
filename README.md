@@ -144,6 +144,8 @@ Books only, without the panel:
 docker compose up -d --build proxy reader fb2-converter
 ```
 
+Afterwards `tools/manage.sh` shows what runs and restarts, rebuilds or deploys updates ([Control panel](#control-panel)).
+
 ## Adding books
 
 Put files into `books/` as `Author/Title.epub` (`.epub`, `.pdf`, `.fb2`, `.fb2.zip` are supported):
@@ -223,6 +225,58 @@ Defaults, fonts and themes are at the top of `reader/app.py` (`SPEC`, `FONTS`, `
   `docker compose --profile panel up -d --build browservice`, then open `http://<server>:8080/`
   and add it to the home screen. While Browservice is off, `/` redirects to the library.
 
+## Control panel
+
+`tools/manage.sh` is a text-mode control panel for the server (bash and docker compose only, works over ssh). Without
+arguments it shows the services (● running, ○ not created, optional ones marked), what the pages answer through nginx
+and the VNC port, and a menu; a key picks an action, services are picked by number (`1 3`, `a` = all running).
+
+```
+╭─ Services · server · main@f56ff1c ───────────────────────────────────────────╮
+│ ● certbot         Up 5 hours                                                 │
+│ ● fb2-converter   Up 5 days                                                  │
+│ ● media           Up 3 minutes                                               │
+│ ● proxy           Up 5 hours                                                 │
+│ ● reader          Up 2 days                                                  │
+│ ● tube            Up 30 hours                                                │
+│ ● vnc-panel       Up 2 days                                                  │
+│ ○ browservice     not created (optional)                                     │
+│ ○ vnc-browser     not created (optional)                                     │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ ✔ Library         200 10 ms  http://127.0.0.1:8080/books/                    │
+│ ✔ Reader          302 1 ms  http://127.0.0.1:8080/                           │
+│ ✔ Movies          200 1 ms  http://127.0.0.1:8080/movies/api/ping            │
+│ ✔ Tube            302 1 ms  http://127.0.0.1:8080/tube/                      │
+│ ✔ VNC panel       port 5900 open                                             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─ Actions ────────────────────────────────────────────────────────────────────╮
+│ 1 refresh            5 rebuild image…        9 Android APK                   │
+│ 2 start all          6 deploy from git       0 quit                          │
+│ 3 restart…           7 logs…                                                 │
+│ 4 stop…              8 follow logs… (Ctrl+C back)                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+```
+
+- **restart** — enough after editing code that is mounted (`reader/`, `tube/`, `media/`, `fb2c/`); `proxy` is recreated
+  rather than reloaded, because the nginx files are mounted one by one;
+- **rebuild image** — `build` + `up -d --force-recreate`, after a Dockerfile change;
+- **deploy from git** — `git fetch`, the list of new commits and a plan from the changed files: a restart for mounted
+  code, a rebuild for a changed Dockerfile or `vnc/`, a recreated proxy for `nginx/`, `up -d` for
+  `docker-compose.yml`, a reminder to fetch the APK for `android/`; optional services only when they run. After
+  "y" it pulls (`--ff-only`; local commits not on the remote stop it), applies the plan and shows the status;
+- **logs** (in `less`) and **follow logs** (Ctrl+C returns to the menu); **Android APK** runs `tools/fetch-android-apk.sh`.
+
+The same without the menu, for scripts and cron:
+
+```sh
+tools/manage.sh status                 # services and checks, once
+tools/manage.sh check                  # page checks only
+tools/manage.sh restart media tube
+tools/manage.sh rebuild media
+tools/manage.sh deploy -y              # pull and apply without asking
+tools/manage.sh logs media 200
+```
+
 ## Useful commands
 
 ```sh
@@ -239,6 +293,7 @@ use `--force-recreate` rather than `nginx -s reload`.
 
 ## Tools
 
+- `tools/manage.sh` — the control panel: status, start, restart, rebuild, deploy from git, logs (see [Control panel](#control-panel)).
 - `tools/fix_epub_notes.py` — repairs EPUBs (usually converted from FB2) whose footnote links lead
   nowhere: the notes are stored as plain text "1. … 2. …" without anchors. Without `--write` it only checks.
   Needs only Python 3 on the server; the original is saved to `backup/`:

@@ -144,6 +144,8 @@ docker compose up -d --build
 docker compose up -d --build proxy reader fb2-converter
 ```
 
+Далі `tools/manage.sh` показує, що працює, і перезапускає, перебудовує чи розгортає оновлення ([Панель керування](#панель-керування)).
+
 ## Додавання книг
 
 Кладіть файли в `books/` за схемою `Автор/Назва.epub` (підтримуються `.epub`, `.pdf`, `.fb2`, `.fb2.zip`):
@@ -223,6 +225,58 @@ scp "Книга.fb2" user@server:light-book-reader/books/"Ім'я Автора"/
   `docker compose --profile panel up -d --build browservice`, потім відкрийте `http://<сервер>:8080/`
   і додайте на екран «Додому». Поки Browservice вимкнено, `/` перенаправляє до бібліотеки.
 
+## Панель керування
+
+`tools/manage.sh` — текстова панель керування сервером (лише bash і docker compose, працює через ssh). Без аргументів
+показує сервіси (● працює, ○ не створено, необов'язкові позначено), що відповідають сторінки через nginx і порт VNC,
+та меню; дія обирається клавішею, сервіси — номерами (`1 3`, `a` = усі, що працюють).
+
+```
+╭─ Services · server · main@f56ff1c ───────────────────────────────────────────╮
+│ ● certbot         Up 5 hours                                                 │
+│ ● fb2-converter   Up 5 days                                                  │
+│ ● media           Up 3 minutes                                               │
+│ ● proxy           Up 5 hours                                                 │
+│ ● reader          Up 2 days                                                  │
+│ ● tube            Up 30 hours                                                │
+│ ● vnc-panel       Up 2 days                                                  │
+│ ○ browservice     not created (optional)                                     │
+│ ○ vnc-browser     not created (optional)                                     │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ ✔ Library         200 10 ms  http://127.0.0.1:8080/books/                    │
+│ ✔ Reader          302 1 ms  http://127.0.0.1:8080/                           │
+│ ✔ Movies          200 1 ms  http://127.0.0.1:8080/movies/api/ping            │
+│ ✔ Tube            302 1 ms  http://127.0.0.1:8080/tube/                      │
+│ ✔ VNC panel       port 5900 open                                             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─ Actions ────────────────────────────────────────────────────────────────────╮
+│ 1 refresh            5 rebuild image…        9 Android APK                   │
+│ 2 start all          6 deploy from git       0 quit                          │
+│ 3 restart…           7 logs…                                                 │
+│ 4 stop…              8 follow logs… (Ctrl+C back)                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+```
+
+- **restart** — досить після редагування змонтованого коду (`reader/`, `tube/`, `media/`, `fb2c/`); `proxy`
+  перестворюється, а не перезавантажується, бо файли nginx змонтовані поодинці;
+- **rebuild image** — `build` + `up -d --force-recreate`, після зміни Dockerfile;
+- **deploy from git** — `git fetch`, список нових комітів і план за зміненими файлами: перезапуск для змонтованого
+  коду, перебудова для зміненого Dockerfile чи `vnc/`, перестворений proxy для `nginx/`, `up -d` для
+  `docker-compose.yml`, нагадування завантажити APK для `android/`; необов'язкові сервіси — лише коли працюють. Після
+  «y» робить pull (`--ff-only`; локальні коміти, яких немає на сервері git, його зупиняють), виконує план і показує стан;
+- **logs** (у `less`) і **follow logs** (Ctrl+C повертає в меню); **Android APK** запускає `tools/fetch-android-apk.sh`.
+
+Те саме без меню, для скриптів і cron:
+
+```sh
+tools/manage.sh status                 # сервіси й перевірки, один раз
+tools/manage.sh check                  # лише перевірки сторінок
+tools/manage.sh restart media tube
+tools/manage.sh rebuild media
+tools/manage.sh deploy -y              # pull і застосувати без запитань
+tools/manage.sh logs media 200
+```
+
 ## Корисні команди
 
 ```sh
@@ -239,6 +293,7 @@ docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -
 
 ## Утиліти
 
+- `tools/manage.sh` — панель керування: стан, запуск, перезапуск, перебудова, розгортання з git, журнали (див. [Панель керування](#панель-керування)).
 - `tools/fix_epub_notes.py` — виправляє EPUB (зазвичай сконвертовані з FB2), у яких посилання виносок
   ведуть у нікуди: примітки зберігаються суцільним текстом «1. … 2. …» без якорів. Без `--write` лише перевіряє.
   Потрібен лише Python 3 на сервері; оригінал зберігається в `backup/`:
