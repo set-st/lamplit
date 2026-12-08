@@ -55,9 +55,9 @@ def fmt_total(sec):
 ENV.filters.update(dur=fmt_dur, total=fmt_total, alb=lambda t: lib.clean_album(t))
 
 
-def page(name, title, nav, **ctx):
+def page(tpl, title, nav, **ctx):
     s = REQ.s
-    return ENV.get_template(name).render(title=title, nav=nav, lg=s['lg'], s=s, nav_items=NAV, **ctx)
+    return ENV.get_template(tpl).render(title=title, nav=nav, lg=s['lg'], s=s, nav_items=NAV, **ctx)
 
 
 NAV = (('home', ''), ('artists', 'artists'), ('albums', 'albums'), ('songs', 'songs'), ('genres', 'genres'))
