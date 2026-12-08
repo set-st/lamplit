@@ -56,15 +56,25 @@ Everything runs with one command via Docker Compose on a home Linux server.
   the watch history go through your account. Without cookies, or when they expire, everything works locally as before.
 
 **Movies** (`/movies/`): your own movie and TV folders for the same browsers ([how it works](docs/movies.md))
-- the folders of your disks with 2×2 collages and a preview frame from the middle of each video, picked to be neither
-  too dark nor too bright; readable names from file names, episode badges, natural sorting;
-- descriptions per video or series (title, year, genres, overview, cast) typed in or filled from TMDB on request
-  (GuessIt reads the file name for the search), with pages of a person and a genre;
-- the original file when the browser can play it, otherwise on-demand HLS transcoding to 1080p/720p/480p/360p
-  (Intel GPU via VA-API, CPU fallback) with instant seeking; audio track and subtitle choice;
+- the start page is a catalogue of everything described, with filters (text, movies/series, genre, year, watched)
+  and sorting, "continue watching" above it; tabs for collections, people, genres and years;
+- descriptions per video or series (title, year, genres, overview, cast with roles) typed in or filled from TMDB on
+  request (GuessIt reads the file name for the search); a list of what has no description yet;
+- a movie in several files (CD1…CD8) or in several copies (1080p and 720p) is one entry with a part list or a copy
+  picker; copies share one description and preview;
+- collections: franchises and themes by hand, found among your movies through TMDB collections and keywords;
+- people: photos, dates, biographies and filmographies from TMDB;
+- the interface in Ukrainian, English and Russian; titles, episode titles and summaries, biographies and character
+  names in the interface language — from TMDB or translated once (DeepL, Google) and correctable by hand;
+- Files: the folders of your disks with 2×2 collages and a preview frame from the middle of each video, folders named
+  by the series or movie they hold, natural sorting;
+- the original file when the browser can play it, otherwise on-demand HLS transcoding to the video's own size and
+  1080p/720p/480p/360p (Intel GPU via VA-API, CPU fallback) with instant seeking; audio track and subtitle choice;
 - "Open in a player" (Android chooser, VLC on iOS, an `.m3u` for computers), link and download;
-- profiles with positions, "continue watching", watched marks, autoplay of the next episode;
-- an [Android app](docs/android.md) for Android TV / Google TV (remote control) and phones, built on GitHub Actions.
+- profiles with positions, "continue watching", watched marks, autoplay of the next part or episode, birthdays;
+- a seasonal and holiday look of the search field, holiday shelves on the start page;
+- an [Android app](docs/android.md) for Android TV / Google TV (remote control) and phones: a full-screen WebView of
+  the same pages, signed and built on GitHub Actions, updating itself from the server.
 
 **Home Assistant panel for an old iPad**
 - `vnc-panel`: Chromium in kiosk mode on a virtual screen + a VNC server. The iPad connects with any VNC
@@ -157,7 +167,7 @@ scp "Book.fb2" user@server:light-book-reader/books/"Author Name"/
 | `vnc-panel` | 5900 | Chromium kiosk + TigerVNC for the Home Assistant panel |
 | `vnc-browser` | 5901 | optional: ordinary Chromium (tabs, address bar) over VNC, `browser` profile |
 | `tube` | (8095) | YouTube client — `tube/`, Python stdlib + yt-dlp + FFmpeg |
-| `media` | (8096) | local movie library — `media/`, Python stdlib + FFmpeg (VA-API) |
+| `media` | (8096) | local movie library — `media/`, Python stdlib + Jinja2 + GuessIt + FFmpeg (VA-API); [details](docs/movies.md) |
 | `browservice` | (8080) | optional image-based panel for old Safari, `panel` profile |
 
 Data (not part of the repository):
@@ -243,6 +253,19 @@ use `--force-recreate` rather than `nginx -s reload`.
   `certs/tls/https.conf` for nginx (port 443); the `certbot` service renews the certificate, nginx reloads every 12 h.
   `certs/` is not in git. The plain `http://…:8080` stays for old devices (an iPad on iOS 8).
 
+## Technologies
+
+| Layer | Used |
+|---|---|
+| Services | Python 3.12 on the standard library (`http.server`, threads, `urllib`, `sqlite3`) — no web framework; Pillow (book covers), yt-dlp (YouTube), Jinja2 and GuessIt (Movies) |
+| Media | FFmpeg / ffprobe: preview frames, HLS transcoding on demand, Intel VA-API hardware encoding; hls.js in browsers without native HLS |
+| Storage | SQLite (Movies), JSON files (profiles, positions, reading progress), plain folders for books and videos |
+| Browser side | server-rendered HTML, ES5 JavaScript and `-webkit-` CSS that run on iOS 8 Safari (iPad mini 1) as well as current browsers; no build step |
+| Old-device helpers | TigerVNC + Chromium kiosk (Home Assistant panel), [Browservice](https://github.com/ttalvitie/browservice) (pages as images), [fb2converter](https://github.com/rupor-github/fb2converter) (FB2 → EPUB) |
+| External data | TMDB API (movie descriptions), DeepL API Free / Google Translate (translations), YouTube through yt-dlp |
+| Delivery | Docker Compose, nginx 1.27 as the single entry point, Let's Encrypt certificates (certbot with Cloudflare DNS) |
+| Android | [Movies app](docs/android.md): Kotlin + WebView for Android TV / Google TV and phones, minSdk 21, built and signed by GitHub Actions |
+
 ## Security
 
 There is no authentication: the services are meant for a home network. Do not expose ports 8080, 5900 and 5901
@@ -259,4 +282,7 @@ Not included in the repository; downloaded when the Docker images are built:
 - [Browservice](https://github.com/ttalvitie/browservice) — MIT;
 - [fb2converter](https://github.com/rupor-github/fb2converter) — GPL-3.0;
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) — Unlicense; [FFmpeg](https://ffmpeg.org/) — LGPL/GPL; [Deno](https://deno.com/) — MIT; [hls.js](https://github.com/video-dev/hls.js) 1.7.4 — Apache-2.0 (`tube/vendor/`);
+- [Jinja2](https://jinja.palletsprojects.com/) — BSD-3-Clause; [GuessIt](https://github.com/guessit-io/guessit) — LGPL-3.0 (Movies);
 - Chromium, TigerVNC, nginx, Pillow — from official Debian/Alpine/PyPI images and packages.
+
+Movie descriptions, posters and photos come from [TMDB](https://www.themoviedb.org/); this product uses the TMDB API but is not endorsed or certified by TMDB.

@@ -63,6 +63,8 @@ The screenshots show the author's own library; posters, photos and descriptions 
 - [Routes](#routes)
 - [Configuration](#configuration)
 - [Data](#data)
+- [Android app](#android-app)
+- [Technologies](#technologies)
 - [Limitations](#limitations)
 
 ## What it does
@@ -548,6 +550,30 @@ Without Intel graphics remove the `devices:` lines of the `media` service; it th
 `media-data/`: `config.json` (sources, exclusions, cache folder and limits), `media.db` (SQLite: files, folders, descriptions and collections),
 `thumbs/`, `art/` (TMDB posters and backdrops), `cache/` (HLS segments), `subs/`, `profiles.json`, `users/`. Worth a backup: `config.json`, `profiles.json`,
 `users/`, `media.db` (descriptions); everything else is rebuilt.
+
+## Android app
+
+`android/` holds a small app for Android TV / Google TV and phones ([details](android.md)). It opens this service's
+page in a full-screen WebView, so every feature here is there too and the app needs no update when the service
+changes. On a TV the page switches to TV mode: bigger controls, a focus frame moved by the remote, Back and Menu keys,
+playback in the built-in player or a chosen external one (with the resume position). The app checks the server
+address before saving it and shows a "Cannot open" screen instead of a black one. GitHub Actions builds a signed APK
+on every change; `tools/fetch-android-apk.sh` puts it on the server, Settings offers it for download, and the app
+updates itself from there.
+
+## Technologies
+
+| Part | What |
+|---|---|
+| Server | Python 3.12, standard library only for the web part (`http.server.ThreadingHTTPServer`, threads, `urllib`), no framework |
+| Pages | Jinja2 3.1 templates with autoescape (`media/templates/`), texts in Ukrainian, English and Russian (`texts.py`) |
+| Data | SQLite in WAL mode (`media.db`): files, folders, descriptions, people, collections, translations; JSON files for profiles and positions |
+| Video | FFmpeg and ffprobe: analysis, preview frames, HLS transcoding on demand (MPEG-TS segments), Intel VA-API hardware encoding (`i965` / `iHD` drivers), software x264 otherwise |
+| Browser side | plain ES5 JavaScript and CSS with `-webkit-` prefixes, so iOS 8 Safari works; [hls.js](https://github.com/video-dev/hls.js) where the browser has no native HLS; styles and scripts cached by content hash, pages gzipped |
+| Descriptions | [TMDB API](https://developer.themoviedb.org/) (on request; posters, backdrops and photos kept locally); [GuessIt](https://github.com/guessit-io/guessit) for titles, years and episodes from file names |
+| Translations | [DeepL API](https://www.deepl.com/pro-api) Free (biographies, character names, episode texts, titles), Google Translate's free endpoints when there is no key or the limit is used up |
+| Packaging | Docker (`python:3.12-slim` + ffmpeg + VA-API drivers, `tini`), nginx in front (`/movies/`, https with Let's Encrypt through Cloudflare DNS) |
+| Android | Kotlin, Android WebView, minSdk 21 / targetSdk 35, Gradle 8.10, built and signed on GitHub Actions |
 
 ## Limitations
 
