@@ -55,9 +55,19 @@ def fmt_total(sec):
 ENV.filters.update(dur=fmt_dur, total=fmt_total, alb=lambda t: lib.clean_album(t))
 
 
+def avatar(u, size=30):
+    return {'size': size, 'fs': int(size * 0.5), 'color': u['color'], 'ini': (u['name'] or '?')[:1].upper()}
+
+
 def page(tpl, title, nav, **ctx):
     s = REQ.s
-    return ENV.get_template(tpl).render(title=title, nav=nav, lg=s['lg'], s=s, nav_items=NAV, **ctx)
+    me = lib.q1('SELECT * FROM users WHERE id=?', (REQ.uid,))
+    return ENV.get_template(tpl).render(title=title, nav=nav, lg=s['lg'], s=s, nav_items=NAV, me=avatar(me), uid=REQ.uid, **ctx)
+
+
+def p_who(h, s, qs):
+    us = [dict(u, av=avatar(u, 96), on=u['id'] == REQ.uid) for u in lib.users()]
+    return page('who.html', T(s, 'who'), 'who', users=us, manage=qs.get('m') == '1', can_del=len(us) > 1)
 
 
 NAV = (('home', ''), ('artists', 'artists'), ('albums', 'albums'), ('songs', 'songs'), ('genres', 'genres'))
@@ -365,8 +375,6 @@ class H(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         for k, v in headers.items():
             self.send_header(k, v)
-        if getattr(REQ, 'newcid', None):
-            self.send_header('Set-Cookie', 'mc=%s; Path=%s; Max-Age=315360000; SameSite=Lax' % (REQ.cid, P))
         self.end_headers()
         if self.command != 'HEAD':
             self.wfile.write(body)
@@ -376,10 +384,11 @@ class H(BaseHTTPRequestHandler):
         p = urllib.parse.unquote(u.path)
         if not p.startswith(P):
             raise R(302, b'', headers={'Location': P})
-        c = cookies(self).get('mc', '')
-        REQ.newcid = not re.match(r'^\w{16}$', c)
-        REQ.cid = secrets.token_hex(8) if REQ.newcid else c
         REQ.s = settings(self)
+        uid = cookies(self).get('mp', '')                   # the profile (as Movies' "mu")
+        if not lib.q1('SELECT 1 FROM users WHERE id=?', (uid,)):
+            uid = lib.ensure_user(T(REQ.s, 'listener'))
+        REQ.cid = REQ.uid = uid
         return p[len(P):], {k: v[-1] for k, v in urllib.parse.parse_qs(u.query).items()}
 
     def do_HEAD(self):
@@ -410,7 +419,7 @@ class H(BaseHTTPRequestHandler):
     def html(self, h):
         if h is None:
             raise R(404, page('base.html', '404', '', missing=True))
-        if self.headers.get('X-Pjax'):          # the page swaps only its main part (the player keeps playing)
+        if self.headers.get('X-Pjax') and 'id="whos"' not in h:          # the page swaps only its main part (the player keeps playing)
             m = re.search(r'<!--M-->(.*)<!--/M-->', h, re.S)
             t = re.search(r'<title>(.*?)</title>', h, re.S)
             nv = re.search(r'<body data-nav="([^"]*)"', h)
@@ -425,6 +434,13 @@ class H(BaseHTTPRequestHandler):
         s = REQ.s
         if p == '':
             self.html(p_home(self, s, qs))
+        if p == 'who':
+            self.html(p_who(self, s, qs))
+        if p == 'api/use':
+            uid = qs.get('u', '')
+            if lib.q1('SELECT 1 FROM users WHERE id=?', (uid,)):
+                raise R(303, b'', headers={'Location': P, 'Set-Cookie': 'mp=%s; Path=%s; Max-Age=315360000; SameSite=Lax' % (uid, P)})
+            raise R(303, b'', headers={'Location': P + 'who'})
         if p in ('albums', 'artists', 'songs', 'genres', 'search', 'settings'):
             self.html({'albums': p_albums, 'artists': p_artists, 'songs': p_songs, 'genres': p_genres, 'search': p_search,
                        'settings': p_settings}[p](self, s, qs))
@@ -510,6 +526,16 @@ class H(BaseHTTPRequestHandler):
             if re.match(r'^\w{12}$', tid) and lib.q1('SELECT 1 FROM tracks WHERE id=?', (tid,)):
                 lib.ex('INSERT INTO plays(cid, track_id, ts) VALUES (?,?,?)', (REQ.cid, tid, time.time()))
             self.jsn({'ok': 1})
+        if p == 'api/profile':
+            a, uid, name = f.get('a'), f.get('u', ''), (f.get('name') or '').strip()[:40]
+            if a == 'add' and name:
+                lib.add_user(name)
+            elif a == 'ren' and name:
+                lib.ex('UPDATE users SET name=? WHERE id=?', (name, uid))
+            elif a == 'del' and len(lib.users()) > 1:
+                lib.ex('DELETE FROM users WHERE id=?', (uid,))
+                lib.ex('DELETE FROM plays WHERE cid=?', (uid,))
+            raise R(303, b'', headers={'Location': P + 'who?m=1'})
         if p == 'settings':
             hdr = {'Location': P + 'settings'}
             if f.get('lg') in LANGS:

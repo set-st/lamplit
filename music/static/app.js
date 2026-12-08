@@ -19,10 +19,10 @@ function store(k,v){try{localStorage[k]=JSON.stringify(v)}catch(e){}}
 function load(k){try{return JSON.parse(localStorage[k]||'null')}catch(e){return null}}
 
 /* ================================================================ the queue */
-var Q=load('mq')||{list:[],order:[],pos:0,shuf:false,rep:0,t:0};
+var QK='mq-'+D.U,Q=load(QK)||load('mq')||{list:[],order:[],pos:0,shuf:false,rep:0,t:0};   /* per profile */
 var canFlac=!!(au.canPlayType&&au.canPlayType('audio/flac').replace(/no/,''));
 function cur(){return Q.list[Q.order[Q.pos]]}
-function save(){Q.t=au.currentTime||Q.t||0;store('mq',Q)}
+function save(){Q.t=au.currentTime||Q.t||0;store(QK,Q)}
 function shuffled(n,first){var a=[],i;for(i=0;i<n;i++)if(i!==first)a.push(i);
  for(i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),x=a[i];a[i]=a[j];a[j]=x}
  if(first!=null&&first>=0)a.unshift(first);return a}
@@ -144,7 +144,7 @@ document.addEventListener('click',function(e){
   if(a.getAttribute('data-mix')){e.preventDefault();playList(api('mix=1'),0);return}
   if(a.getAttribute('data-u')&&closest(a,'more')){e.preventDefault();more(a);return}
   var h=a.getAttribute('href');
-  if(h&&h.indexOf(P)==0&&!a.target&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&h.indexOf('/stream/')<0&&h.indexOf('/settings')<0){e.preventDefault();npClose();nav(h,true)}
+  if(h&&h.indexOf(P)==0&&!a.target&&!a.getAttribute('data-full')&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&h.indexOf('/stream/')<0&&h.indexOf('/settings')<0){e.preventDefault();npClose();nav(h,true)}
   return}
  var tr=closest(n,'tr');if(tr&&closest(tr,'tl')&&closest(tr,'tl').parentNode.id!='npqueue'){
   var l=listOf(tr);if(l)playList(l,+tr.getAttribute('data-i'))}

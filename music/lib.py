@@ -63,6 +63,7 @@ def init():
     CREATE TABLE IF NOT EXISTS bios(artist_id TEXT, lang TEXT, text TEXT, url TEXT, PRIMARY KEY(artist_id, lang));
     CREATE TABLE IF NOT EXISTS lyrics(track_id TEXT PRIMARY KEY, synced TEXT, plain TEXT, src TEXT, tried REAL);
     CREATE TABLE IF NOT EXISTS plays(cid TEXT, track_id TEXT, ts REAL);
+    CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT, color TEXT, ord INTEGER);
     CREATE INDEX IF NOT EXISTS p_cid ON plays(cid, ts);
     CREATE INDEX IF NOT EXISTS p_track ON plays(track_id);
     ''')
@@ -533,3 +534,30 @@ def scanner_loop():
     while True:
         scan()
         time.sleep(max(0.25, RESCAN_HOURS) * 3600)
+
+
+# ---------------------------------------------------------------- profiles (as in Movies: a name and a colour)
+COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#00897b', '#6d4c41', '#3949ab']
+
+
+def users():
+    return q('SELECT * FROM users ORDER BY ord, id')
+
+
+def add_user(name):
+    used = {u['color'] for u in users()}
+    n = len(used)
+    color = next((c for c in COLORS if c not in used), COLORS[n % len(COLORS)])
+    uid = 'p%d' % int(time.time() * 1000)
+    ex('INSERT INTO users(id, name, color, ord) VALUES (?,?,?,?)', (uid, name[:40], color, n))
+    return uid
+
+
+def ensure_user(default_name):
+    """The first profile; plays made before profiles existed (a cookie per browser) become its own."""
+    us = users()
+    if us:
+        return us[0]['id']
+    uid = add_user(default_name)
+    ex('UPDATE plays SET cid=?', (uid,))
+    return uid

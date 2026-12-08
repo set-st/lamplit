@@ -20,8 +20,10 @@ browser down to iOS 8 Safari, and a tab of the [Android app](android.md).
 - **Now playing**: a big cover, the queue, and the lyrics; synced lyrics follow the song line by line.
 - Lock screen / notification controls in browsers with the Media Session API; media keys of a remote or headset in
   the Android app (also from the Books and Tube tabs).
-- A song counts as played after 30 s or half of it; plays are kept per browser (a cookie) and feed "Recently played",
-  "Your artists", "Most played" and the mix.
+- **Profiles**, as in Movies: "Who is listening?" (the avatar in the header), add, rename, delete. A song counts as
+  played after 30 s or half of it; plays are kept per profile and feed "Recently played", "Your artists",
+  "Most played" and the mix; the queue is kept per profile too.
+- The header is the same as in Movies and Tube (sizes, icons, the search field, breakpoints).
 - Interface languages: Ukrainian, English, Russian (Settings).
 
 ## Where the metadata comes from
