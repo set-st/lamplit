@@ -1,0 +1,15 @@
+{# An artist: the photo, the Wikipedia summary, Play all / Shuffle, top songs, albums, albums with their songs. #}
+{% extends 'base.html' %}
+{% block body %}{% import 'parts/m.html' as m %}
+<div class="hero ar">
+ <div class="big round">{% if ar.pic %}<img src="{{ P }}art/ar/{{ ar.id }}.jpg" alt="">{% elif ar.alc %}<img src="{{ P }}art/al/{{ ar.alc }}.jpg" alt="">{% else %}<span class="ph h{{ (ar.id[:2]|int(0, 16)) % 6 }}">{{ m.ic('person') }}</span>{% endif %}</div>
+ <div class="info"><h1>{{ ar.name }}</h1>
+  <p class="muted">{{ ar.n_albums }} {{ t('n_albums') }} · {{ ar.n_tracks }} {{ t('n_songs') }}</p>
+  <p class="acts"><a class="btn red" href="#" data-artist="{{ ar.id }}">{{ m.ic('play') }}{{ t('play') }}</a><a class="btn" href="#" data-artist="{{ ar.id }}" data-shuffle="1">{{ m.ic('shuffle') }}{{ t('shuffle') }}</a></p>
+  {% if bio %}<p class="bio">{{ bio }}{% if bio_url %} <a href="{{ bio_url }}" target="_blank" rel="noopener">{{ t('wiki') }}</a>{% endif %}</p>{% endif %}
+ </div>
+</div>
+{% if top %}<h2>{{ t('top_songs') }}</h2>{{ m.tracks(top, tj, covers, show_artist=False) }}{% endif %}
+{% if albums %}<h2>{{ t('albums') }}</h2>{{ m.albums_grid(albums) }}{% endif %}
+{% if also %}<h2>{{ t('appears') }}</h2><div class="shelf">{% for a in also %}{{ m.album_card(a) }}{% endfor %}</div>{% endif %}
+{% endblock %}

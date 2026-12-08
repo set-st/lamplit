@@ -59,6 +59,7 @@ class SettingsActivity : AppCompatActivity() {
         // tabs: on and off at once (at least one stays on)
         val switches = listOf(
             "movies" to findViewById<MaterialSwitch>(R.id.tabMovies),
+            "music" to findViewById<MaterialSwitch>(R.id.tabMusic),
             "books" to findViewById<MaterialSwitch>(R.id.tabBooks),
             "tube" to findViewById<MaterialSwitch>(R.id.tabTube))
         for ((key, sw) in switches) {

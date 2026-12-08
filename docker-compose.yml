@@ -129,6 +129,22 @@ services:
       - ./tube:/app:ro
       - ./tube-data:/data
 
+  # Home music library: http://<server>:8080/music/
+  music:
+    build: ./music
+    image: music-lib:local
+    container_name: music
+    restart: unless-stopped
+    expose:
+      - "8097"
+    environment:
+      - MUSIC_RESCAN_HOURS=${MUSIC_RESCAN_HOURS:-6}
+    volumes:
+      - ./music:/app:ro
+      - ./music-data:/data
+      # the music folder, only read; rslave: a network share mounted later appears too
+      - ${MUSIC_DIR:-/media/blackbox_music}:/music:ro,rslave
+
   # Local movies and TV shows: http://<server>:8080/movies/
   media:
     build: ./media

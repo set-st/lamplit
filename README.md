@@ -75,7 +75,14 @@ Everything runs with one command via Docker Compose on a home Linux server.
 - a seasonal and holiday look of the search field, holiday shelves on the start page;
 - an [Android app](docs/android.md) for Android TV / Google TV (remote control) and phones: a full-screen WebView of
   the same pages, signed and built on GitHub Actions, updating itself from the server; tabs at the bottom open
-  Movies, Books and Tube (each can be turned off).
+  Movies, Music, Books and Tube (each can be turned off).
+
+**Music** (`/music/`): your music folder in the manner of Google Play Music ([how it works](docs/music.md))
+- home with "Mix for me", recently played and added, your artists; artists, albums, songs, genres, search;
+- a player that keeps playing while you browse, with a queue, shuffle, repeat and a now-playing view with synced lyrics;
+- tags and pictures from the files; missing covers and artist photos from Deezer, biographies from Wikipedia (via
+  MusicBrainz and Wikidata), lyrics from `.lrc` files or LRCLIB — no keys needed;
+- FLAC and other formats old browsers cannot play are turned into MP3 once and cached.
 
 **Home Assistant panel for an old iPad**
 - `vnc-panel`: Chromium in kiosk mode on a virtual screen + a VNC server. The iPad connects with any VNC

@@ -81,6 +81,12 @@
                 android:text="@string/tab_movies" />
 
             <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/tabMusic"
+                style="@style/Row"
+                android:drawableStart="@drawable/ic_music"
+                android:text="@string/tab_music" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/tabBooks"
                 style="@style/Row"
                 android:drawableStart="@drawable/ic_book"

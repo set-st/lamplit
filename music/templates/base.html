@@ -1,0 +1,46 @@
+{# Every page: the header (logo, search, sections), the page (between the M markers: that part is swapped when moving
+   between pages, so the player below keeps playing), the player bar, the now-playing view and the queue. #}
+{% import 'parts/m.html' as m %}
+<!DOCTYPE html><html lang="{{ lg }}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="{{ t('app') }}">
+<link rel="apple-touch-icon" href="{{ P }}icon.png"><link rel="icon" href="{{ P }}icon.png">
+<title>{{ title }}</title>
+<link rel="stylesheet" href="{{ static('app.css') }}">
+<script>try{if(/MediaLibApp\/\S+ \(tv\)/.test(navigator.userAgent))document.documentElement.className+=" tv"}catch(e){}</script>
+</head><body data-nav="{{ nav }}">
+<div id="hd">
+<a class="logo" href="{{ P }}">{{ m.ic('logo') }}<span>{{ t('app') }}</span></a>
+<form id="sf" action="{{ P }}search" autocomplete="off"><input name="q" type="search" placeholder="{{ t('search_ph') }}" value="{{ q or '' }}"><button>{{ m.ic('search') }}</button></form>
+<a id="set" href="{{ P }}settings" title="{{ t('settings') }}">{{ m.ic('settings') }}</a>
+</div>
+<div id="tabs">{% for k, href in nav_items %}<a href="{{ P }}{{ href }}" data-k="{{ k }}" class="{{ 'on' if nav == k else '' }}">{{ t(k) }}</a>{% endfor %}</div>
+<div id="main"><!--M-->{% block body %}{% if missing %}<p class="empty">404</p>{% endif %}{% endblock %}<!--/M--></div>
+<div id="pl" class="off">
+ <div id="pbar"><i id="pbuf"></i><i id="ppos"></i></div>
+ <div id="pin">
+  <a id="pcov" href="#"><img alt=""></a>
+  <a id="pnow" href="#"><b></b><span></span></a>
+  <span id="pbtn"><a id="prev" href="#" title="{{ t('prev') }}">{{ m.ic('prev') }}</a><a id="pp" href="#" title="{{ t('play') }}">{{ m.ic('play') }}{{ m.ic('pause') }}</a><a id="next" href="#" title="{{ t('next') }}">{{ m.ic('next') }}</a></span>
+  <span id="pext"><span id="ptime"></span><a id="shuf" href="#" title="{{ t('shuffle') }}">{{ m.ic('shuffle') }}</a><a id="rep" href="#" title="{{ t('repeat') }}">{{ m.ic('repeat') }}{{ m.ic('repeat1') }}</a><a id="qbtn" href="#" title="{{ t('queue') }}">{{ m.ic('queue') }}</a></span>
+ </div>
+</div>
+<div id="np" class="off">
+ <div id="nphd"><a id="npx" href="#" title="{{ t('close') }}">{{ m.ic('down') }}</a><span>{{ t('now') }}</span><a id="npq" href="#">{{ t('queue') }}</a><a id="npl" href="#">{{ t('lyrics') }}</a></div>
+ <div id="npbody">
+  <div id="npart"><img alt=""></div>
+  <div id="npside"><div id="nplyr"></div><div id="npqueue"></div></div>
+ </div>
+ <div id="npctl">
+  <div id="npt"><b></b><a id="npa" href="#"></a></div>
+  <div id="npseek"><span id="npc">0:00</span><div id="npbar"><i></i><b></b></div><span id="npd">0:00</span></div>
+  <div id="npbtn"><a id="npshuf" href="#">{{ m.ic('shuffle') }}</a><a id="npprev" href="#">{{ m.ic('prev') }}</a><a id="nppp" href="#">{{ m.ic('play') }}{{ m.ic('pause') }}</a><a id="npnext" href="#">{{ m.ic('next') }}</a><a id="nprep" href="#">{{ m.ic('repeat') }}{{ m.ic('repeat1') }}</a></div>
+ </div>
+</div>
+<div id="menu" class="off"></div>
+<audio id="au" preload="auto"></audio>
+<script>window.D={P:"{{ P }}",T:{{ {'play_next': t('play_next'), 'add_queue': t('add_queue'), 'go_album': t('go_album'), 'go_artist': t('go_artist'), 'queue_empty': t('queue_empty'), 'clear': t('clear'), 'no_lyrics': t('no_lyrics'), 'loading': t('loading'), 'play': t('play'), 'pause': t('pause')}|tojson }}};</script>
+<script src="{{ static('app.js') }}"></script>
+</body></html>

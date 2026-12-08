@@ -1,0 +1,6 @@
+{% extends 'base.html' %}
+{% block body %}{% import 'parts/m.html' as m %}
+<div class="hero gn"><div class="info"><h1>{{ name }}</h1><p class="muted">{{ albums|length }} {{ t('n_albums') }}</p>
+<p class="acts"><a class="btn red" href="#" data-genre="{{ name }}" data-shuffle="1">{{ m.ic('shuffle') }}{{ t('shuffle') }}</a></p></div></div>
+{{ m.albums_grid(albums) }}
+{% endblock %}

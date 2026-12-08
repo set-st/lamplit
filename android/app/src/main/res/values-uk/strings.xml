@@ -27,7 +27,7 @@
     <string name="tab_books">Книги</string>
     <string name="tab_tube">Tube</string>
     <string name="tabs_title">Вкладки внизу</string>
-    <string name="tabs_help">Книги й Tube відкриваються з того самого сервера: адреса вище, де замість movies/ стоїть books/ і tube/. Коли лишається одна вкладка, панель ховається; Налаштування тоді відкриває маленька кругла кнопка внизу ліворуч.</string>
+    <string name="tabs_help">Музика, Книги й Tube відкриваються з того самого сервера: адреса вище, де замість movies/ стоїть music/, books/ і tube/. Коли лишається одна вкладка, панель ховається; Налаштування тоді відкриває маленька кругла кнопка внизу ліворуч.</string>
     <string name="server_title">Сервер</string>
     <string name="address_hint">Адреса сторінки «Фільми»</string>
     <string name="saved">Збережено</string>
@@ -43,4 +43,5 @@
     <string name="labels">Підписи під кнопками</string>
     <string name="bar_top">Відступ над кнопками: %1$d dp</string>
     <string name="bar_bottom">Відступ під кнопками: %1$d dp</string>
+    <string name="tab_music">Музика</string>
 </resources>

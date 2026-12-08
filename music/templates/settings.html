@@ -1,0 +1,15 @@
+{# Settings: language (a cookie), the library (counts, rescan), where metadata comes from and how far it got. #}
+{% extends 'base.html' %}
+{% block body %}{% import 'parts/m.html' as m %}
+<h1>{{ t('settings') }}</h1>
+<form class="set" method="post" action="{{ P }}settings"><label>{{ t('lang') }}</label>
+<p class="chips">{% for l in langs %}<button name="lg" value="{{ l }}" class="{{ 'on' if l == lg else '' }}">{{ lang_names[l] }}</button>{% endfor %}</p></form>
+<form class="set" method="post" action="{{ P }}settings"><label>{{ t('library') }}</label>
+<p>{{ t('stats')|format(n.artists, n.albums, n.tracks) }}</p>
+{% if scan.scanning %}<p class="muted" id="scanst">{{ t('scanning')|format(scan.done, scan.total) }}</p>{% endif %}
+<p><button class="btn" name="rescan" value="1">{{ t('rescan') }}</button></p></form>
+<form class="set" method="post" action="{{ P }}settings"><label>{{ t('meta_h') }}</label>
+<p>{{ t('meta_t')|format(mt.cov, n.albums, mt.pic, n.artists, mt.bio) }}</p>
+<p class="muted">{{ t('meta_src') }}</p>
+<p><button class="btn" name="meta" value="1">{{ t('rescan') }}</button></p></form>
+{% endblock %}

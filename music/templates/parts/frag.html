@@ -1,0 +1,6 @@
+{# The next part of a list ("Show more"): the cards or rows, then the next button. #}
+{% import 'parts/m.html' as m %}
+{% if kind == 'albums' %}{% for al in albums %}{{ m.album_card(al) }}{% endfor %}
+{% elif kind == 'artists' %}{% for ar in artists %}{{ m.artist_card(ar) }}{% endfor %}
+{% else %}{{ m.tracks(tracks, tj, covers) }}{% endif %}
+<!--more-->{{ m.more_btn(more) }}

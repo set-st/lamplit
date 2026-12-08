@@ -42,9 +42,9 @@ import com.google.android.material.navigation.NavigationBarView
 
 /**
  * The whole app: the media service in a full-screen WebView, plus tabs at the bottom for the other services of the same
- * server (Books, Tube), each in its own WebView that keeps its page while another tab is open.
+ * server (Music, Books, Tube), each in its own WebView that keeps its page while another tab is open.
  * - The server address is kept in preferences (SettingsActivity); it is asked for on the first start. It is the
- *   Movies address (".../movies/"); the other tabs are the same server with "books/" and "tube/" instead.
+ *   Movies address (".../movies/"); the other tabs are the same server with "music/", "books/" and "tube/" instead.
  * - Tabs can be turned off in the settings; with only one tab left the bar is hidden. The bar (Material 3) also has
  *   a gear that opens the app's settings screen; without the bar a small round button (bottom left) does that.
  * - The page learns it runs in the app from the user agent ("MediaLibApp/<version> (tv)" or "(phone)") and from
@@ -76,8 +76,9 @@ class MainActivity : AppCompatActivity() {
         val on: Boolean get() = Prefs.tab(this@MainActivity, key)
         val home: String get() = if (key == "movies") Prefs.url(this@MainActivity) else Prefs.root(this@MainActivity) + key + "/"
     }
-    private val tabs = listOf(Tab("movies", R.drawable.ic_movie, R.string.tab_movies), Tab("books", R.drawable.ic_book, R.string.tab_books),
-        Tab("tube", R.drawable.ic_tube, R.string.tab_tube))
+    private val tabs = listOf(Tab("movies", R.drawable.ic_movie, R.string.tab_movies), Tab("music", R.drawable.ic_music, R.string.tab_music),
+        Tab("books", R.drawable.ic_book, R.string.tab_books), Tab("tube", R.drawable.ic_tube, R.string.tab_tube))
+    private val music get() = tabs[1]
     private var cur = tabs[0]
     private val web: WebView get() = cur.web!!
 
@@ -203,14 +204,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        cur.web?.onPause()
+        if (cur !== music) cur.web?.onPause()                   // and when the app is left
         super.onPause()
     }
 
     // ------------------------------------------------------------ tabs
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    companion object { const val SETTINGS = 100 }      // menu id of the gear (the tabs are 1, 2, 3)
+    companion object { const val SETTINGS = 100 }      // menu id of the gear (the tabs are 1…4)
 
     private fun makeBar() {
         val m = bar.menu
@@ -259,7 +260,7 @@ class MainActivity : AppCompatActivity() {
             t.web = w
             pages.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
-        if (t !== cur) cur.web?.onPause()
+        if (t !== cur && cur !== music) cur.web?.onPause()     // Music keeps playing behind the other tabs
         cur = t
         Prefs.setLastTab(this, t.key)
         for (x in tabs) x.web?.visibility = if (x === t) View.VISIBLE else View.GONE
@@ -313,8 +314,9 @@ class MainActivity : AppCompatActivity() {
         if (!path.startsWith(rootPath)) return null
         val rest = path.removePrefix(rootPath)
         return when {
-            rest.startsWith("books") || rest.startsWith("read/") -> tabs[1]
-            rest.startsWith("tube") -> tabs[2]
+            rest.startsWith("music") -> tabs[1]
+            rest.startsWith("books") || rest.startsWith("read/") -> tabs[2]
+            rest.startsWith("tube") -> tabs[3]
             else -> null
         }
     }
@@ -347,7 +349,9 @@ class MainActivity : AppCompatActivity() {
             else -> null
         }
         if (media != null && errorView == null) {
-            if (event.action == KeyEvent.ACTION_DOWN) cur.web?.evaluateJavascript("window.tvKey&&window.tvKey('$media')", null)
+            // to the open tab; from Books and Tube (no player of their own here) to Music when it is open
+            val to = if ((cur.key == "books" || cur.key == "tube") && music.web != null) music.web else cur.web
+            if (event.action == KeyEvent.ACTION_DOWN) to?.evaluateJavascript("window.tvKey&&window.tvKey('$media')", null)
             return true
         }
         if (code == KeyEvent.KEYCODE_BACK) {

@@ -1,0 +1,7 @@
+{% extends 'base.html' %}
+{% block body %}{% import 'parts/m.html' as m %}
+{% if q and not (artists or albums or tracks) %}<p class="empty">{{ t('nothing') }}</p>{% endif %}
+{% if artists %}<h2>{{ t('artists') }}</h2><div class="shelf round">{% for ar in artists %}{{ m.artist_card(ar) }}{% endfor %}</div>{% endif %}
+{% if albums %}<h2>{{ t('albums') }}</h2><div class="shelf">{% for al in albums %}{{ m.album_card(al) }}{% endfor %}</div>{% endif %}
+{% if tracks %}<h2>{{ t('songs') }}</h2>{{ m.tracks(tracks, tj, covers) }}{% endif %}
+{% endblock %}

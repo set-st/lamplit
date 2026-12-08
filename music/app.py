@@ -1,0 +1,577 @@
+"""Home music library for any browser (down to iOS 8 Safari), in the manner of Google Play Music: home, artists,
+albums, songs, genres, search; a player that keeps playing while the pages change (they are swapped in place),
+a queue, shuffle and repeat, the now-playing view with (synced) lyrics. Metadata the files lack comes from meta.py."""
+import gzip, hashlib, json, os, random, re, secrets, subprocess, threading, time, urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from markupsafe import escape
+import jinja2
+import lib, meta
+from texts import LANGS, T
+
+PORT = int(os.environ.get('PORT', '8097'))
+P = '/music/'
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = {'artists': 60, 'albums': 48, 'songs': 100}
+MIME = {'.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.mp4': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg',
+        '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.wav': 'audio/wav', '.flac': 'audio/flac'}
+NATIVE = ('.mp3', '.m4a', '.mp4', '.aac')          # every browser (iOS 8 too) plays these; the rest may need mp3
+
+
+class R(Exception):
+    def __init__(self, code, body=b'', ctype='text/html; charset=utf-8', headers=None):
+        self.code, self.body, self.ctype, self.headers = code, body, ctype, headers or {}
+
+
+# ---------------------------------------------------------------- static files by content hash
+STATIC = {}
+for _n in ('app.css', 'app.js'):
+    _b = open(os.path.join(HERE, 'static', _n), 'rb').read()
+    STATIC[_n] = (_b, gzip.compress(_b, 9), hashlib.sha1(_b).hexdigest()[:10])
+ICON = open(os.path.join(HERE, 'icon.png'), 'rb').read()
+
+
+def static(n):
+    return '%sstatic/%s?v=%s' % (P, n, STATIC[n][2])
+
+
+# ---------------------------------------------------------------- templates
+ENV = jinja2.Environment(loader=jinja2.FileSystemLoader(os.path.join(HERE, 'templates')), autoescape=True,
+                         trim_blocks=True, lstrip_blocks=True)
+REQ = threading.local()
+ENV.globals.update(P=P, static=static, t=lambda k: T(REQ.s, k))
+
+
+def fmt_dur(sec):
+    sec = int(sec or 0)
+    h, m, s = sec // 3600, sec // 60 % 60, sec % 60
+    return '%d:%02d:%02d' % (h, m, s) if h else '%d:%02d' % (m, s)
+
+
+def fmt_total(sec):
+    sec = int(sec or 0)
+    return '%d:%02d:%02d' % (sec // 3600, sec // 60 % 60, sec % 60) if sec >= 3600 else '%d:%02d' % (sec // 60, sec % 60)
+
+
+ENV.filters.update(dur=fmt_dur, total=fmt_total)
+
+
+def page(name, title, nav, **ctx):
+    s = REQ.s
+    return ENV.get_template(name).render(title=title, nav=nav, lg=s['lg'], s=s, nav_items=NAV, **ctx)
+
+
+NAV = (('home', ''), ('artists', 'artists'), ('albums', 'albums'), ('songs', 'songs'), ('genres', 'genres'))
+
+
+# ---------------------------------------------------------------- data for the pages
+def tjson(rows):
+    """Tracks as the player wants them."""
+    out = []
+    for r in rows:
+        ext = os.path.splitext(r['path'])[1].lower()
+        out.append({'i': r['id'], 't': r['title'], 'a': r['artist'], 'r': r['artist_id'] or '', 'l': r['album'],
+                    'b': r['album_id'] or '', 'd': int(r['dur'] or 0),
+                    'x': 0 if ext in NATIVE and r['codec'] != 'alac' else (1 if ext in ('.flac', '.ogg', '.oga', '.opus', '.wav') else 2)})
+    return out
+
+
+def covered(al_ids):
+    if not al_ids:
+        return set()
+    return {r['id'] for r in lib.q('SELECT id FROM albums WHERE cover=1 AND id IN (%s)' % ','.join('?' * len(al_ids)), list(al_ids))}
+
+
+def album_cards(rows):
+    return [dict(r) for r in rows]
+
+
+def artist_cards(rows):
+    out = []
+    for r in rows:
+        d = dict(r)
+        if not d.get('pic'):             # no photo: the cover of one of their albums
+            c = lib.q1('SELECT id FROM albums WHERE artist_id=? AND cover=1 ORDER BY year DESC LIMIT 1', (d['id'],))
+            d['alc'] = c['id'] if c else ''
+        out.append(d)
+    return out
+
+
+def my_plays(cid, limit=400):
+    return lib.q('SELECT track_id, ts FROM plays WHERE cid=? ORDER BY ts DESC LIMIT ?', (cid, limit))
+
+
+def p_home(h, s, qs):
+    cid = REQ.cid
+    recent_tr = [r['track_id'] for r in my_plays(cid)]
+    recent_al, seen = [], set()
+    if recent_tr:
+        rows = {r['id']: r['album_id'] for r in lib.q('SELECT id, album_id FROM tracks WHERE id IN (%s)' % ','.join('?' * len(recent_tr)), recent_tr)}
+        for t in recent_tr:
+            a = rows.get(t)
+            if a and a not in seen:
+                seen.add(a)
+                recent_al.append(a)
+            if len(recent_al) >= 12:
+                break
+    def albums_by_ids(ids):
+        if not ids:
+            return []
+        rows = {r['id']: r for r in lib.q('SELECT * FROM albums WHERE id IN (%s)' % ','.join('?' * len(ids)), ids)}
+        return [rows[i] for i in ids if i in rows]
+    played = albums_by_ids(recent_al)
+    added = lib.q('SELECT * FROM albums ORDER BY added DESC, title LIMIT 12')
+    top_ar = lib.q('''SELECT a.*, COUNT(*) c FROM plays p JOIN tracks t ON t.id=p.track_id JOIN artists a ON a.id=t.artist_id
+                      WHERE p.cid=? GROUP BY a.id ORDER BY c DESC LIMIT 12''', (cid,))
+    if len(top_ar) < 6:
+        top_ar = lib.q("SELECT * FROM artists WHERE n_albums>0 AND name!='Various Artists' ORDER BY random() LIMIT 12")
+    disc = [r for r in lib.q('SELECT * FROM albums ORDER BY random() LIMIT 24') if r['id'] not in seen][:12]
+    genres = genre_list()[:16]
+    empty = not lib.q1('SELECT 1 FROM tracks LIMIT 1')
+    return page('home.html', T(s, 'app'), 'home', played=album_cards(played), added=album_cards(added),
+                artists=artist_cards(top_ar), disc=album_cards(disc), genres=genres, empty=empty, scan=lib.STATE)
+
+
+SORTS = {
+    'albums': {'name': 'title COLLATE NOCASE', 'artist': 'artist COLLATE NOCASE, year', 'year': 'year DESC, title COLLATE NOCASE',
+               'added': 'added DESC, title COLLATE NOCASE'},
+    'artists': {'name': 'name COLLATE NOCASE', 'plays': None},
+    'songs': {'name': 'title COLLATE NOCASE', 'artist': 'artist COLLATE NOCASE, album, disc, track',
+              'added': 'added DESC, album_id, disc, track', 'plays': None},
+}
+
+
+def offset(qs):
+    try:
+        return max(0, int(qs.get('o', '0')))
+    except ValueError:
+        return 0
+
+
+def p_albums(h, s, qs):
+    srt = qs.get('s') if qs.get('s') in SORTS['albums'] else 'artist'
+    o, n = offset(qs), PAGE['albums']
+    rows = lib.q('SELECT * FROM albums ORDER BY %s LIMIT ? OFFSET ?' % SORTS['albums'][srt], (n + 1, o))
+    more = '%salbums?s=%s&o=%d' % (P, srt, o + n) if len(rows) > n else ''
+    ctx = dict(albums=album_cards(rows[:n]), more=more, srt=srt, sorts=('artist', 'name', 'year', 'added'))
+    if qs.get('frag'):
+        raise R(200, ENV.get_template('parts/frag.html').render(kind='albums', **ctx), headers={'Cache-Control': 'no-store'})
+    return page('albums.html', T(s, 'albums'), 'albums', **ctx)
+
+
+def p_artists(h, s, qs):
+    srt = qs.get('s') if qs.get('s') in SORTS['artists'] else 'name'
+    o, n = offset(qs), PAGE['artists']
+    if srt == 'plays':
+        rows = lib.q('''SELECT a.*, (SELECT COUNT(*) FROM plays p JOIN tracks t ON t.id=p.track_id WHERE t.artist_id=a.id) c
+                        FROM artists a WHERE a.n_tracks>0 ORDER BY c DESC, a.name COLLATE NOCASE LIMIT ? OFFSET ?''', (n + 1, o))
+    else:
+        rows = lib.q("SELECT * FROM artists WHERE n_albums>0 ORDER BY name COLLATE NOCASE LIMIT ? OFFSET ?", (n + 1, o))
+    more = '%sartists?s=%s&o=%d' % (P, srt, o + n) if len(rows) > n else ''
+    ctx = dict(artists=artist_cards(rows[:n]), more=more, srt=srt, sorts=('name', 'plays'))
+    if qs.get('frag'):
+        raise R(200, ENV.get_template('parts/frag.html').render(kind='artists', **ctx), headers={'Cache-Control': 'no-store'})
+    return page('artists.html', T(s, 'artists'), 'artists', **ctx)
+
+
+TRACK_COLS = 'id, path, title, artist, artist_id, album, album_id, dur, codec, track, disc, year'
+
+
+def p_songs(h, s, qs):
+    srt = qs.get('s') if qs.get('s') in SORTS['songs'] else 'name'
+    o, n = offset(qs), PAGE['songs']
+    if srt == 'plays':
+        rows = lib.q('SELECT %s, (SELECT COUNT(*) FROM plays p WHERE p.track_id=t.id) c FROM tracks t '
+                     'ORDER BY c DESC, title COLLATE NOCASE LIMIT ? OFFSET ?' % TRACK_COLS, (n + 1, o))
+    else:
+        rows = lib.q('SELECT %s FROM tracks ORDER BY %s LIMIT ? OFFSET ?' % (TRACK_COLS, SORTS['songs'][srt]), (n + 1, o))
+    more = '%ssongs?s=%s&o=%d' % (P, srt, o + n) if len(rows) > n else ''
+    rows = rows[:n]
+    ctx = dict(tracks=rows, tj=tjson(rows), covers=covered({r['album_id'] for r in rows}), more=more, srt=srt,
+               sorts=('name', 'artist', 'added', 'plays'), base=o)
+    if qs.get('frag'):
+        raise R(200, ENV.get_template('parts/frag.html').render(kind='songs', **ctx), headers={'Cache-Control': 'no-store'})
+    return page('songs.html', T(s, 'songs'), 'songs', **ctx)
+
+
+def p_album(h, s, aid):
+    al = lib.q1('SELECT * FROM albums WHERE id=?', (aid,))
+    if not al:
+        return None
+    rows = lib.q('SELECT %s FROM tracks WHERE album_id=? ORDER BY disc, track, path' % TRACK_COLS, (aid,))
+    discs = len({r['disc'] for r in rows}) > 1
+    more = lib.q('SELECT * FROM albums WHERE artist_id=? AND id!=? ORDER BY year DESC LIMIT 12', (al['artist_id'], aid)) \
+        if al['artist_id'] else []
+    various = len({r['artist'] for r in rows}) > 1
+    return page('album.html', al['title'], 'albums', al=al, tracks=rows, tj=tjson(rows), discs=discs, more=album_cards(more),
+                various=various)
+
+
+def p_artist(h, s, arid):
+    ar = lib.q1('SELECT * FROM artists WHERE id=?', (arid,))
+    if not ar:
+        return None
+    albums = lib.q('SELECT * FROM albums WHERE artist_id=? ORDER BY year DESC, title', (arid,))
+    top = lib.q('SELECT %s, (SELECT COUNT(*) FROM plays p WHERE p.track_id=t.id) c FROM tracks t WHERE artist_id=? '
+                'ORDER BY c DESC, year DESC, disc, track LIMIT 10' % TRACK_COLS, (arid,))
+    also = lib.q('SELECT DISTINCT a.* FROM tracks t JOIN albums a ON a.id=t.album_id WHERE t.artist_id=? AND a.artist_id!=? '
+                 'ORDER BY a.year DESC LIMIT 12', (arid, arid))
+    text, url = meta.bio(arid, s['lg']) if ar['qid'] else ('', '')
+    card = artist_cards([ar])[0]
+    return page('artist.html', ar['name'], 'artists', ar=card, albums=album_cards(albums), top=top, tj=tjson(top),
+                covers=covered({r['album_id'] for r in top}), also=album_cards(also), bio=text, bio_url=url)
+
+
+def genre_split(g):
+    return [x.strip() for x in re.split(r'[/\\;,|]+', g or '') if x.strip()]
+
+
+_genres = {'at': 0, 'list': []}
+
+
+def genre_list():
+    if time.time() - _genres['at'] > 300 or lib.STATE['scanning']:
+        cnt, names = {}, {}
+        for r in lib.q("SELECT genre, n FROM albums WHERE genre!=''"):
+            for g in genre_split(r['genre']):
+                k = g.lower()
+                cnt[k] = cnt.get(k, 0) + 1
+                names.setdefault(k, g)
+        _genres['list'] = sorted(({'name': names[k], 'n': c} for k, c in cnt.items()), key=lambda x: (-x['n'], x['name']))
+        _genres['at'] = time.time()
+    return _genres['list']
+
+
+def p_genres(h, s, qs):
+    return page('genres.html', T(s, 'genres'), 'genres', genres=genre_list())
+
+
+def genre_albums(name):
+    k = name.lower()
+    return [r for r in lib.q("SELECT * FROM albums WHERE genre LIKE ? ORDER BY artist COLLATE NOCASE, year",
+                             ('%' + name + '%',)) if k in [g.lower() for g in genre_split(r['genre'])]]
+
+
+def p_genre(h, s, name):
+    albums = genre_albums(name)
+    if not albums:
+        return None
+    return page('genre.html', name, 'genres', name=name, albums=album_cards(albums))
+
+
+def p_search(h, s, qs):
+    qv = (qs.get('q') or '').strip()
+    ctx = dict(q=qv, artists=[], albums=[], tracks=[], tj=[], covers=set())
+    if qv:
+        like = '%' + qv + '%'
+        ctx['artists'] = artist_cards(lib.q('SELECT * FROM artists WHERE name LIKE ? ORDER BY n_tracks DESC LIMIT 12', (like,)))
+        ctx['albums'] = album_cards(lib.q('SELECT * FROM albums WHERE title LIKE ? OR artist LIKE ? ORDER BY year DESC LIMIT 24', (like, like)))
+        rows = lib.q('SELECT %s FROM tracks WHERE title LIKE ? OR artist LIKE ? OR album LIKE ? ORDER BY title COLLATE NOCASE LIMIT 60'
+                     % TRACK_COLS, (like, like, like))
+        ctx.update(tracks=rows, tj=tjson(rows), covers=covered({r['album_id'] for r in rows}))
+    return page('search.html', qv or T(s, 'search'), '', **ctx)
+
+
+def p_settings(h, s, qs):
+    n = {k: lib.q1('SELECT COUNT(*) c FROM %s' % k)['c'] for k in ('artists', 'albums', 'tracks')}
+    m = {'cov': lib.q1('SELECT COUNT(*) c FROM albums WHERE cover=1')['c'],
+         'pic': lib.q1('SELECT COUNT(*) c FROM artists WHERE pic=1')['c'],
+         'bio': lib.q1("SELECT COUNT(*) c FROM artists WHERE qid!=''")['c']}
+    return page('settings.html', T(s, 'settings'), 'settings', n=n, mt=m, scan=lib.STATE, langs=LANGS,
+                lang_names={'uk': 'Українська', 'en': 'English', 'ru': 'Русский'})
+
+
+# ---------------------------------------------------------------- audio
+_tc_locks = {}
+_tc_lock = threading.Lock()
+
+
+def transcoded(t):
+    """An mp3 copy (cached) of a track the browser cannot play as it is (FLAC on old Safari, ALAC, WMA, APE…)."""
+    out = os.path.join(lib.CACHE, t['id'] + '.mp3')
+    if os.path.exists(out):
+        os.utime(out)
+        return out
+    with _tc_lock:
+        lk = _tc_locks.setdefault(t['id'], threading.Lock())
+    with lk:
+        if not os.path.exists(out):
+            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', os.path.join(lib.ROOT, t['path']), '-map', '0:a:0',
+                            '-codec:a', 'libmp3lame', '-q:a', '2', '-map_metadata', '-1', out + '.tmp.mp3'],
+                           capture_output=True, timeout=600)
+            if os.path.exists(out + '.tmp.mp3'):
+                os.replace(out + '.tmp.mp3', out)
+    trim_cache()
+    return out if os.path.exists(out) else None
+
+
+def trim_cache(limit=2 * 1024 ** 3):
+    fs = []
+    for n in os.listdir(lib.CACHE):
+        fp = os.path.join(lib.CACHE, n)
+        try:
+            st = os.stat(fp)
+            fs.append((st.st_mtime, st.st_size, fp))
+        except OSError:
+            pass
+    total = sum(f[1] for f in fs)
+    for _, size, fp in sorted(fs):
+        if total <= limit:
+            break
+        try:
+            os.remove(fp)
+            total -= size
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- HTTP
+def cookies(h):
+    out = {}
+    for part in (h.headers.get('Cookie') or '').split(';'):
+        k, _, v = part.strip().partition('=')
+        if k:
+            out[k] = urllib.parse.unquote(v)
+    return out
+
+
+def settings(h):
+    c = cookies(h)
+    s = {'lg': 'uk'}
+    al = (h.headers.get('Accept-Language') or '').lower()
+    for lg in LANGS:
+        if al.startswith(lg):
+            s['lg'] = lg
+    v = c.get('mu', '')
+    if v.startswith('lg-') and v[3:] in LANGS:
+        s['lg'] = v[3:]
+    return s
+
+
+class H(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body=b'', ctype='text/html; charset=utf-8', headers=None):
+        body = body if isinstance(body, bytes) else body.encode()
+        headers = dict(headers or {})
+        if len(body) > 1400 and ctype.split(';')[0] in ('text/html', 'application/json') and 'Content-Encoding' not in headers \
+                and 'gzip' in (self.headers.get('Accept-Encoding') or ''):
+            body = gzip.compress(body, 5)
+            headers.update({'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding'})
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(body)))
+        for k, v in headers.items():
+            self.send_header(k, v)
+        if getattr(REQ, 'newcid', None):
+            self.send_header('Set-Cookie', 'mc=%s; Path=%s; Max-Age=315360000; SameSite=Lax' % (REQ.cid, P))
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(body)
+
+    def begin(self):
+        u = urllib.parse.urlsplit(self.path)
+        p = urllib.parse.unquote(u.path)
+        if not p.startswith(P):
+            raise R(302, b'', headers={'Location': P})
+        c = cookies(self).get('mc', '')
+        REQ.newcid = not re.match(r'^\w{16}$', c)
+        REQ.cid = secrets.token_hex(8) if REQ.newcid else c
+        REQ.s = settings(self)
+        return p[len(P):], {k: v[-1] for k, v in urllib.parse.parse_qs(u.query).items()}
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        self.handle_req(self.route)
+
+    def do_POST(self):
+        self.handle_req(self.post)
+
+    def handle_req(self, fn):
+        try:
+            p, qs = self.begin()
+            fn(p, qs)
+        except R as r:
+            self.send(r.code, r.body, r.ctype, r.headers)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            try:
+                self.send(500, 'error: %s' % escape(e))
+            except Exception:
+                pass
+
+    def html(self, h):
+        if h is None:
+            raise R(404, page('base.html', '404', '', missing=True))
+        if self.headers.get('X-Pjax'):          # the page swaps only its main part (the player keeps playing)
+            m = re.search(r'<!--M-->(.*)<!--/M-->', h, re.S)
+            t = re.search(r'<title>(.*?)</title>', h, re.S)
+            nv = re.search(r'<body data-nav="([^"]*)"', h)
+            raise R(200, json.dumps({'h': m.group(1) if m else h, 't': t.group(1) if t else '', 'n': nv.group(1) if nv else ''}),
+                    'application/json', {'Cache-Control': 'no-store'})
+        raise R(200, h, headers={'Cache-Control': 'no-store'})
+
+    def jsn(self, o):
+        raise R(200, json.dumps(o, ensure_ascii=False), 'application/json', {'Cache-Control': 'no-store'})
+
+    def route(self, p, qs):
+        s = REQ.s
+        if p == '':
+            self.html(p_home(self, s, qs))
+        if p in ('albums', 'artists', 'songs', 'genres', 'search', 'settings'):
+            self.html({'albums': p_albums, 'artists': p_artists, 'songs': p_songs, 'genres': p_genres, 'search': p_search,
+                       'settings': p_settings}[p](self, s, qs))
+        m = re.match(r'^album/(\w{12})$', p)
+        if m:
+            self.html(p_album(self, s, m.group(1)))
+        m = re.match(r'^artist/(\w{10})$', p)
+        if m:
+            self.html(p_artist(self, s, m.group(1)))
+        if p.startswith('genre/'):
+            self.html(p_genre(self, s, p[6:]))
+        m = re.match(r'^art/(al|ar)/(\w{10,12})(_s)?\.jpg$', p)
+        if m:
+            fp = lib.art_path(m.group(1), m.group(2), bool(m.group(3)))
+            if os.path.exists(fp):
+                self.send_file(fp, 'image/jpeg', {'Cache-Control': 'max-age=86400'})
+                return
+            raise R(404, b'')
+        m = re.match(r'^stream/(\w{12})$', p)
+        if m:
+            t = lib.q1('SELECT * FROM tracks WHERE id=?', (m.group(1),))
+            if not t:
+                raise R(404, b'')
+            fp = os.path.join(lib.ROOT, t['path'])
+            ext = os.path.splitext(fp)[1].lower()
+            if qs.get('mp3') or ext not in MIME or t['codec'] == 'alac':
+                fp = transcoded(t)
+                if not fp:
+                    raise R(500, b'transcoding failed')
+                ext = '.mp3'
+            self.send_file(fp, MIME.get(ext, 'application/octet-stream'), {'Cache-Control': 'max-age=3600'})
+            return
+        m = re.match(r'^api/lyrics/(\w{12})$', p)
+        if m:
+            self.jsn(meta.lyrics(m.group(1)))
+        if p == 'api/tracks':
+            self.jsn(self.tracks_for(qs))
+        if p == 'api/scan':
+            self.jsn({'scanning': lib.STATE['scanning'], 'done': lib.STATE['done'], 'total': lib.STATE['total']})
+        if p.startswith('static/') and p[7:] in STATIC:
+            b, gz, _ = STATIC[p[7:]]
+            ct = 'text/css' if p.endswith('.css') else 'application/javascript'
+            if 'gzip' in (self.headers.get('Accept-Encoding') or ''):
+                raise R(200, gz, ct, {'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding', 'Cache-Control': 'max-age=31536000'})
+            raise R(200, b, ct, {'Cache-Control': 'max-age=31536000'})
+        if p == 'icon.png':
+            raise R(200, ICON, 'image/png', {'Cache-Control': 'max-age=86400'})
+        if p == 'api/ping':
+            self.jsn({'app': 'music-library'})
+        self.html(None)
+
+    def tracks_for(self, qs):
+        """Tracks to play: of an artist, a genre, or the "mix for me" (random, half from what this browser plays)."""
+        if qs.get('album'):
+            rows = lib.q('SELECT %s FROM tracks WHERE album_id=? ORDER BY disc, track, path' % TRACK_COLS, (qs['album'],))
+        elif qs.get('artist'):
+            rows = lib.q('SELECT %s FROM tracks t WHERE artist_id=? ORDER BY year DESC, album_id, disc, track' % TRACK_COLS,
+                         (qs['artist'],))
+        elif qs.get('genre'):
+            ids = [a['id'] for a in genre_albums(qs['genre'])]
+            rows = lib.q('SELECT %s FROM tracks WHERE album_id IN (%s) ORDER BY artist, year, album_id, disc, track'
+                         % (TRACK_COLS, ','.join('?' * len(ids))), ids) if ids else []
+        elif qs.get('mix'):
+            fav = lib.q('''SELECT t.artist_id, COUNT(*) c FROM plays p JOIN tracks t ON t.id=p.track_id WHERE p.cid=?
+                           GROUP BY t.artist_id ORDER BY c DESC LIMIT 15''', (REQ.cid,))
+            rows = []
+            if fav:
+                rows = lib.q('SELECT %s FROM tracks WHERE artist_id IN (%s) ORDER BY random() LIMIT 25'
+                             % (TRACK_COLS, ','.join('?' * len(fav))), [f['artist_id'] for f in fav])
+            have = {r['id'] for r in rows}
+            rows += [r for r in lib.q('SELECT %s FROM tracks ORDER BY random() LIMIT 60' % TRACK_COLS) if r['id'] not in have][:50 - len(rows)]
+            random.shuffle(rows)
+        else:
+            rows = []
+        return tjson(rows)
+
+    def post(self, p, qs):
+        n = int(self.headers.get('Content-Length') or 0)
+        body = self.rfile.read(n).decode('utf-8', 'replace') if n else ''
+        f = {k: v[-1] for k, v in urllib.parse.parse_qs(body).items()}
+        if p == 'api/played':
+            tid = f.get('id', '')
+            if re.match(r'^\w{12}$', tid) and lib.q1('SELECT 1 FROM tracks WHERE id=?', (tid,)):
+                lib.ex('INSERT INTO plays(cid, track_id, ts) VALUES (?,?,?)', (REQ.cid, tid, time.time()))
+            self.jsn({'ok': 1})
+        if p == 'settings':
+            hdr = {'Location': P + 'settings'}
+            if f.get('lg') in LANGS:
+                hdr['Set-Cookie'] = 'mu=lg-%s; Path=%s; Max-Age=315360000; SameSite=Lax' % (f['lg'], P)
+            if f.get('rescan'):
+                threading.Thread(target=lib.scan, daemon=True).start()
+            if f.get('meta'):
+                lib.ex('UPDATE albums SET cover_try=0 WHERE cover=0')
+                lib.ex('UPDATE artists SET pic_try=0 WHERE pic=0')
+                lib.ex("UPDATE artists SET meta_try=0 WHERE qid=''")
+                meta.wake()
+            raise R(303, b'', headers=hdr)
+        raise R(404, b'')
+
+    def send_file(self, fp, ctype, extra=None):
+        try:
+            size = os.path.getsize(fp)
+        except OSError:
+            raise R(404, b'')
+        a, b, code = 0, size - 1, 200
+        m = re.match(r'bytes=(\d*)-(\d*)', self.headers.get('Range') or '')
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                a = int(m.group(1))
+                b = min(int(m.group(2)) if m.group(2) else size - 1, size - 1)
+            else:
+                a = max(0, size - int(m.group(2)))
+            if a >= size:
+                raise R(416, b'', headers={'Content-Range': 'bytes */%d' % size})
+            code = 206
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Accept-Ranges', 'bytes')
+        self.send_header('Content-Length', str(b - a + 1))
+        if code == 206:
+            self.send_header('Content-Range', 'bytes %d-%d/%d' % (a, b, size))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command == 'HEAD':
+            return
+        with open(fp, 'rb') as fh:
+            fh.seek(a)
+            left = b - a + 1
+            while left > 0:
+                chunk = fh.read(min(1 << 18, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
+
+
+def main():
+    lib.init()
+    lib.ON_SCAN.append(meta.wake)
+    threading.Thread(target=lib.scanner_loop, daemon=True).start()
+    threading.Thread(target=meta.worker, daemon=True).start()
+    srv = ThreadingHTTPServer(('', PORT), H)
+    srv.daemon_threads = True
+    print('music: listening on', PORT)
+    srv.serve_forever()
+
+
+if __name__ == '__main__':
+    main()

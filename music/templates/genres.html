@@ -1,0 +1,4 @@
+{% extends 'base.html' %}
+{% block body %}{% import 'parts/m.html' as m %}
+<div class="genres">{% for g in genres %}<a class="gn h{{ loop.index0 % 6 }}" href="{{ P }}genre/{{ g.name|urlencode }}"><b>{{ g.name }}</b><span>{{ g.n }} {{ t('n_albums') }}</span></a>{% endfor %}</div>
+{% endblock %}

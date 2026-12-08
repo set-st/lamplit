@@ -1,0 +1,55 @@
+{# Icons (Material Symbols) and the shared pieces: album and artist cards, track rows, "show more". #}
+{% set IC = {
+ 'logo': 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z',
+ 'search': 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
+ 'settings': 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
+ 'play': 'M8 5v14l11-7z',
+ 'pause': 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
+ 'prev': 'M6 6h2v12H6zm3.5 6l8.5 6V6z',
+ 'next': 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z',
+ 'shuffle': 'M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z',
+ 'repeat': 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
+ 'repeat1': 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z',
+ 'queue': 'M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z',
+ 'down': 'M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z',
+ 'more': 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
+ 'note': 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z',
+ 'person': 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
+ 'lucky': 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z',
+} %}
+{% macro ic(n) %}<svg viewBox="0 0 24 24" class="i-{{ n }}"><path d="{{ IC[n] }}"/></svg>{% endmacro %}
+
+{% macro cover(al, small=True) -%}
+{% if al.cover %}<img src="{{ P }}art/al/{{ al.id }}{{ '_s' if small else '' }}.jpg" alt="">{% else %}<span class="ph h{{ (al.id[:2]|int(0, 16)) % 6 }}">{{ ic('note') }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro album_card(al) -%}
+<div class="card al"><a class="th" href="{{ P }}album/{{ al.id }}">{{ cover(al) }}<span class="pa" data-album="{{ al.id }}">{{ ic('play') }}</span></a>
+<a class="nm" href="{{ P }}album/{{ al.id }}">{{ al.title }}</a><span class="sub">{{ al.artist or t('unknown') }}{% if al.year %} · {{ al.year }}{% endif %}</span></div>
+{%- endmacro %}
+
+{% macro artist_card(ar) -%}
+<div class="card ar"><a class="th" href="{{ P }}artist/{{ ar.id }}">{% if ar.pic %}<img src="{{ P }}art/ar/{{ ar.id }}_s.jpg" alt="">{% elif ar.alc %}<img src="{{ P }}art/al/{{ ar.alc }}_s.jpg" alt="">{% else %}<span class="ph h{{ (ar.id[:2]|int(0, 16)) % 6 }}">{{ ic('person') }}</span>{% endif %}</a>
+<a class="nm" href="{{ P }}artist/{{ ar.id }}">{{ ar.name }}</a></div>
+{%- endmacro %}
+
+{% macro albums_grid(albums) %}<div class="grid">{% for al in albums %}{{ album_card(al) }}{% endfor %}</div>{% endmacro %}
+{% macro artists_grid(artists) %}<div class="grid round">{% for ar in artists %}{{ artist_card(ar) }}{% endfor %}</div>{% endmacro %}
+
+{# a list of tracks: the player gets them all (data-q) and starts at the row tapped #}
+{% macro tracks(rows, tj, covers=None, show_album=True, show_artist=True, numbers=False, discs=False, base=0) -%}
+<div class="tl" data-q='{{ tj|tojson }}'>
+{% set ns = namespace(disc=None) %}
+{% for r in rows %}
+{% if discs and r.disc != ns.disc %}{% set ns.disc = r.disc %}<div class="disc">{{ t('disc') }} {{ r.disc or 1 }}</div>{% endif %}
+<div class="tr" data-i="{{ loop.index0 }}" data-id="{{ r.id }}">
+{% if numbers %}<span class="no">{{ r.track or loop.index }}</span>{% elif covers is not none %}<span class="tc">{% if r.album_id in covers %}<img src="{{ P }}art/al/{{ r.album_id }}_s.jpg" alt="">{% else %}<span class="ph h{{ ((r.album_id or '00')[:2]|int(0, 16)) % 6 }}">{{ ic('note') }}</span>{% endif %}</span>{% endif %}
+<span class="tt"><b>{{ r.title }}</b>{% if show_artist or show_album %}<span>{% if show_artist %}{{ r.artist }}{% endif %}{% if show_artist and show_album and r.album %} · {% endif %}{% if show_album %}{{ r.album }}{% endif %}</span>{% endif %}</span>
+<span class="du">{{ r.dur|dur }}</span><a class="mo" href="#">{{ ic('more') }}</a></div>
+{% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro more_btn(href) %}{% if href %}<p class="more"><a class="btn" href="#" data-u="{{ href }}&frag=1">{{ t('more') }}</a></p>{% endif %}{% endmacro %}
+
+{% macro sorts(base, cur, keys) %}<div class="chips">{% for k in keys %}<a href="{{ P }}{{ base }}?s={{ k }}" class="{{ 'on' if k == cur else '' }}">{{ t('s_' + k) }}</a>{% endfor %}</div>{% endmacro %}

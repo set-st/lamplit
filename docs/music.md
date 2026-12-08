@@ -1,0 +1,64 @@
+*English | [Українська](music.uk.md)*
+
+# Music
+
+`music/` is a home music library at `http://<server>:8080/music/`, in the manner of Google Play Music, for any
+browser down to iOS 8 Safari, and a tab of the [Android app](android.md).
+
+## What it does
+
+- **Home**: "Mix for me" (50 random songs, half of them by the artists this browser plays most), recently played
+  albums, recently added, your artists, albums to discover, genres.
+- **Artists** (round photos, by name or most played), **Albums** (by artist, name, year, newest), **Songs** (by name,
+  artist, newest, most played), **Genres**; search over artists, albums and songs.
+- **Album**: cover, artist, year, genre, length, Play / Shuffle, tracks by disc, more of the artist.
+- **Artist**: photo, a Wikipedia summary in the interface language, Play all / Shuffle, top songs, albums, albums by
+  others the artist appears on.
+- **Player**: a bar at the bottom that keeps playing while you move between pages (the pages are swapped in place,
+  with the browser history kept), previous / play / next, seeking, shuffle, repeat (all / one), the queue ("Play next",
+  "Add to queue" in the "⋮" menu of a song). The queue and the position survive a reload.
+- **Now playing**: a big cover, the queue, and the lyrics; synced lyrics follow the song line by line.
+- Lock screen / notification controls in browsers with the Media Session API; media keys of a remote or headset in
+  the Android app (also from the Books and Tube tabs).
+- A song counts as played after 30 s or half of it; plays are kept per browser (a cookie) and feed "Recently played",
+  "Your artists", "Most played" and the mix.
+- Interface languages: Ukrainian, English, Russian (Settings).
+
+## Where the metadata comes from
+
+1. **The files**: tags read by [mutagen](https://mutagen.readthedocs.io/) (ID3, MP4, Vorbis comments, APE): title,
+   artist, album, album artist, track and disc numbers, year, genre, length; embedded cover pictures. Files without
+   tags get artist / album / title from the folder and file names (`Artist/2004 - Album/01 - Title.mp3`).
+2. **Album covers**: the picture inside the files, else a picture in the album folder (`cover`, `folder`, `front`
+   first, else the biggest; `CD1`, `Covers`, `Scans` subfolders too), else **Deezer** (search by artist and album,
+   accepted only when the artist name matches).
+3. **Artist photos**: **Deezer** (by name, exact match); without one the artist shows a cover of their album.
+4. **Biographies**: **MusicBrainz** (artist by exact name, then its Wikidata link) → **Wikidata** (the Wikipedia
+   article in each language) → the **Wikipedia** summary in the interface language, else English, with a link.
+5. **Lyrics**: an `.lrc` (or `.txt`) file next to the track, else **LRCLIB** (by artist, title, album and length,
+   then a search by artist and title with the length within 4 s); synced lyrics when it has them.
+
+None of them needs a key. A background worker goes through the missing covers, photos and Wikidata links slowly
+(MusicBrainz at most one request a second) and retries failures after a week; biographies and lyrics are fetched
+when first shown and then kept in the database. Settings shows how far it got and can start it again.
+
+## How it works
+
+- `lib.py`: SQLite (`music-data/music.db`), the scanner, albums and artists, covers. Albums are the tracks of one
+  folder (with `CD1`/`CD2` subfolders joined) with the same album tag; the album artist is the album artist tag,
+  else the artist of most tracks, else "Various Artists". Unchanged files (same time and size) are not opened again;
+  new ones are read 8 at a time (a network share answers each file slowly, but many in parallel). A full rescan runs
+  every `MUSIC_RESCAN_HOURS` (6).
+- `meta.py`: Deezer, MusicBrainz, Wikidata, Wikipedia, LRCLIB.
+- `app.py`: the HTTP server (Python standard library), the pages (Jinja2 templates in `templates/`), audio with
+  byte ranges (seeking). MP3 and AAC go as they are; FLAC, Ogg, Opus and WAV go as they are where the browser plays
+  them, else (old Safari) as an MP3 made by ffmpeg once and cached (`music-data/cache`, up to 2 GB); ALAC, WMA, APE
+  always as MP3.
+- `static/app.js` (ES5): the player, the queue, page swapping (`X-Pjax` requests return the page's main part as JSON).
+- Covers and photos are kept in `music-data/art` (600 px and 240 px, resized by ffmpeg).
+
+## Setup
+
+`docker-compose.yml` mounts the music folder read-only: `MUSIC_DIR` in `.env` (default `/media/blackbox_music`).
+nginx passes `/music/` to the `music` service. `tools/manage.sh` / `./manage` restart it after a change in `music/`
+and rebuild it after a change of `music/Dockerfile`.

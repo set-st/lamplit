@@ -1,0 +1,13 @@
+{# Home ("Listen now"): the mix, what this browser played lately, new albums, artists, albums to discover, genres. #}
+{% extends 'base.html' %}
+{% block body %}{% import 'parts/m.html' as m %}
+{% if empty %}<p class="empty">{{ t('empty_lib') }}{% if scan.scanning %}<br>{{ t('scanning')|format(scan.done, scan.total) }}{% endif %}</p>
+{% else %}
+<a class="lucky" href="#" data-mix="1">{{ m.ic('lucky') }}<span><b>{{ t('lucky') }}</b><span>{{ t('lucky_h') }}</span></span></a>
+{% if played %}<h2>{{ t('recent_played') }}</h2><div class="shelf">{% for al in played %}{{ m.album_card(al) }}{% endfor %}</div>{% endif %}
+<h2>{{ t('recent_added') }}</h2><div class="shelf">{% for al in added %}{{ m.album_card(al) }}{% endfor %}</div>
+<h2><a href="{{ P }}artists">{{ t('top_artists') }}</a></h2><div class="shelf round">{% for ar in artists %}{{ m.artist_card(ar) }}{% endfor %}</div>
+<h2>{{ t('discover') }}</h2><div class="shelf">{% for al in disc %}{{ m.album_card(al) }}{% endfor %}</div>
+{% if genres %}<h2><a href="{{ P }}genres">{{ t('genres') }}</a></h2><div class="chips">{% for g in genres %}<a href="{{ P }}genre/{{ g.name|urlencode }}">{{ g.name }}</a>{% endfor %}</div>{% endif %}
+{% endif %}
+{% endblock %}

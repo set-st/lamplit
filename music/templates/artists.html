@@ -1,0 +1,5 @@
+{% extends 'base.html' %}
+{% block body %}{% import 'parts/m.html' as m %}
+{{ m.sorts('artists', srt, sorts) }}
+{{ m.artists_grid(artists) }}{{ m.more_btn(more) }}
+{% endblock %}

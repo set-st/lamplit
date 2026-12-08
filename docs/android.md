@@ -48,10 +48,11 @@ contested with the [Play Protect appeal form](https://support.google.com/googlep
 ## Tabs: Movies, Books, Tube
 
 The app uses Material 3 (a dark theme in the services' blue). A bar at the bottom (Material navigation bar) switches
-between the three services of the server: 🎬 Movies, 📚 Books (the library and the
-reader) and ▶ Tube. Each tab keeps its own page while another one is open; a tap on the open tab returns to its start
-page, and Back on the first page of a tab goes to the first tab before asking to leave. The tabs need no addresses of
-their own: from the Movies address (`https://host/movies/`) the app cuts `movies/` and opens `https://host/books/` and
+between the services of the server: Movies, Music, Books (the library and the
+reader) and Tube. Each tab keeps its own page while another one is open; a tap on the open tab returns to its start
+page, and Back on the first page of a tab goes to the first tab before asking to leave. Music keeps playing behind the other tabs and when the app is in the
+background; the media keys of a headset or remote control it from the Books and Tube tabs too. The tabs need no addresses of
+their own: from the Movies address (`https://host/movies/`) the app cuts `movies/` and opens `https://host/music/`, `https://host/books/` and
 `https://host/tube/`. A link of the server that leads to another service (say, from Movies to `/read/…`) opens in
 that service's tab.
 
