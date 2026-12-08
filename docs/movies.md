@@ -231,6 +231,11 @@ Hand-made groups of catalogue entries, a tab of the catalogue (`colls`) and a ro
 - **Franchise** ("Harry Potter", "Star Wars"): its parts in the order of their years. **Theme** ("New Year movies"): by title.
 - A member is a catalogue entry: a movie, or a whole series at once (its key, so new episodes are in it too). A moved
   movie file stays in its collections.
+- **Gone entries:** a member whose files left the library (deleted, renamed beyond recognition) is not dropped: the
+  collection page lists it in red under "Not in the library" (its title and poster while its description is still kept,
+  see leftovers; else its bare key) with a "Remove" button, and its card on the Collections tab shows "missing: N". A
+  movie still counts as present while another copy of it (the same TMDB id, or title and year) is in the library; when
+  the file comes back the entry returns to the collection.
 - **Creating:** on the Collections tab (name and kind), or on a watch page: "Add to collection" → an existing one, or the
   name of a new one.
 - **Editing** (`coll/<id>?e=1`): rename, change the kind, delete (the videos stay), remove entries, add entries found by

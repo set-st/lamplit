@@ -30,8 +30,30 @@ def _now(k):
     if k.startswith('mv:'):
         m = meta.get(k[3:])
         if m:
-            return meta.key_of(k[3:], m)
+            nk = meta.key_of(k[3:], m)
+            if nk == k and m['kind'] == 'movie' and not lib.q1('SELECT 1 FROM files WHERE id=?', (k[3:],)):
+                nk = _other_copy(k[3:], m) or k
+            return nk
     return k
+
+
+def _other_copy(fid, m):
+    """The entry key of another copy of a movie whose file is gone (the same TMDB id, or title and year), or None:
+    a collection keeps the movie while some copy of it is still in the library."""
+    ident = lambda x: x['tmdb'] or (x['title'].casefold(), x['year'])
+    me = ident(m)
+    if not (m['tmdb'] or m['title']):
+        return None
+    for f, x in list(meta.CACHE.items()):
+        if f != fid and x['kind'] == 'movie' and (x['tmdb'] or x['title']) and ident(x) == me \
+                and lib.q1('SELECT 1 FROM files WHERE id=?', (f,)):
+            return meta.key_of(f, x)
+    return None
+
+
+def missing(cid, present):
+    """Members of a collection that are not in the catalogue any more (their files are gone): [key]."""
+    return [k for k in keys(cid) if k not in present]
 
 
 def _aliases(key):

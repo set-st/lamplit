@@ -302,6 +302,9 @@ TEXT = {
                    'Удалить коллекцию? Сами фильмы останутся.'),
     'coll_rm': ('Прибрати', 'Remove', 'Убрать'),
     'coll_in_it': ('У колекції', 'In the collection', 'В коллекции'),
+    'coll_gone': ('Немає в бібліотеці', 'Not in the library', 'Нет в библиотеке'),
+    'coll_gone_s': ('файлу вже немає', 'the file is gone', 'файла уже нет'),
+    'coll_gone_n': ('немає: %d', 'missing: %d', 'нет: %d'),
     'coll_find': ('Додати: пошук за назвою, роком, жанром', 'Add: search by title, year, genre', 'Добавить: поиск по названию, году, жанру'),
     'coll_tmdb': ('Знайти частини в TMDB', 'Find the parts on TMDB', 'Найти части в TMDB'),
     'coll_tmdb_mv': ('Уся франшиза з TMDB', 'The whole franchise from TMDB', 'Вся франшиза из TMDB'),
@@ -818,6 +821,12 @@ form.flt{padding:6px 12px 2px}
 .clist .cr>.btn,.clist .cr form{-webkit-flex-shrink:0;flex-shrink:0}
 @media (max-width:480px){.clist .cr img{max-width:84px;height:auto;max-height:66px}}
 .clist form,.ctl form{display:inline;margin:0 0 0 8px}
+.clist .cr.gone{border-left:3px solid #e53935;padding-left:8px;background:rgba(229,57,53,.08)}
+.clist .cr.gone small{color:#ef6b67}
+.clist .cr.gone img{opacity:.5}
+.clist .cr.gone .ph{display:block;height:66px;width:44px;border-radius:6px;margin-right:12px;background:#2a1a1a;-webkit-flex-shrink:0;flex-shrink:0}
+.gonen{color:#ef6b67}
+h2.gone{color:#ef6b67}
 .sg{padding:10px 0;border-bottom:1px solid #262626;font-size:15px}
 .sgp{margin:6px 0 4px;white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .sgp img{height:72px;width:auto;border-radius:5px;margin-right:5px;background:#222;vertical-align:top}
@@ -1932,7 +1941,7 @@ def coll_items(c, by_key):
     return sorted(its, key=lambda x: lib.natkey(x['title']))
 
 
-def coll_card(s, c, its):
+def coll_card(s, c, its, gone=0):
     """A collection like a folder: frames of its first four entries, their posters fanned over them (in its order)."""
     first = [x['fids'][0] for x in its]
     fs = {r['id']: r for r in lib.q('SELECT id, thumb, thumb_t FROM files WHERE id IN (%s)' % ','.join('?' * len(first)), first)} if first else {}
@@ -1942,7 +1951,8 @@ def coll_card(s, c, its):
     inner = st if st.startswith('<span class="strip">') else inner + st
     url = '%scoll/%d' % (P, c['id'])
     return ('<div class="card"><a class="th" href="%s">%s<span class="fic">%s</span></a><a class="t" href="%s">%s</a>'
-            '<small>%s · %s</small></div>') % (url, inner, ICON['catalog'], url, esc(c['name']), T(s, 'k_' + c['kind']), T(s, 'coll_n') % len(its))
+            '<small>%s · %s%s</small></div>') % (url, inner, ICON['catalog'], url, esc(c['name']), T(s, 'k_' + c['kind']), T(s, 'coll_n') % len(its),
+                                                 (' · <span class="gonen">&#9888; %s</span>' % (T(s, 'coll_gone_n') % gone)) if gone else '')
 
 
 def coll_cards(s, kind=None, nonempty=False):
@@ -1953,7 +1963,7 @@ def coll_cards(s, kind=None, nonempty=False):
             continue
         its = coll_items(c, by)
         if its or not nonempty:
-            out.append(coll_card(s, c, its))
+            out.append(coll_card(s, c, its, 0 if nonempty else len(colls.missing(c['id'], by))))
     return out
 
 
@@ -2083,6 +2093,24 @@ def coll_row(s, it, btn):
     return '<div class="cr"><img src="%s" alt="" loading="lazy"><span>%s<small>%s</small></span>%s</div>' % (u, esc(it['title']), esc(sub), btn)
 
 
+def gone_row(s, key, btn):
+    """A collection member whose files are gone, in red: what is still known of it (its description stays for a while,
+    see tails), else the bare key; a button to remove it."""
+    m = None
+    if key.startswith('mv:'):
+        m = meta.get(key[3:])
+    else:
+        m = next((x for f, x in list(meta.CACHE.items()) if x['kind'] == 'tv' and meta.key_of(f, x) == key), None)
+    if m:
+        t = (m['show'] if m['kind'] == 'tv' else '') or m['title'] or key
+        t += (' (%s)' % m['year']) if m.get('year') else ''
+        u = art_url('poster', m.get('poster'))
+    else:
+        t, u = key, ''
+    img = '<img src="%s" alt="" loading="lazy">' % u if u else '<i class="ph"></i>'
+    return '<div class="cr gone">%s<span>%s<small>&#9888; %s</small></span>%s</div>' % (img, esc(t), T(s, 'coll_gone_s'), btn)
+
+
 def p_coll(h, s, cid, qs):
     c = colls.get(cid)
     if not c:
@@ -2094,20 +2122,24 @@ def p_coll(h, s, cid, qs):
     head = cat_tabs(s, 'colls') + '<div class="crumbs"><a href="%scolls">%s</a> / <b>%s</b><span class="muted">%s · %s</span></div>' % (
         P, T(s, 'colls'), esc(c['name']), T(s, 'k_' + c['kind']), T(s, 'coll_n') % len(its))
     body = head + msg_line(qs)
+    gone = colls.missing(cid, by)
+    q = (qs.get('q') or '').strip()
+    kq = (qs.get('kq') or '').strip()
+    back = (here + '?e=1' + ('&q=' + urllib.parse.quote(q) if q else '') + ('&kq=' + urllib.parse.quote(kq) if kq else '')) if edit else here
+    def form(a, label, key='', extra='', cls='btn'):
+        return ('<form method="post" action="%sapi/coll"%s><input type="hidden" name="a" value="%s"><input type="hidden" name="c" value="%d">'
+                '<input type="hidden" name="k" value="%s"><input type="hidden" name="back" value="%s"><button class="%s">%s</button></form>') % (
+            P, extra, a, cid, esc(key), esc(back), cls, label)
+    gone_html = ('<h2 class="gone">&#9888; %s · %d</h2><div class="clist">%s</div>' % (
+        T(s, 'coll_gone'), len(gone), ''.join(gone_row(s, k, form('rm', T(s, 'coll_rm'), k)) for k in gone))) if gone else ''
     if not edit:
         body += '<div class="tools pad"><a class="btn" href="%s?e=1">&#9998; %s</a></div>' % (here, T(s, 'coll_edit'))
         fids = [x['fids'][0] for x in its]
         files = {r['id']: r for r in lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(fids)), fids)} if fids else {}
         lib.want_thumbs([i for i, f in files.items() if f['thumb'] == 0])
-        body += ('<div class="grid">%s</div>' % ''.join(item_card(s, x, files) for x in its)) if its else '<p class="pad muted">%s</p>' % T(s, 'coll_empty')
-        return page(s, c['name'], body, 'catalog')
-    q = (qs.get('q') or '').strip()
-    kq = (qs.get('kq') or '').strip()
-    back = here + '?e=1' + ('&q=' + urllib.parse.quote(q) if q else '') + ('&kq=' + urllib.parse.quote(kq) if kq else '')
-    def form(a, label, key='', extra='', cls='btn'):
-        return ('<form method="post" action="%sapi/coll"%s><input type="hidden" name="a" value="%s"><input type="hidden" name="c" value="%d">'
-                '<input type="hidden" name="k" value="%s"><input type="hidden" name="back" value="%s"><button class="%s">%s</button></form>') % (
-            P, extra, a, cid, esc(key), esc(back), cls, label)
+        body += ('<div class="grid">%s</div>' % ''.join(item_card(s, x, files) for x in its)) if its else \
+            ('' if gone else '<p class="pad muted">%s</p>' % T(s, 'coll_empty'))
+        return page(s, c['name'], body + gone_html, 'catalog')
     body += ('<form class="flt" method="post" action="%sapi/coll"><input type="hidden" name="a" value="upd"><input type="hidden" name="c" value="%d">'
              '<input type="hidden" name="back" value="%s"><input type="text" name="name" value="%s" maxlength="80"> %s<button class="btn">%s</button></form>') % (
         P, cid, esc(back), esc(c['name']), kind_sel(s, c['kind']), T(s, 'save'))
@@ -2142,8 +2174,8 @@ def p_coll(h, s, cid, qs):
             body += out or '<p class="pad muted">%s</p>' % T(s, 'nores')
     body += '<h2>%s</h2>' % T(s, 'coll_in_it')
     body += ('<div class="clist">%s</div>' % ''.join(coll_row(s, x, form('rm', T(s, 'coll_rm'), x['key'])) for x in its)) if its \
-        else '<p class="pad muted">%s</p>' % T(s, 'empty')
-    return page(s, c['name'], body, 'catalog')
+        else ('' if gone else '<p class="pad muted">%s</p>' % T(s, 'empty'))
+    return page(s, c['name'], body + gone_html, 'catalog')
 
 
 def coll_form(s, f):
