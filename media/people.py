@@ -104,3 +104,65 @@ def fill_start(lang):
 
 def used_photos():
     return {r['photo'] for r in lib.q("SELECT photo FROM person_info WHERE photo!=''")}
+
+
+# ---------------------------------------------------------------- biographies in the interface language
+lib._db.execute('CREATE TABLE IF NOT EXISTS person_tr(tmdb INTEGER, lang TEXT, bio TEXT, PRIMARY KEY(tmdb, lang))')
+
+
+def _chunks(text, size=1500):
+    """Pieces of at most `size` characters, cut after a sentence or a line where possible."""
+    import re
+    out, cur = [], ''
+    for part in re.split(r'(?<=[.!?\n])\s+', text):
+        if cur and len(cur) + len(part) + 1 > size:
+            out.append(cur)
+            cur = ''
+        while len(part) > size:
+            out.append(part[:size])
+            part = part[size:]
+        cur = (cur + ' ' + part) if cur else part
+    return out + ([cur] if cur else [])
+
+
+def _google(text, lang):
+    """Google Translate's free endpoints (the ones its browser widgets use; no key): the Chrome dictionary one, the
+    "gtx" one when that fails. Raises when both fail."""
+    import json, urllib.parse, urllib.request
+    def get(u):
+        with urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=12) as r:
+            return json.loads(r.read().decode('utf-8'))
+    out = []
+    for piece in _chunks(text):
+        q = urllib.parse.quote(piece)
+        try:
+            d = get('https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=%s&q=%s' % (lang, q))
+            t = d[0][0] if isinstance(d[0], list) else d[0]
+        except Exception:
+            d = get('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=%s&dt=t&q=%s' % (lang, q))
+            t = ''.join(seg[0] for seg in d[0] if seg and seg[0])
+        out.append(t.strip())
+    return ' '.join(out).strip()
+
+
+def bio_tr(tmdb, lang):
+    """A translation made before (kept), or None."""
+    r = lib.q1('SELECT bio FROM person_tr WHERE tmdb=? AND lang=?', (tmdb, lang))
+    return r['bio'] if r else None
+
+
+def translate(tmdb, lang):
+    """Translate the biography into this language now (on request) and keep it; None when it failed."""
+    i = info(tmdb) or {}
+    if not i.get('bio'):
+        return None
+    try:
+        tr = _google(i['bio'], lang)
+    except Exception as e:
+        print('translate', tmdb, e, flush=True)
+        return None
+    if not tr:
+        return None
+    with lib._db_lock:
+        lib.ex('INSERT OR REPLACE INTO person_tr(tmdb, lang, bio) VALUES(?,?,?)', (tmdb, lang, tr))
+    return tr

@@ -336,6 +336,10 @@ TEXT = {
     'find_h': ('Пошук у TMDB', 'Find on TMDB', 'Поиск в TMDB'),
     'find_btn': ('&#128269; Знайти франшизи й теми в TMDB…', '&#128269; Find franchises and themes on TMDB…', '&#128269; Найти франшизы и темы в TMDB…'),
     'ppl_find': ('Пошук людини: імʼя або прізвище', 'Find a person: first or last name', 'Поиск человека: имя или фамилия'),
+    'bio_tr_btn': ('Перекласти', 'Translate', 'Перевести'),
+    'bio_tr_err': ('Не вдалося перекласти, спробуйте пізніше.', 'Could not translate, try later.', 'Не удалось перевести, попробуйте позже.'),
+    'bio_tr': ('автоматичний переклад', 'machine translation', 'автоматический перевод'),
+    'bio_orig': ('оригінал', 'original', 'оригинал'),
     'bio_more': ('більше', 'more', 'больше'),
     'ppl_fill': ('завантажую фото й описи з TMDB: %d з %d', 'loading photos and biographies from TMDB: %d of %d', 'загружаю фото и описания из TMDB: %d из %d'),
     'coll_n': ('назв: %d', 'titles: %d', 'названий: %d'),
@@ -1708,7 +1712,16 @@ def p_person(h, s, pid, qs):
         ln.append(esc(inf['place']))
     if pr['tmdb']:
         ln.append('<a href="https://www.themoviedb.org/person/%d" target="_blank" rel="noopener">TMDB</a>' % pr['tmdb'])
-    bio = inf.get('bio') or ''
+    bio, trd, can_tr, tr_err = inf.get('bio') or '', False, False, False
+    if bio and inf.get('lang') != s['lg']:      # not in the interface language: a translation on request ("Translate")
+        tr = people.bio_tr(pr['tmdb'], s['lg'])
+        if tr is None and qs.get('tr') == '1':
+            tr = people.translate(pr['tmdb'], s['lg'])
+            tr_err = tr is None
+        if tr:
+            bio, trd = tr, True
+        else:
+            can_tr = True
     if len(bio) > 600:                 # the beginning, the rest behind "More"
         cut = bio.rfind(' ', 0, 520)
         bio_html = ('<p class="ov">%s<span class="bmore">… <a href="#" onclick="var p=this.parentNode;p.style.display=\'none\';'
@@ -1716,6 +1729,13 @@ def p_person(h, s, pid, qs):
             esc(bio[:cut]).replace('\n', '<br>'), T(s, 'bio_more'), esc(bio[cut:]).replace('\n', '<br>'))
     else:
         bio_html = '<p class="ov">%s</p>' % esc(bio).replace('\n', '<br>') if bio else ''
+    if can_tr:
+        bio_html += '<p style="margin:2px 0 0">%s<a class="btn" href="%sperson/%d?tr=1">%s</a></p>' % (
+            ('<span style="color:#f66;margin-right:8px">%s</span>' % T(s, 'bio_tr_err')) if tr_err else '', P, pid, T(s, 'bio_tr_btn'))
+    if trd:                            # a machine translation: say so, the original a tap away
+        bio_html += ('<p class="muted" style="font-size:12.5px;margin:0">%s · <a href="#" onclick="var o=this.parentNode.nextSibling;'
+                     'o.style.display=o.style.display==\'none\'?\'block\':\'none\';return false">%s</a></p><p class="ov" style="display:none">%s</p>') % (
+            T(s, 'bio_tr'), T(s, 'bio_orig'), esc(inf['bio']).replace('\n', '<br>'))
     hero = ('<div class="hero pers"><div class="sh">%s<div class="meta"><h1 style="margin:0 0 4px">%s</h1><div class="ln">%s</div>%s</div></div></div>') % (
         ('<img class="pst" src="%s" alt="">' % ph) if ph else '<span class="pst pini">%s</span>' % esc(initials(pr['name'])),
         esc(pr['name']), ' · '.join(ln), bio_html)

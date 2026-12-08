@@ -198,6 +198,11 @@ People tab fetches everyone still missing in the background, four requests at a 
 first (the tab shows the progress); opening a person's page fetches that person right away. Nothing is fetched
 without a TMDB key.
 
+A biography TMDB has only in another language gets a "Translate" button (`person/<id>?tr=1`): the server sends it
+to Google Translate's free endpoint (the Chrome dictionary one, `translate_a/single?client=gtx` as a fallback; no key,
+nothing but the biography's text), keeps the result in `media.db` (`person_tr`) and from then on shows it, marked
+"machine translation" with the original a tap away. Nothing is translated without the button.
+
 ## Without a description
 
 Settings → "Without a description": the folders to look in (any library folders, each with its subfolders; nothing is
