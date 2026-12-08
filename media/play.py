@@ -59,10 +59,11 @@ def detect_hw():
 
 
 def qualities(f):
-    """Transcode sizes for a file: the standard ones not above its height, or its own height for small videos."""
+    """Transcode sizes for a file: its own height (unless a standard size is that already, within 16 px) and the
+    standard ones below it. A 720x400 file: 400p and 360p, not only 360p."""
     h = f['h'] or 0
     qs = [x for x in sorted(PRESETS, reverse=True) if x <= h + 16]
-    if h and (not qs or (h < 1080 and all(abs(h - x) > 40 for x in qs))):
+    if h and h <= 1080 + 16 and all(abs(h - x) > 16 for x in qs):
         qs.append(h - h % 2)
         qs.sort(reverse=True)
     return qs or [480]

@@ -214,7 +214,8 @@ lookup runs in the background when a page is opened; the titles show from the ne
 Folders are named the same way when everything in them is described and is one movie or one series: the card,
 the page title and the breadcrumbs show its title ("Чорна гадюка", the folder's own name "Black Adder" goes to the
 caption); a season's folder inside a series' folder reads "Season 6", a folder with one season of a series whose
-other seasons lie elsewhere reads "Gravity Falls · Season 1". Other folders keep their names.
+other seasons lie elsewhere reads "Gravity Falls · Season 1" (in the breadcrumbs two steps: the series, leading to
+its page, and the season). Other folders keep their names.
 
 ## Episode titles and summaries
 

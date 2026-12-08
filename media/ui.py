@@ -374,6 +374,19 @@ def _series_files(key):
     return _held[k]
 
 
+def folder_crumbs(s, path, name):
+    """A folder in the breadcrumbs: [(label, href)]; a season folder of a series spread over several folders is two
+    steps, the series (its page) and the season (the folder)."""
+    href = P + 'd/' + urllib.parse.quote(path)
+    h = folder_key(path) if path else None
+    if h and h[0].startswith('tv:') and h[1] and h[3] < _series_files(h[0]):
+        up = folder_key(os.path.dirname(path)) if '/' in path else None
+        if not (up and up[0] == h[0]):
+            t = folder_title(s, path, name).rsplit(' · ', 1)[0]
+            return [(t, P + 'series?k=' + urllib.parse.quote(h[0])), (T(s, 'season_n') % h[1], href)]
+    return [(folder_title(s, path, name), href)]
+
+
 def folder_title(s, path, name):
     """A folder's name as shown: the title of the one movie or series it holds in the interface language ("Season 6"
     for a season's folder inside a series' folder), else the readable folder name."""
@@ -424,9 +437,11 @@ def crumb_links(s, path, last_link=False):
     """The way to a folder for parts/common.html crumbs: ([{href, label}], the last part in bold or None)."""
     parts = path.split('/') if path else []
     links = [{'href': P + 'files', 'label': T(s, 'files_nav')}]
-    links += [{'href': P + 'd/' + urllib.parse.quote('/'.join(parts[:k + 1])), 'label': folder_title(s, '/'.join(parts[:k + 1]), parts[k])}
-              for k in range(len(parts) - (0 if last_link else 1))]
-    return links, None if last_link and parts else (folder_title(s, path, parts[-1]) if parts else '')
+    for k in range(len(parts)):
+        links += [{'href': u, 'label': l} for l, u in folder_crumbs(s, '/'.join(parts[:k + 1]), parts[k])]
+    if last_link or not parts:
+        return links, None if parts else ''
+    return links[:-1], links[-1]['label']       # the folder itself: in bold, not a link
 
 
 def art_url(kind, pth):
