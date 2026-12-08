@@ -1,0 +1,12 @@
+{# Correcting an episode's title and summary in the interface language (pages/watch.py p_ep_tr). #}
+{% extends 'base.html' %}
+{% block body %}
+<div class="crumbs"><a href="{{ P }}watch/{{ fid }}">{{ ep_title }}</a> / <b>{{ t('ep_tr_edit') }}</b></div>
+<form class="ed" method="post" action="{{ P }}api/ep_tr"><input type="hidden" name="id" value="{{ fid }}">
+<label>{{ t('ep_name') }}</label><input type="text" name="name" value="{{ ep.name }}">
+{% if ep.name_en %}<p class="muted" style="font-size:12.5px;margin:4px 0 0">{{ t('ep_orig') }}: {{ ep.name_en }}</p>{% endif %}
+<label>{{ t('ep_ov') }}</label><textarea name="overview" rows="8">{{ ep.overview }}</textarea>
+<p class="muted" style="font-size:12.5px">{{ t('ep_tr_help') }}</p>
+{% if ep.ov_en %}<details><summary class="muted">{{ t('ep_orig') }}</summary><p class="muted" style="white-space:pre-wrap">{{ ep.ov_en }}</p></details>{% endif %}
+<p style="margin-top:14px"><button class="btn red">{{ t('save') }}</button> <a class="btn" href="{{ P }}watch/{{ fid }}">{{ t('cancel') }}</a></p></form>
+{% endblock %}

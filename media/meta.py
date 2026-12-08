@@ -150,6 +150,9 @@ def names_of(fid):
 
 
 # ---------------------------------------------------------------- display
+EP_NAME = None      # set by the interface: the episode title of a description in the interface language (episodes.py), or None
+
+
 def display_title(f, with_year=False):
     """Title for cards and pages: the edited one when there is one, else the readable file name."""
     m = CACHE.get(f['id'])
@@ -158,8 +161,9 @@ def display_title(f, with_year=False):
     if m['kind'] == 'tv':
         code = 'S%02dE%02d' % (m['season'], m['episode']) if m['episode'] else ''
         base = m['show'] or m['title']
-        if m['ep_title']:
-            return '%s%s' % ((code + ' · ') if code else '', m['ep_title'])
+        ep = (EP_NAME(m) if EP_NAME else None) or m['ep_title']
+        if ep:
+            return '%s%s' % ((code + ' · ') if code else '', ep)
         return ' '.join(x for x in (base, code) if x)
     t = m['title']
     return '%s (%d)' % (t, m['year']) if with_year and m['year'] else t

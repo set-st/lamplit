@@ -1,6 +1,6 @@
 """Shared UI state and helpers: formatting, the settings cookie, profiles (Store, db) and the request's profile, the page frame, cards and grids."""
 import json, os, random, re, threading, time, urllib.parse
-import lib, meta, play, seasons, web
+import episodes, lib, meta, play, seasons, web
 from texts import LANGS, T
 
 
@@ -213,7 +213,17 @@ ICON = {
     'logo': '<svg viewBox="0 0 24 24" width="26" height="26"><rect x="1.5" y="3" width="21" height="18" rx="2.5" fill="#00897b"/><g fill="#0f0f0f"><rect x="3.5" y="4.3" width="2" height="1.6" rx=".4"/><rect x="7.5" y="4.3" width="2" height="1.6" rx=".4"/><rect x="11.5" y="4.3" width="2" height="1.6" rx=".4"/><rect x="15.5" y="4.3" width="2" height="1.6" rx=".4"/><rect x="19" y="4.3" width="2" height="1.6" rx=".4"/><rect x="3.5" y="18.1" width="2" height="1.6" rx=".4"/><rect x="7.5" y="18.1" width="2" height="1.6" rx=".4"/><rect x="11.5" y="18.1" width="2" height="1.6" rx=".4"/><rect x="15.5" y="18.1" width="2" height="1.6" rx=".4"/><rect x="19" y="18.1" width="2" height="1.6" rx=".4"/></g><rect x="3.5" y="7.5" width="17" height="9" rx="1" fill="#0a3c37"/><path d="M10.2 9.2l4.6 2.8-4.6 2.8z" fill="#fff"/></svg>',
 }
 
-web.env.globals.update(t=lambda k: T(REQ.s, k), icon=ICON)     # REQ.s: the settings of the request (app.H.route, post)
+web.env.globals.update(t=lambda k: T(REQ.s, k), icon=ICON)
+
+
+def _ep_name(m):
+    """An episode's title in the interface language of the request (episodes.py), for meta.display_title."""
+    s = getattr(REQ, 's', None)
+    e = episodes.get(m, s['lg']) if s else None
+    return e['name'] if e and e.get('name') else None
+
+
+meta.EP_NAME = _ep_name     # REQ.s: the settings of the request (app.H.route, post)
 
 
 def card_macros():

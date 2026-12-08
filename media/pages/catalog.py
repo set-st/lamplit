@@ -92,7 +92,7 @@ def p_series(h, s, qs):
         if d:
             cards.append(dir_card_data(s, d))
     f = lib.q1('SELECT * FROM files WHERE id=?', (it['fids'][0],))
-    return page_t(s, it['title'], 'catalog/series.html', 'catalog', it=it, dirs=cards, meta=meta_block_data(s, f) if f else None)
+    return page_t(s, it['title'], 'catalog/series.html', 'catalog', it=it, dirs=cards, meta=meta_block_data(s, f, episode=False) if f else None)
 
 
 def cat_data(s, qs, base='catalog', fixed=None, sdef='title', lead=None):

@@ -50,9 +50,13 @@ Address: `http://<server>:8080/movies/`.
 
 ```
 browser ──▶ nginx :8080 /movies/ ──▶ media :8096 (Python stdlib, ThreadingHTTPServer)
-                                        ├─ lib.py   scanner, ffprobe analysis, preview frames, SQLite
-                                        ├─ play.py  HLS transcoding on demand, subtitles
-                                        └─ app.py   pages, player, API, profiles
+                                        ├─ lib.py        scanner, ffprobe analysis, preview frames, SQLite
+                                        ├─ play.py       HLS transcoding on demand, subtitles
+                                        ├─ meta.py, colls.py, people.py, episodes.py, seasons.py
+                                        │                descriptions, collections, people, episode texts, looks
+                                        ├─ app.py        HTTP: routes, POST handling, files, HLS
+                                        ├─ ui.py, texts.py, pages/*.py   what each page shows (data)
+                                        └─ templates/ (Jinja2), static/ (app.css, app.js, player.js)
 /media (host) ─▶ /host (sources are read, the cache may be written)   ./media-data ▶ /data
 /dev/dri/renderD128 (Intel graphics, VA-API)
 ```
@@ -60,6 +64,11 @@ browser ──▶ nginx :8080 /movies/ ──▶ media :8096 (Python stdlib, Thr
 The image is `python:3.12-slim` with ffmpeg and the Intel VA-API drivers (`i965` for Haswell…Coffee Lake,
 `iHD` for newer). The app runs as uid 1000 with the group of the render device. The code is mounted read-only from
 `./media`, so changes need only `docker compose restart media`. hls.js is shared with Tube (`tube/vendor/`).
+
+Pages: a function in `pages/<area>.py` computes the values, a Jinja2 template in `templates/<area>/` draws them
+(autoescaped; shared macros — cards, grids, tabs — in `templates/parts/`; every page extends `templates/base.html`;
+texts come from `texts.py` through `t('key')`). Styles and scripts are files in `static/`, served under a
+content-hash URL and cached for a year; pages and JSON are gzipped. The conventions are noted at the top of `web.py`.
 
 ## Scanning the library
 
@@ -192,6 +201,17 @@ is gone for good, the description moves to another copy. Parts of one copy keep 
 on the watch page each part's title says which part it is ("Shogun · part 2/8"), the catalogue card shows the movie.
 
 Nothing has to be configured: it works for any such set; describing the parts differently splits them again.
+
+## Episode titles and summaries
+
+A series' episodes show their own title and summary in the interface language: the watch page of an episode has the
+episode's title and summary, the series description folds under "About the series"; folder pages and titles use the
+translated episode titles too. TMDB gives them per season (`episodes.py`): what it has only in English (a placeholder
+title like "Episode 21", an empty summary) is translated once — DeepL with a hint what the texts are, Google if
+that fails — one request per season, and kept (`ep_text`); a failed translation is tried again after 6 hours. The
+watch page fetches its season when it is opened (the first time takes a couple of seconds), a folder page fetches
+the seasons of its episodes in the background. "Correct the episode translation" (`ep/<id>/tr`) edits the title and
+summary with the English original shown; an empty field returns to the automatic text.
 
 ## People
 

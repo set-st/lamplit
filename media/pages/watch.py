@@ -1,6 +1,6 @@
 """The watch page: the player, versions, files info, the description block, siblings, shared previews."""
 import json, os, shutil, urllib.parse
-import colls, lib, meta, people, play
+import colls, episodes, lib, meta, people, play
 from texts import T
 from ui import P, fmt_dur, human_size, ago, POS, page_t, res_label, part_title, crumb_links, art_url
 from pages.collections import coll_form_data
@@ -110,7 +110,7 @@ def version_data(s, f):
     return out
 
 
-def meta_block_data(s, f):
+def meta_block_data(s, f, episode=True):
     """Year, genres, overview, directors and cast under the title of the watch page (watch/macros.html meta_block): a
     dict, or None without a description. ln: the first line, [{k: show|year|otitle|genres|tmdb, v}]."""
     m = meta.get(f['id'])
@@ -131,7 +131,10 @@ def meta_block_data(s, f):
     cast = [c for c in cr if c['job'] == 'cast']
     tr = people.roles_in([c['role'] for c in cast if c['role']], s['lg']) if cast else {}    # character names in the interface language
     pts = meta.parts(f['id']) if m['kind'] == 'movie' else []
-    return {'fid': f['id'], 'ln': ln, 'overview': m['overview'], 'pst': art_url('poster', m.get('poster')), 'bdr': art_url('backdrop', m.get('backdrop')),
+    ep = episodes.ensure(m, s['lg']) if episode and m['kind'] == 'tv' and m['episode'] else None     # the episode's own title and summary
+    return {'fid': f['id'], 'ln': ln, 'overview': m['overview'],
+            'ep': {'name': ep['name'] or m['ep_title'], 'overview': ep['overview'], 'code': 'S%02dE%02d' % (m['season'], m['episode']),
+                   'mt': 'tr' in (ep['name_src'], ep['ov_src'])} if ep and (ep['name'] or ep['overview']) else None, 'pst': art_url('poster', m.get('poster')), 'bdr': art_url('backdrop', m.get('backdrop')),
             'dirs': [c for c in cr if c['job'] == 'director'], 'dirs_t': 'creators' if m['kind'] == 'tv' else 'directors',
             'parts': pts if len(pts) > 1 else [],
             'colls': colls.of_key(meta.key_of(f['id'], m)),
@@ -180,6 +183,8 @@ def p_watch(h, s, i, qs):
     if (qs.get('t') or '').isdigit():        # switched here from another version of the movie: go on from there
         start = int(qs['t'])
     prev, nxt = siblings(f)
+    m = meta.get(f['id'])
+    ep = episodes.ensure(m, s['lg']) if m and m['kind'] == 'tv' and m['episode'] else None   # before the title: it may be translated
     title = part_title(s, f)
     mime = codec_mime(f)
 
@@ -193,8 +198,18 @@ def p_watch(h, s, i, qs):
             'ac': [x.get('codec') or '' for x in (json.loads(f['tracks'] or '{}').get('audio') or [])],
             'pref': s['q'], 'pos': start if start > 5 else 0, 'next': nxt, 'prev': prev, 'autoplay': qs.get('play') == '1',
             't': {k: T(s, k) for k in ('prep', 'loading', 'err', 'retry', 'orig_fail', 'orig_no', 'th_done', 'th_pick_h', 'th_more', 'th_wait', 'resume')} | {'copy': T(s, 'copy_hint')}}
-    return page_t(s, title, 'watch/index.html', data=data, f=f, poster=(P + 'th/%s.jpg' % f['id']) if f['thumb'] == 1 else '',
+    return page_t(s, title, 'watch/index.html', data=data, f=f, ep_tr=bool(ep) and s['lg'] != 'en', poster=(P + 'th/%s.jpg' % f['id']) if f['thumb'] == 1 else '',
                   links=links, last=last, versions=version_data(s, f), qs=qsl,
                   audio=[{'i': x['i'], 'on': x['i'] == a0, 'label': lbl(x)} for x in audio] if len(audio) > 1 else [], subs=sopts,
                   fname=urllib.parse.quote(f['name']), msg=qs.get('msg') or '', meta=meta_block_data(s, f), prev=prev, next=nxt,
                   autoplay=s['ap'] == '1', watched=bool(pos.get('w')), coll=coll_form_data(s, f), info=files_info_data(s, f, pos))
+
+
+def p_ep_tr(h, s, i, qs):
+    """Correct an episode's title and summary in the interface language (kept by episodes.py)."""
+    f = lib.q1('SELECT * FROM files WHERE id=?', (i,))
+    m = meta.get(i) if f else None
+    ep = episodes.ensure(m, s['lg']) if m and m['kind'] == 'tv' and m['episode'] and s['lg'] != 'en' else None
+    if not ep:
+        return None
+    return page_t(s, T(s, 'ep_tr_edit'), 'watch/ep_tr.html', 'catalog', fid=i, ep_title=part_title(s, f), ep=ep)

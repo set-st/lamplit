@@ -1,6 +1,6 @@
 """The Files pages: the folder view start, folders, new files and the transcoding block."""
 import json, os, urllib.parse
-import lib, play, web
+import episodes, lib, meta, play, web
 from texts import T
 from ui import P, fmt_dur, human_size, POS, page_t, file_card_data, dir_card_data, scanning, crumb_links, card_macros
 
@@ -75,6 +75,7 @@ def p_dir(h, s, path):
     files = sorted(lib.q('SELECT * FROM files WHERE dir=?', (path,)), key=lambda f: lib.natkey(f['name']))
     lib.want_thumbs([f['id'] for f in files if f['thumb'] == 0][:60] + collage_ids(subs))
     links, last = crumb_links(s, path)
+    episodes.want([meta.get(f['id']) for f in files], s['lg'])     # episode titles in this language, for the next visit
     return page_t(s, lib.dir_title(d['name']), 'files/dir.html', 'files', links=links, last=last, subs=[dir_card_data(s, x) for x in subs],
                   files=[file_card_data(s, f, human_size(f['size'])) for f in files],
                   seen=sum(1 for f in files if (POS().get(f['id']) or {}).get('w')))

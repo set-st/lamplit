@@ -3,12 +3,12 @@ direct play when the browser can, on-demand HLS transcoding otherwise, and "open
 import gzip, json, os, re, signal, threading, time, urllib.parse
 from markupsafe import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import colls, lib, meta, people, play, web
+import colls, episodes, lib, meta, people, play, web
 from texts import T
 from ui import P, settings, settings_cookie, db, REQ, pick_user, POS, FAN, FAN_DEG, PREFS, R, settings_valid
 from pages.files import p_files, trs_block, p_new, p_dir
 from pages.collections import p_colls, p_colls_find, p_coll
-from pages.watch import share_thumb, ensure_probed, p_watch
+from pages.watch import share_thumb, ensure_probed, p_watch, p_ep_tr
 from pages.catalog import p_search, p_series, p_catalog_page, p_genre, p_genres, p_years
 from pages.persons import p_person, p_person_tr, p_people
 from pages.edit import cands_json, p_edit
@@ -113,6 +113,9 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r'^edit/(\w{12})$', p)
         if m:
             self.html(p_edit(self, s, m.group(1), qs))
+        m = re.match(r'^ep/(\w{12})/tr$', p)
+        if m:
+            self.html(p_ep_tr(self, s, m.group(1), qs))
         m = re.match(r'^person/(\d+)/tr$', p)
         if m:
             self.html(p_person_tr(self, s, int(m.group(1)), qs))
@@ -528,6 +531,13 @@ class H(BaseHTTPRequestHandler):
         if p == 'api/tails_clean':
             n = clean_tails()
             raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(T(s, 't_done') % n)})
+        if p == 'api/ep_tr':                 # an episode's title and summary corrected by hand
+            i = f.get('id', '')
+            m = meta.get(i) if re.match(r'^\w{12}$', i) else None
+            if not m or m['kind'] != 'tv' or not m['tmdb'] or not m['episode']:
+                raise R(404, 'no episode')
+            episodes.set_text(m['tmdb'], m['season'], m['episode'], s['lg'], f.get('name', ''), f.get('overview', ''))
+            raise R(303, b'', headers={'Location': '%swatch/%s?msg=%s' % (P, i, urllib.parse.quote(T(s, 'saved')))})
         if p == 'api/person_tr':
             pid = int(f['pid']) if (f.get('pid') or '').isdigit() else 0
             pr = meta.person(pid)

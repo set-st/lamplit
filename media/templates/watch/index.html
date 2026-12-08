@@ -24,6 +24,7 @@
 {#- #}<a class="btn" href="#" id="wbtn" data-w="{{ 0 if watched else 1 }}">{{ t('mark_u' if watched else 'mark_w') }}</a>
 {#- #}<a class="btn" href="#" id="thpick">{{ t('th_pick') }}</a><a class="btn rth" href="#" data-m="here">{{ t('th_here') }}</a>
 {#- #}<a class="btn" href="{{ P }}edit/{{ f.id }}">&#9998; {{ t('edit_meta') }}</a>
+{%- if ep_tr %}<a class="btn" href="{{ P }}ep/{{ f.id }}/tr">&#9998; {{ t('ep_tr_edit') }}</a>{% endif %}
 {%- if meta %}<a class="btn" href="#" id="cbtn" onclick="var x=document.getElementById('cfrm');x.style.display=x.style.display=='none'?'block':'none';return false">+ {{ t('coll_add') }}</a>{% endif -%}
 </div>{{ cm.coll_form(coll) }}{{ wm.files_info(info) }}</div>
 {% endblock %}

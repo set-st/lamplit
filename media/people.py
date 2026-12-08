@@ -210,16 +210,17 @@ lib._db.execute('CREATE TABLE IF NOT EXISTS role_tr(src TEXT, lang TEXT, tr TEXT
 _rlock = threading.Lock()
 
 
-def _translate_many(texts, lang):
-    """[translations] of short texts in one go: DeepL takes them as separate texts (with a hint that these are
-    character names); Google gets them one per line and they are split back. None when it failed."""
+def _translate_many(texts, lang, context='Character names from the cast list of a movie or TV series.', lines=True):
+    """[translations] of short texts in one go: DeepL takes them as separate texts (with a hint what they are);
+    Google gets them one per line and they are split back (lines=False: one request per text, for longer texts).
+    None when it failed."""
     import json, urllib.parse, urllib.request
     key = (lib.CFG.get('deepl_key') or '').strip()
     if key:
         try:
             host = 'api-free.deepl.com' if key.endswith(':fx') else 'api.deepl.com'
             body = urllib.parse.urlencode([('text', t) for t in texts] + [('target_lang', DEEPL_LANG.get(lang, 'EN-US')),
-                                          ('context', 'Character names from the cast list of a movie or TV series.')]).encode()
+                                          ('context', context)]).encode()
             req = urllib.request.Request('https://%s/v2/translate' % host, data=body,
                                          headers={'Authorization': 'DeepL-Auth-Key ' + key, 'User-Agent': 'media-library',
                                                   'Content-Type': 'application/x-www-form-urlencoded'})
@@ -230,6 +231,8 @@ def _translate_many(texts, lang):
         except Exception as e:
             print('deepl roles', e, flush=True)
     try:
+        if not lines:
+            return [_google(t, lang) for t in texts]
         out = _google('\n'.join(texts), lang).split('\n')
         out = [x.strip() for x in out]
         return out if len(out) == len(texts) else None

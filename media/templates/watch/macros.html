@@ -17,7 +17,10 @@
 {%- elif x.k == 'tmdb' %}<a href="https://www.themoviedb.org/{{ x.v[0] }}/{{ x.v[1] }}" target="_blank" rel="noopener">TMDB</a>
 {%- else %}{{ x.v }}{% endif %}
 {%- endfor %}</div>
-{%- if m.overview %}<p class="ov">{{ m.overview }}</p>{% endif %}
+{%- if m.ep %}<div class="ln epn"><b>{{ m.ep.code }} · {{ m.ep.name }}</b>{% if m.ep.mt %} <span class="muted">· {{ t('bio_tr') }}</span>{% endif %}</div>
+{%- if m.ep.overview %}<p class="ov">{{ m.ep.overview }}</p>{% endif %}
+{%- if m.overview %}<details class="ov"><summary class="muted">{{ t('ep_about') }}</summary><p class="ov">{{ m.overview }}</p></details>{% endif %}
+{%- elif m.overview %}<p class="ov">{{ m.overview }}</p>{% endif %}
 {%- if m.dirs %}<div class="ln">{{ t(m.dirs_t) }}: {% for c in m.dirs %}{{ ', ' if not loop.first }}<a href="{{ P }}person/{{ c.id }}">{{ c.name }}</a>{% endfor %}</div>{% endif %}
 {%- if m.parts %}<div class="ln">{{ t('parts') }}: <span class="chips pts">
 {%- for x in m.parts %}<a href="{{ P }}watch/{{ x }}"{% if x == m.fid %} class="on"{% endif %}>{{ loop.index }}</a>{% endfor %}</span></div>{% endif %}
