@@ -173,6 +173,9 @@ A movie split into files (`Segun (1980) CD1…CD8`, `part 1`, `disc 2`, `час�
   the same but for the part number (`CD`, `disc`, `disk`, `dvd`, `part`, `pt`, `часть`, `частина`, `ч` with a number)
   get the same description at once.
 
+"Previous"/"Next" and autoplay: a movie in several files goes through its parts and stops after the last one; an episode
+goes through its series in season/episode order, across season folders (S01 → S02); anything else through its folder.
+
 Nothing has to be configured: it works for any such set; describing the parts differently splits them again.
 
 ## Without a description

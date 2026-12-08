@@ -1337,8 +1337,25 @@ def ensure_probed(f):
 
 
 def siblings(f):
-    fs = sorted(lib.q('SELECT id,name FROM files WHERE dir=?', (f['dir'],)), key=lambda x: lib.natkey(x['name']))
-    ids = [x['id'] for x in fs]
+    """Previous and next for the buttons and autoplay: a movie in several files goes through its parts (and stops after
+    the last), an episode through its series in season/episode order, across season folders; anything else through
+    its folder."""
+    m = meta.get(f['id'])
+    ids = None
+    if m and m['kind'] == 'movie':
+        pts = meta.parts(f['id'])
+        if len(pts) > 1:
+            ids = pts
+    elif m and m['kind'] == 'tv':
+        key = meta.key_of(f['id'], m)
+        eps = [x for x, mx in list(meta.CACHE.items()) if mx['kind'] == 'tv' and meta.key_of(x, mx) == key]
+        if len(eps) > 1:
+            rows = {r['id']: r for r in lib.q('SELECT id, dir, name FROM files WHERE id IN (%s)' % ','.join('?' * len(eps)), eps)}
+            known = all(meta.CACHE[x]['episode'] for x in rows)
+            ids = sorted(rows, key=lambda x: ((meta.CACHE[x]['season'], meta.CACHE[x]['episode']) if known else (0, 0),
+                                              lib.natkey(rows[x]['dir'] + '/' + rows[x]['name'])))
+    if not ids or f['id'] not in ids:
+        ids = [x['id'] for x in sorted(lib.q('SELECT id,name FROM files WHERE dir=?', (f['dir'],)), key=lambda x: lib.natkey(x['name']))]
     i = ids.index(f['id']) if f['id'] in ids else -1
     return (ids[i - 1] if i > 0 else None), (ids[i + 1] if 0 <= i < len(ids) - 1 else None)
 
