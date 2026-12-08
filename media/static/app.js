@@ -94,9 +94,19 @@ if(act){act.addEventListener('click',function(e){e.preventDefault();e.stopPropag
   while(n&&n!=actp)n=n.parentNode;if(!n){actp.parentNode.removeChild(actp);actp=null}},false);
  actT=setTimeout(actPoll,act.className=='off'?8000:4000)}
 /* "Show more": the server returns the next cards and the next button */
-document.addEventListener('click',function(e){var a=closest(e.target,'more');if(!a)return;e.preventDefault();
- var w=a.parentNode;a.innerHTML='…';xhr('GET',a.getAttribute('data-u'),null,function(s,t){if(s!=200){a.innerHTML='!';return}
-  var d=document.createElement('div');d.innerHTML=t;var g=w.parentNode;while(d.firstChild)g.insertBefore(d.firstChild,w);g.removeChild(w);waitThumbs()})},false);
+function more(a){if(a.getAttribute('data-busy'))return;a.setAttribute('data-busy','1');
+ var w=a.parentNode,txt=a.innerHTML;a.innerHTML='…';xhr('GET',a.getAttribute('data-u'),null,function(s,t){
+  if(s!=200){a.innerHTML='!';setTimeout(function(){a.innerHTML=txt;a.removeAttribute('data-busy')},3000);if(io)io.unobserve(a);return}
+  var d=document.createElement('div');d.innerHTML=t;var g=w.parentNode;while(d.firstChild)g.insertBefore(d.firstChild,w);g.removeChild(w);waitThumbs();watchMore()})}
+document.addEventListener('click',function(e){var a=closest(e.target,'more');if(!a)return;e.preventDefault();more(a)},false);
+/* current browsers and the Android app: the next cards come by themselves a screen before the end of the list (the
+   button stays for a failed load); old iPads (no IntersectionObserver, or iOS 10 and older) keep pressing the button */
+var io=null;
+if(window.IntersectionObserver&&!/(^|\s)old(\s|$)/.test(document.documentElement.className))
+ io=new IntersectionObserver(function(es){for(var i=0;i<es.length;i++)if(es[i].isIntersecting){io.unobserve(es[i].target);more(es[i].target)}},
+  {rootMargin:'0px 0px 1000px 0px'});
+function watchMore(){if(!io)return;var b=document.querySelectorAll('a.more[data-u]');for(var i=0;i<b.length;i++)if(!b[i].getAttribute('data-busy'))io.observe(b[i])}
+watchMore();
 /* previews that are still being made: reload them when ready */
 var pend=[],chkT=null;
 function waitThumbs(){pend=document.querySelectorAll('img[data-wait]');if(pend.length&&!chkT){tries=0;chk()}}

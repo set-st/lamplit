@@ -478,7 +478,9 @@ positions: `{file id: {p: seconds, d: duration, t: time, w: 1 if watched}}`. Wri
 selected per device (cookie `mu`); positions belong to the profile, not the device, so two devices playing the same
 video in one profile at once overwrite each other's position (the last save wins); settings (language, default quality, autoplay, search field look) are a cookie `ms` per device. A profile may have a birthday (day and month, in `profiles.json`). Each profile also has its own settings in Settings, kept
 with its positions: the posters on folder cards and how many tiles a list shows before "Show more" (catalogue, genres,
-filmographies, people, recent files, theme search; empty: 48 / 24 / 20).
+filmographies, people, recent files, theme search; empty: 48 / 24 / 20). In current browsers and the Android app the
+next tiles come by themselves a screen before the end of the list (IntersectionObserver); old iPads (iOS 10 and older)
+keep the button.
 
 ## Background work and the slow network share
 
