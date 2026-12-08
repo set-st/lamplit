@@ -130,6 +130,8 @@ TEXT = {
     'r_cast': ('Актори', 'Actors', 'Актёры'),
     'r_dir': ('Режисери й автори', 'Directors and creators', 'Режиссёры и авторы'),
     'as_cast': ('актор', 'actor', 'актёр'),
+    'as_role': ('роль: %s', 'as %s', 'роль: %s'),
+    'creator': ('автор', 'creator', 'автор'),
     'as_dir': ('режисер', 'director', 'режиссёр'),
     'edit_meta': ('Редагувати опис', 'Edit description', 'Редактировать описание'),
     'meta_h': ('Опис відео', 'Video description', 'Описание видео'),
@@ -1524,9 +1526,10 @@ def item_watched(it):
     return sum(1 for f in it['fids'] if (pos.get(f) or {}).get('w'))
 
 
-def item_card(s, it, files):
-    """A movie as its file card, a series as one card for its folder."""
-    sub = [str(it['year'])] if it['year'] else []
+def item_card(s, it, files, lead=None):
+    """A movie as its file card, a series as one card for its folder. lead: a first line of the caption (a person's
+    role in it, on their page)."""
+    sub = ([lead] if lead else []) + ([str(it['year'])] if it['year'] else [])
     if it['genres']:
         sub.append(', '.join(it['genres'][:3]))
     if it['kind'] == 'tv' and len(it['fids']) > 1:
@@ -1627,7 +1630,7 @@ def cat_tabs(s, on):
                                                   for k, u in (('catalog', 'catalog'), ('colls', 'colls'), ('people', 'people'), ('genres', 'genres'), ('years', 'years')))
 
 
-def p_catalog(h, s, qs, base='catalog', fixed=None, head='', sdef='title'):
+def p_catalog(h, s, qs, base='catalog', fixed=None, head='', sdef='title', lead=None):
     """The catalogue: described videos with filters and sorting. Person and genre pages are the same with one filter fixed."""
     qs = dict(qs)
     qs.update(fixed or {})
@@ -1638,7 +1641,7 @@ def p_catalog(h, s, qs, base='catalog', fixed=None, head='', sdef='title'):
     fids = [f for x in part for f in x['fids'][:1]]
     files = {r['id']: r for r in lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(fids)), fids)} if fids else {}
     lib.want_thumbs([i for i, f in files.items() if f['thumb'] == 0])
-    cards = ''.join(item_card(s, x, files) for x in part)
+    cards = ''.join(item_card(s, x, files, lead(x) if lead else None) for x in part)
     keep = {k: v for k, v in fl.items() if v and k not in (fixed or {}) and not (k == 's' and v == sdef)}
     more = ('<div class="morew"><a href="#" class="btn more" data-u="%s">%s</a></div>' % (
         esc(cat_url(base, frag=1, o=o + CAT_PAGE, **keep)), T(s, 'more'))) if o + CAT_PAGE < len(res) else ''
@@ -1705,8 +1708,9 @@ def p_person(h, s, pid, qs):
     pr = meta.person(pid)
     if not pr:
         return None
+    lead = person_roles(s, pid)
     if qs.get('frag'):
-        return p_catalog(h, s, qs, 'person/%d' % pid, {'p': str(pid)}, sdef='year_d')
+        return p_catalog(h, s, qs, 'person/%d' % pid, {'p': str(pid)}, sdef='year_d', lead=lead)
     its = [x for x in meta.items() if pid in x['pids']]
     roles = sorted({x['pids'][pid] for x in its})
     inf = people.ensure(pr['tmdb'], s['lg']) or {}
@@ -1746,8 +1750,34 @@ def p_person(h, s, pid, qs):
         ('<img class="pst" src="%s" alt="">' % ph) if ph else '<span class="pst pini">%s</span>' % esc(initials(pr['name'])),
         esc(pr['name']), ' · '.join(ln), bio_html)
     head = cat_tabs(s, 'people') + '<div class="crumbs"><a href="%speople">%s</a> /</div><div class="pad">%s</div>' % (P, T(s, 'people'), hero)
-    body = p_catalog(h, s, qs, 'person/%d' % pid, {'p': str(pid)}, head, sdef='year_d')   # a filmography: the newest first
+    body = p_catalog(h, s, qs, 'person/%d' % pid, {'p': str(pid)}, head, sdef='year_d', lead=lead)   # a filmography: the newest first
     return page(s, pr['name'], body, 'catalog')
+
+
+def person_roles(s, pid):
+    """A function: catalogue entry -> what this person is in it ("director", "as Severus Snape", both)."""
+    cr = {}
+    for r in lib.q('SELECT fid, job, role FROM credits WHERE pid=?', (pid,)):
+        cr.setdefault(r['fid'], []).append((r['job'], r['role'] or ''))
+
+    def lead(it):
+        fids = meta.entry_fids(it['fids'][0]) if it['kind'] == 'movie' else it['fids']
+        jobs, roles = set(), []
+        for f in fids:
+            for job, role in cr.get(f, []):
+                jobs.add(job)
+                for x in re.split(r'\s*/\s*|,\s+', role):     # an episode's roles: "Rick / Morty", repeated per episode
+                    if x and x not in roles:
+                        roles.append(x)
+        out = []
+        if 'director' in jobs:
+            out.append(T(s, 'creator' if it['kind'] == 'tv' else 'as_dir'))
+        if roles:
+            out.append(T(s, 'as_role') % ', '.join(roles[:3]) + (' …' if len(roles) > 3 else ''))
+        elif 'cast' in jobs:
+            out.append(T(s, 'as_cast'))
+        return ' · '.join(out)
+    return lead
 
 
 def initials(name):

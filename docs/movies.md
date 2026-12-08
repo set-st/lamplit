@@ -190,7 +190,8 @@ Nothing has to be configured: it works for any such set; describing the parts di
 The People tab of the catalogue: everyone in the credits as photo cards (name, how many titles, "director"), 24 at a
 time with "Show more", a search field for a name on top, a role filter and sorting (by count or by name). A person's
 page: the photo, roles, dates and place of birth, the biography (in the interface language, else in English; a long
-one is cut with "more"), the TMDB link, and their titles in the library (newest first, the catalogue's filters).
+one is cut with "more"), the TMDB link, and their titles in the library (newest first, the catalogue's filters), each captioned with what the person is in it
+(the character, "director", "creator" of a series).
 
 Photos and biographies come from TMDB (`person/<id>`) for people with a TMDB id, kept in `media.db` (`person_info`,
 by TMDB person, so re-saving a description keeps them) and the photos in `media-data/art/profile/`. Opening the
