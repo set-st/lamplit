@@ -193,6 +193,8 @@
 перекладаються разом одним запитом (DeepL з його ключем — окремими текстами з підказкою, що це імена персонажів;
 інакше Google — по рядку на ім'я) і зберігаються в `media.db` (`role_tr`), тож кожне ім'я перекладається раз на
 мову. Так само перекладається склад акторів на сторінці перегляду.
+«Виправити переклад» на сторінці людини (`person/<id>/tr`) редагує імена її персонажів (переклад імені спільний для
+всіх, де воно трапляється; порожнє — оригінал) і переклад біографії (порожнє — забути його).
 
 Фото й біографії беруться з TMDB (`person/<id>`) для людей із TMDB id, зберігаються в `media.db` (`person_info`, за
 особою TMDB, тож повторне збереження опису їх не губить), а фото — в `media-data/art/profile/`. Відкриття вкладки
@@ -385,7 +387,7 @@ E-AC3, DTS, TrueHD): MX Player і плеєр Samsung не відтворюють
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, необов'язково `t`),
-`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|kw_add|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/deepl_key`, `api/tails_clean`
+`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|kw_add|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/deepl_key`, `api/person_tr`, `api/tails_clean`
 
 ## Налаштування
 

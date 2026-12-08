@@ -262,3 +262,18 @@ def roles_in(texts, lang):
                         lib.ex('INSERT OR REPLACE INTO role_tr(src, lang, tr) VALUES(?,?,?)', (a, lang, b or a))
                         have[a] = b or a
     return {t: have.get(t, t) for t in texts}
+
+
+def set_role(src, lang, tr):
+    """A character name's translation corrected by hand."""
+    with lib._db_lock:
+        lib.ex('INSERT OR REPLACE INTO role_tr(src, lang, tr) VALUES(?,?,?)', (src, lang, tr))
+
+
+def set_bio(tmdb, lang, bio):
+    """A biography's translation corrected by hand; empty forgets it (the original shows, with "Translate")."""
+    with lib._db_lock:
+        if bio:
+            lib.ex('INSERT OR REPLACE INTO person_tr(tmdb, lang, bio) VALUES(?,?,?)', (tmdb, lang, bio))
+        else:
+            lib.ex('DELETE FROM person_tr WHERE tmdb=? AND lang=?', (tmdb, lang))

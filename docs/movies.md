@@ -195,6 +195,8 @@ one is cut with "more"), the TMDB link, and their titles in the library (newest 
 on a page that have no translation yet are translated at once in one request (DeepL with its key, as separate texts
 with a hint that they are character names; else Google, one per line) and kept in `media.db` (`role_tr`), so each
 name is translated once per language. The cast on a watch page is translated the same way.
+"Correct the translation" on a person's page (`person/<id>/tr`) edits their character names (a name's translation is
+shared by everyone it appears with; empty shows the original) and the biography's translation (empty forgets it).
 
 Photos and biographies come from TMDB (`person/<id>`) for people with a TMDB id, kept in `media.db` (`person_info`,
 by TMDB person, so re-saving a description keeps them) and the photos in `media-data/art/profile/`. Opening the
@@ -389,7 +391,7 @@ All under `/movies/`.
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, optional `t`),
-`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|kw_add|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/deepl_key`, `api/tails_clean`
+`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|kw_add|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/deepl_key`, `api/person_tr`, `api/tails_clean`
 
 ## Configuration
 

@@ -130,6 +130,14 @@ TEXT = {
     'r_cast': ('Актори', 'Actors', 'Актёры'),
     'r_dir': ('Режисери й автори', 'Directors and creators', 'Режиссёры и авторы'),
     'as_cast': ('актор', 'actor', 'актёр'),
+    'tr_edit': ('Виправити переклад', 'Correct the translation', 'Исправить перевод'),
+    'tr_roles': ('Імена персонажів', 'Character names', 'Имена персонажей'),
+    'tr_roles_help': ('Ліворуч — як у TMDB. Переклад імені спільний для всіх акторів і фільмів, де воно трапляється. Порожнє поле — показувати оригінал.',
+                      'On the left as TMDB has it. A name’s translation is shared by every actor and movie it appears in. Empty: show the original.',
+                      'Слева — как в TMDB. Перевод имени общий для всех актёров и фильмов, где оно встречается. Пустое поле — показывать оригинал.'),
+    'tr_bio': ('Біографія (переклад)', 'Biography (translation)', 'Биография (перевод)'),
+    'tr_bio_help': ('Порожнє поле — показувати оригінал із кнопкою «Перекласти».', 'Empty: show the original with the “Translate” button.',
+                    'Пустое поле — показывать оригинал с кнопкой «Перевести».'),
     'as_role': ('роль: %s', 'as %s', 'роль: %s'),
     'creator': ('автор', 'creator', 'автор'),
     'as_dir': ('режисер', 'director', 'режиссёр'),
@@ -822,6 +830,9 @@ form.flt input[type=text]{width:220px;max-width:100%;padding:8px 12px;border-rad
 .fchip a{display:inline-block;padding:0 6px;margin-left:4px;color:#fff;font-weight:700}
 .yrs{padding:0 12px}.yrs h3{margin:14px 0 4px;font-size:15px;color:#aaa}
 form.ed{padding:8px 12px;max-width:760px}
+.trr{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;margin:4px 0}
+.trr span{width:42%;-webkit-flex-shrink:0;flex-shrink:0;padding-right:10px;font-size:14px;word-wrap:break-word}
+form.ed .trr input[type=text]{-webkit-flex:1;flex:1;min-width:0}
 form.ed label{display:block;margin:12px 0 4px;color:#aaa;font-size:14px}
 form.ed input[type=text],form.ed textarea,form.ed select{width:100%;box-sizing:border-box}
 form.ed .row{display:-webkit-flex;display:flex}form.ed .row>div{-webkit-flex:1;flex:1;margin-right:8px}form.ed .row>div:last-child{margin-right:0}
@@ -1750,7 +1761,10 @@ def p_person(h, s, pid, qs):
     hero = ('<div class="hero pers"><div class="sh">%s<div class="meta"><h1 style="margin:0 0 4px">%s</h1><div class="ln">%s</div>%s</div></div></div>') % (
         ('<img class="pst" src="%s" alt="">' % ph) if ph else '<span class="pst pini">%s</span>' % esc(initials(pr['name'])),
         esc(pr['name']), ' · '.join(ln), bio_html)
-    head = cat_tabs(s, 'people') + '<div class="crumbs"><a href="%speople">%s</a> /</div><div class="pad">%s</div>' % (P, T(s, 'people'), hero)
+    if s['lg'] != 'en' and (trd or any(r['role'] for r in lib.q("SELECT role FROM credits WHERE pid=? AND role!='' LIMIT 1", (pid,)))):
+        end = '</div></div></div>'          # into the description column, after the biography
+        hero = hero[:-len(end)] + '<p style="margin:8px 0 0"><a class="btn" href="%sperson/%d/tr">&#9998; %s</a></p>' % (P, pid, T(s, 'tr_edit')) + end
+    head = cat_tabs(s, 'people') + '<div class="crumbs"><a href="%speople">%s</a> /</div>%s<div class="pad">%s</div>' % (P, T(s, 'people'), msg_line(qs), hero)
     body = p_catalog(h, s, qs, 'person/%d' % pid, {'p': str(pid)}, head, sdef='year_d', lead=lead)   # a filmography: the newest first
     return page(s, pr['name'], body, 'catalog')
 
@@ -1782,6 +1796,40 @@ def person_roles(s, pid):
             out.append(T(s, 'as_cast'))
         return ' · '.join(out)
     return lead
+
+
+def role_names(pid):
+    """This person's character names as TMDB has them (each once)."""
+    out = []
+    for r in lib.q("SELECT role FROM credits WHERE pid=? AND role!=''", (pid,)):
+        for x in re.split(r'\s*/\s*|,\s+', r['role']):
+            if x and x not in out:
+                out.append(x)
+    return sorted(out, key=lib.natkey)
+
+
+def p_person_tr(h, s, pid, qs):
+    """Correct the translations shown on a person's page: their character names and the biography."""
+    pr = meta.person(pid)
+    if not pr or s['lg'] == 'en':
+        return None
+    names = role_names(pid)
+    tr = people.roles_in(names, s['lg'])
+    inf = people.info(pr['tmdb']) or {}
+    rows = ''.join(('<div class="trr"><span class="muted">%s</span><input type="hidden" name="src%d" value="%s">'
+                    '<input type="text" name="tr%d" value="%s"></div>') % (esc(n), k, esc(n), k, esc(tr.get(n, n))) for k, n in enumerate(names))
+    bio = ''
+    if inf.get('bio') and inf.get('lang') != s['lg']:
+        bio = ('<label>%s</label><textarea name="bio" rows="12">%s</textarea><p class="muted" style="font-size:12.5px">%s</p>'
+               '<details><summary class="muted">%s</summary><p class="muted" style="white-space:pre-wrap">%s</p></details>') % (
+            T(s, 'tr_bio'), esc(people.bio_tr(pr['tmdb'], s['lg']) or ''), T(s, 'tr_bio_help'), T(s, 'bio_orig'), esc(inf['bio']))
+    body = cat_tabs(s, 'people') + ('<div class="crumbs"><a href="%speople">%s</a> / <a href="%sperson/%d">%s</a> / <b>%s</b></div>'
+                                    '<form class="ed" method="post" action="%sapi/person_tr"><input type="hidden" name="pid" value="%d">'
+                                    '%s%s%s<p style="margin-top:14px"><button class="btn red">%s</button> <a class="btn" href="%sperson/%d">%s</a></p></form>') % (
+        P, T(s, 'people'), P, pid, esc(pr['name']), T(s, 'tr_edit'), P, pid,
+        ('<label>%s</label><p class="muted" style="font-size:12.5px;margin:0 0 6px">%s</p>%s' % (T(s, 'tr_roles'), T(s, 'tr_roles_help'), rows)) if names else '',
+        bio, '', T(s, 'save'), P, pid, T(s, 'cancel'))
+    return page(s, T(s, 'tr_edit'), body, 'catalog')
 
 
 def initials(name):
@@ -2670,6 +2718,9 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r'^edit/(\w{12})$', p)
         if m:
             self.html(p_edit(self, s, m.group(1), qs))
+        m = re.match(r'^person/(\d+)/tr$', p)
+        if m:
+            self.html(p_person_tr(self, s, int(m.group(1)), qs))
         m = re.match(r'^person/(\d+)$', p)
         if m:
             self.html(p_person(self, s, int(m.group(1)), qs))
@@ -3074,6 +3125,20 @@ class H(BaseHTTPRequestHandler):
         if p == 'api/tails_clean':
             n = clean_tails()
             raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(T(s, 't_done') % n)})
+        if p == 'api/person_tr':
+            pid = int(f['pid']) if (f.get('pid') or '').isdigit() else 0
+            pr = meta.person(pid)
+            if not pr:
+                raise R(404, 'no person')
+            k = 0
+            while 'src%d' % k in f:
+                src, tr = f['src%d' % k].strip(), (f.get('tr%d' % k) or '').strip()
+                if src:
+                    people.set_role(src, s['lg'], tr or src)      # empty: the original as it is
+                k += 1
+            if 'bio' in f:
+                people.set_bio(pr['tmdb'], s['lg'], f['bio'].strip())
+            raise R(303, b'', headers={'Location': '%sperson/%d?msg=%s' % (P, pid, urllib.parse.quote(T(s, 'saved')))})
         if p == 'api/deepl_key':
             lib.CFG['deepl_key'] = (f.get('key') or '').strip()
             lib.save_config()
