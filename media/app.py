@@ -157,9 +157,14 @@ TEXT = {
                   'Выберите результат: поля ниже заполнятся, проверьте их и сохраните.'),
     'tmdb_filled': ('Заповнено з TMDB. Перевірте й збережіть.', 'Filled in from TMDB. Check and save.', 'Заполнено с TMDB. Проверьте и сохраните.'),
     'tmdb_err': ('Помилка TMDB', 'TMDB error', 'Ошибка TMDB'),
+    'parts_all': ('Застосувати до всіх частин фільму в папці (%d файлів)', 'Apply to all parts of the movie in the folder (%d files)',
+                  'Применить ко всем частям фильма в папке (%d файлов)'),
+    'parts': ('Частини', 'Parts', 'Части'),
+    'n_parts': ('частин: %d', 'parts: %d', 'частей: %d'),
     'series_all': ('Застосувати й до інших серій цього серіалу в папці (сезон і серія з імен файлів, назви серій з TMDB)',
                    'Apply to the other episodes of this series in the folder too (season and episode from file names, episode titles from TMDB)',
                    'Применить и к другим сериям этого сериала в папке (сезон и серия из имён файлов, названия серий с TMDB)'),
+    'meta_saved_p': ('Опис збережено; оновлено інших частин: %d', 'Description saved; other parts updated: %d', 'Описание сохранено; обновлено других частей: %d'),
     'meta_saved_n': ('Опис збережено; оновлено інших серій: %d', 'Description saved; other episodes updated: %d', 'Описание сохранено; обновлено других серий: %d'),
     'meta_del': ('Видалити опис', 'Delete description', 'Удалить описание'),
     'meta_del_q': ('Видалити опис цього відео? Файл не чіпається.', 'Delete the description of this video? The file stays.',
@@ -720,6 +725,7 @@ select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 .meta .ln{color:#aaa}.meta .ln a{color:#3ea6ff}
 .meta p.ov{margin:8px 0;color:#ddd;max-width:900px}
 .chips{margin:6px 0 2px}
+.chips.pts a{padding:3px 11px;margin:2px 3px 2px 0}.chips.pts a.on{background:#f1f1f1;color:#0f0f0f}
 .chips a{display:inline-block;padding:5px 12px;border-radius:16px;background:#272727;margin:3px 4px 3px 0;font-size:13.5px;line-height:1.35}
 .chips a small{color:#aaa;margin-left:4px}
 .chips.pad{padding:0 12px}
@@ -1371,6 +1377,10 @@ def meta_block(s, f):
     if dirs:
         out += '<div class="ln">%s: %s</div>' % (T(s, 'creators' if m['kind'] == 'tv' else 'directors'), ', '.join(
             '<a href="%sperson/%d">%s</a>' % (P, c['id'], esc(c['name'])) for c in dirs))
+    pts = meta.parts(f['id']) if m['kind'] == 'movie' else []
+    if len(pts) > 1:
+        out += '<div class="ln">%s: <span class="chips pts">%s</span></div>' % (T(s, 'parts'), ''.join(
+            '<a href="%swatch/%s"%s>%d</a>' % (P, x, ' class="on"' if x == f['id'] else '', k + 1) for k, x in enumerate(pts)))
     cs = colls.of_key(meta.key_of(f['id'], m))
     if cs:
         out += '<div class="ln">%s: %s</div>' % (T(s, 'colls'), ', '.join('<a href="%scoll/%d">%s</a>' % (P, c['id'], esc(c['name'])) for c in cs))
@@ -1425,6 +1435,8 @@ def item_card(s, it, files):
     f = files.get(it['fids'][0])
     if not f:
         return ''
+    if it['kind'] == 'movie' and len(it['fids']) > 1:
+        sub.append(T(s, 'n_parts') % len(it['fids']))
     if it['kind'] == 'tv':
         sub.insert(0, it['title'])
     return file_card(s, f, ' · '.join(sub))
@@ -1793,6 +1805,7 @@ def p_edit(h, s, i, qs):
     d = meta.form_of(i)
     g = meta.guess(f)
     have = bool(meta.get(i))
+    nparts = meta.name_parts(i)
     if not have:                     # an empty form starts from what the file name says
         d.update(kind=g['kind'], title=g['title'] if g['kind'] == 'movie' else '', year=g['year'] or '',
                  show=g['title'] if g['kind'] == 'tv' else '', season=g['season'] or '', episode=g['episode'] or '')
@@ -1822,7 +1835,7 @@ def p_edit(h, s, i, qs):
             '<label>%s</label><textarea name="overview" id="m_overview" rows="5">%s</textarea>'
             '<label>%s</label><input type="text" name="directors" id="m_directors" value="%s">'
             '<label>%s</label><textarea name="cast" id="m_cast" rows="8">%s</textarea>'
-            '<label id="sall"%s><input type="checkbox" name="series" value="1"%s> %s</label>'
+            '<label id="sall"%s><input type="checkbox" name="series" value="1"%s> %s</label>%s'
             '<p style="margin-top:14px"><button class="btn red">%s</button> <a class="btn" href="%swatch/%s">%s</a></p></form>') % (
         P, i, esc(meta.display_title(f)), T(s, 'edit_meta'), P, i, '<input type="hidden" name="nm" value="1">' if qs.get('nm') == '1' else '', d['tmdb'] or '', esc(json.dumps(people, ensure_ascii=False)),
         esc(d.get('poster') or ''), esc(d.get('backdrop') or ''), esc(f['path']), srch, T(s, 'art'),
@@ -1834,6 +1847,8 @@ def p_edit(h, s, i, qs):
         T(s, 'f_directors'), esc(', '.join(p['name'] for p in d['directors'])),
         T(s, 'f_cast'), esc('\n'.join(p['name'] + ((' — ' + p['role']) if p.get('role') else '') for p in d['cast'])),
         '' if tv else ' style="display:none"', '' if have else ' checked', T(s, 'series_all'),
+        ('<label id="pall"%s><input type="checkbox" name="parts" value="1"%s> %s</label>' % (
+            ' style="display:none"' if tv else '', '' if have else ' checked', T(s, 'parts_all') % len(nparts))) if nparts else '',
         T(s, 'save'), P, i, T(s, 'cancel'))
     if have:
         body += ('<form class="ed" method="post" action="%sapi/meta_del"><input type="hidden" name="id" value="%s">'
@@ -1844,7 +1859,7 @@ function art(){var p=$('m_poster').value,b=$('m_backdrop').value,h='';
  $('artp').innerHTML=h?h+'<br><a class="btn" href="#" id="artrm">'+D.t.art_rm+'</a>':'<span class="muted">'+D.t.art_none+'</span>';
  var r=$('artrm');if(r)r.onclick=function(e){e.preventDefault();$('m_poster').value='';$('m_backdrop').value='';art()}}
 art();
-var kd=$('m_kind');function kshow(){var tv=kd.value=='tv';$('tvf').style.display=tv?'':'none';$('sall').style.display=tv?'':'none'}kd.onchange=kshow;
+var kd=$('m_kind');function kshow(){var tv=kd.value=='tv';$('tvf').style.display=tv?'':'none';$('sall').style.display=tv?'':'none';if($('pall'))$('pall').style.display=tv?'none':''}kd.onchange=kshow;
 function put(k,v){var e=$('m_'+k);if(e)e.value=(v===null||v===undefined)?'':v}
 function fill(d){kd.value=d.kind;kshow();put('tmdb',d.tmdb);put('title',d.title);put('otitle',d.otitle);put('year',d.year||'');
  put('genres',(d.genres||[]).join(', '));put('overview',d.overview);if(d.kind=='tv'){put('show',d.show);if(d.ep_title)put('ep_title',d.ep_title)}
@@ -1885,6 +1900,9 @@ def p_watch(h, s, i, qs):
     start = 0 if pos.get('w') else pos.get('p', 0)
     prev, nxt = siblings(f)
     title = meta.display_title(f)
+    pts = meta.parts(f['id'])
+    if len(pts) > 1:                 # a movie in several files: which part this is
+        title += ' · %d/%d' % (pts.index(f['id']) + 1, len(pts))
     mime = codec_mime(f)
 
     def lbl(x):
@@ -2690,7 +2708,13 @@ class H(BaseHTTPRequestHandler):
                     data[k] = ''
             meta.save(i, data)
             n = meta.apply_series(i, data, s['lg']) if data['kind'] == 'tv' and f.get('series') == '1' else -1
-            note = T(s, 'meta_saved_n') % n if n >= 0 else T(s, 'saved')
+            if data['kind'] == 'movie' and f.get('parts') == '1':     # the other files of a movie in several parts
+                n = 0
+                for x in meta.name_parts(i):
+                    if x != i:
+                        meta.save(x, data)
+                        n += 1
+            note = T(s, 'meta_saved_p' if data['kind'] == 'movie' else 'meta_saved_n') % n if n >= 0 else T(s, 'saved')
             if f.get('nm') == '1':       # came from the "without a description" list in Settings: back to it
                 raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(note) + '#nometa'})
             raise R(303, b'', headers={'Location': P + 'watch/' + i + '?msg=' + urllib.parse.quote(note)})

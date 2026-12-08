@@ -163,6 +163,7 @@ def purge(fids):
             lib.ex('DELETE FROM credits WHERE fid=?', (f,))
             lib.ex('DELETE FROM tails WHERE fid=?', (f,))
             CACHE.pop(f, None)
+        _ver[0] += 1
         lib.ex('DELETE FROM people WHERE id NOT IN (SELECT pid FROM credits)')
 
 
@@ -185,6 +186,7 @@ def save(fid, d):
                            (fid, _person(p['name'], int(p.get('tmdb') or 0)), job, (p.get('role') or '').strip(), k))
         lib.ex('DELETE FROM people WHERE id NOT IN (SELECT pid FROM credits)')
         CACHE[fid] = _row(lib.q1('SELECT * FROM meta WHERE fid=?', (fid,)))
+        _ver[0] += 1
 
 
 def remove(fid):
@@ -193,6 +195,7 @@ def remove(fid):
         lib.ex('DELETE FROM credits WHERE fid=?', (fid,))
         lib.ex('DELETE FROM people WHERE id NOT IN (SELECT pid FROM credits)')
         CACHE.pop(fid, None)
+        _ver[0] += 1
 
 
 def form_of(fid):
@@ -391,6 +394,7 @@ def on_scan(moves, added):
     """After a scan: descriptions follow moved/renamed files; new episodes of a described series get its description
     (episode titles from TMDB in the background, when the series came from there). Descriptions of removed files stay
     in the database, so a file that comes back (a share that was down, an exclusion undone) has its description again."""
+    _ver[0] += 1
     if moves:
         with _lock, lib._db_lock:
             for a, b in moves.items():
@@ -445,9 +449,57 @@ def series_base(d):
 
 
 # ---------------------------------------------------------------- catalogue
+_ver = [0]                 # bumped when descriptions or files change: the parts map is rebuilt
+_parts = {'ver': -1, 'map': {}, 'list': {}}
+PART = re.compile(r'[\s._\-(\[]*\b(cd|disc|disk|dvd|part|pt|часть|частина|ч)[\s._]*\d{1,2}\b[)\]]?', re.I)
+
+
+def _part_map():
+    """A movie in several files ("Segun (1980) CD1…CD8"): files of one folder with the same description (TMDB id, or
+    title and year) are one catalogue entry, keyed by its first part. {fid: key} and {key: [fids in order]}."""
+    with _lock:
+        if _parts['ver'] == _ver[0]:
+            return _parts
+        files = {r['id']: r for r in lib.q('SELECT id, dir, name FROM files')}
+        groups = {}
+        for fid, m in list(CACHE.items()):
+            if m['kind'] == 'movie' and fid in files and (m['tmdb'] or m['title']):
+                groups.setdefault((files[fid]['dir'], m['tmdb'] or (m['title'].casefold(), m['year'])), []).append(fid)
+        mp, ls = {}, {}
+        for fids in groups.values():
+            if len(fids) > 1:
+                fids.sort(key=lambda f: lib.natkey(files[f]['name']))
+                ls['mv:' + fids[0]] = fids
+                for f in fids:
+                    mp[f] = 'mv:' + fids[0]
+        _parts.update(ver=_ver[0], map=mp, list=ls)
+        return _parts
+
+
+def parts(fid):
+    """All files of the movie this file is a part of, in order (just [fid] for a movie in one file)."""
+    pm = _part_map()
+    return pm['list'].get(pm['map'].get(fid), [fid])
+
+
+def name_parts(fid):
+    """Files of the same folder named like this one but for the part number (CD1, part 2, часть 3): the files
+    "Apply to all parts" describes; [] when the name has no part number."""
+    f = lib.q1('SELECT dir, name FROM files WHERE id=?', (fid,))
+    if not f or not PART.search(lib.title_of(f['name'])):
+        return []
+    stem = lambda n: PART.sub(' ', lib.title_of(n)).casefold().split()
+    me = stem(f['name'])
+    out = [r for r in lib.q('SELECT id, name FROM files WHERE dir=?', (f['dir'],)) if PART.search(lib.title_of(r['name'])) and stem(r['name']) == me]
+    return [r['id'] for r in sorted(out, key=lambda r: lib.natkey(r['name']))] if len(out) > 1 else []
+
+
 def key_of(fid, m):
-    """The catalogue entry a described file belongs to: its own for a movie, the series' for an episode."""
-    return ('tv:%s' % (m['tmdb'] or (m['show'] or m['title']).casefold() or fid)) if m['kind'] == 'tv' else 'mv:' + fid
+    """The catalogue entry a described file belongs to: its own for a movie (the first part's for a movie in several
+    files), the series' for an episode."""
+    if m['kind'] == 'tv':
+        return 'tv:%s' % (m['tmdb'] or (m['show'] or m['title']).casefold() or fid)
+    return _part_map()['map'].get(fid, 'mv:' + fid)
 
 
 def items():
@@ -464,6 +516,7 @@ def items():
         groups.setdefault(key_of(fid, m), []).append(fid)
     out = []
     for key, fids in groups.items():
+        fids.sort(key=lambda f: lib.natkey(files[f]['dir'] + '/' + files[f]['name']))
         m = CACHE[fids[0]]
         pids = {}
         for fid in fids:

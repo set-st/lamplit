@@ -17,6 +17,7 @@ Address: `http://<server>:8080/movies/`.
 - [Preview frames](#preview-frames)
 - [Names without metadata](#names-without-metadata)
 - [Descriptions (TMDB or by hand)](#descriptions-tmdb-or-by-hand)
+- [Movies in several files](#movies-in-several-files)
 - [Without a description](#without-a-description)
 - [Collections](#collections)
 - [Playback: original or transcoded](#playback-original-or-transcoded)
@@ -160,6 +161,19 @@ and TMDB is asked only when you press a button.
   scan notes since when a leftover exists and removes the ones older than `MEDIA_TAIL_DAYS` (30) days, unless a
   source was unavailable during that scan; the button removes them all at once.
 - Descriptions belong to the file id (its path); rescans and the full rebuild keep them.
+
+## Movies in several files
+
+A movie split into files (`Segun (1980) CD1…CD8`, `part 1`, `disc 2`, `часть 3`) is one entry of the catalogue:
+
+- files of **one folder with the same description** (the same TMDB id, or the same title and year) make one entry,
+  keyed by its first part (natural order of the names); its card says how many parts there are, the watch page has
+  the part in its title (`· 3/8`) and a row of part buttons; "Next" and autoplay go through the folder anyway;
+- the description form of such a file has "Apply to all parts of the movie in the folder": files of the folder named
+  the same but for the part number (`CD`, `disc`, `disk`, `dvd`, `part`, `pt`, `часть`, `частина`, `ч` with a number)
+  get the same description at once.
+
+Nothing has to be configured: it works for any such set; describing the parts differently splits them again.
 
 ## Without a description
 
