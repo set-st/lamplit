@@ -155,11 +155,25 @@ def _val(v):
     return str(v).strip().strip('\x00')
 
 
+def fix_enc(v):
+    """Cyrillic tags written in Windows-1251 but read as Latin-1 ("Ïôîôí÷åñòàí" -> "Пропоганда"): decoded again."""
+    if not v or any(ord(c) > 255 for c in v):
+        return v
+    hi = sum(1 for c in v if ord(c) >= 0xC0)
+    if hi < 2 or hi * 3 < sum(1 for c in v if c.isalpha()):
+        return v
+    try:
+        w = v.encode('latin-1').decode('cp1251')
+    except (UnicodeError, ValueError):
+        return v
+    return w if sum(1 for c in w if 'а' <= c.lower() <= 'я' or c in 'іїєґІЇЄҐёЁ') >= hi * 0.8 else v
+
+
 def tag(tags, field):
     for k in KEYS[field]:
         try:
             if k in tags:
-                v = _val(tags[k])
+                v = fix_enc(_val(tags[k]))
                 if v:
                     return v
         except (KeyError, ValueError, TypeError):
@@ -426,6 +440,22 @@ def clean_album(t):
     """Release details some rips put into the album tag ("Back In Black [1997, Albert, 7243 8 23766 2 0]", "Hardwired [BLCKND031-2D]") are dropped."""
     t = (t or '').strip()
     return re.sub(r'\s*\[[^\]]*(?:,|\d{3})[^\]]*\]\s*$', '', t) or t
+
+
+def fix_encodings():
+    """Tags already in the database with that mistake."""
+    rows = q('SELECT id, title, artist, album, albumartist, genre FROM tracks')
+    upd = []
+    for r in rows:
+        new = [fix_enc(r[k]) for k in ('title', 'artist', 'album', 'albumartist', 'genre')]
+        if new != [r[k] for k in ('title', 'artist', 'album', 'albumartist', 'genre')]:
+            upd.append(tuple(new) + (r['id'],))
+    if upd:
+        with LOCK:
+            c = con()
+            c.executemany('UPDATE tracks SET title=?, artist=?, album=?, albumartist=?, genre=? WHERE id=?', upd)
+            c.commit()
+    return len(upd)
 
 
 def group():
