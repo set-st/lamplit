@@ -179,9 +179,11 @@ goes through its series in season/episode order, across season folders (S01 → 
 
 **Versions.** Other copies of a described movie (a 1080p and a 720p file, `Plex Versions/Optimized for TV`, in any
 folders) are the same entry too: files described alike that are not parts of one another. The card shows the best one
-(height, then size) and says how many versions there are; the watch page has a "Version" list (resolution, codec,
+(height, then size) and says how many versions there are, with a copies badge (⧉ N) on the frame, also in folders; the watch page has a "Version" list (resolution, codec,
 size, folder) that opens the chosen copy from the same moment (`watch/<id>?t=<seconds>`). A version can itself be in
 parts. Collections keep a movie whichever of its files it was added by.
+Under the player, "Files: N" lists every file of the movie (each version and part) with its path, size, length,
+resolution and codecs; the one playing is marked, a tap on another opens it.
 
 Nothing has to be configured: it works for any such set; describing the parts differently splits them again.
 

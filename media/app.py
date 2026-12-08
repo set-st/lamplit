@@ -250,6 +250,10 @@ TEXT = {
     'mark_w': ('Позначити переглянутим', 'Mark as watched', 'Отметить просмотренным'),
     'mark_u': ('Позначити непереглянутим', 'Mark as unwatched', 'Отметить непросмотренным'),
     'file': ('Файл', 'File', 'Файл'),
+    'files_c': ('Файли', 'Files', 'Файлы'),
+    'copies_t': ('Кілька копій: %d', 'Several copies: %d', 'Несколько копий: %d'),
+    'now_t': ('зараз', 'playing', 'сейчас'),
+    'part_t': ('частина %d', 'part %d', 'часть %d'),
     'lang': ('Мова', 'Language', 'Язык'),
     'defq': ('Якість за замовчуванням', 'Default quality', 'Качество по умолчанию'),
     'auto': ('Авто: оригінал, якщо браузер уміє, інакше під екран', 'Auto: original if the browser can, else to fit the screen',
@@ -640,6 +644,7 @@ def avatar(uid, size=30):
 # ================================================================ HTML
 ICON = {
     'home': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>',
+    'copies': '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>',
     'catalog': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 15h7M14 19h5"/></svg>',
     'settings': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
     'back': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M15 4l-8 8 8 8"/></svg>',
@@ -743,6 +748,9 @@ form.psrch span{display:block}
 .card small{display:block;font-size:12.5px;color:#aaa;line-height:1.4;max-height:2.8em;overflow:hidden;word-wrap:break-word}
 .dur,.res{position:absolute;bottom:5px;background:rgba(0,0,0,.8);color:#fff;font-size:12px;padding:1px 4px;border-radius:4px;font-weight:600}
 .dur{right:5px}.res{left:5px}
+.vers{position:absolute;right:6px;top:6px;height:22px;padding:0 6px;border-radius:11px;background:rgba(0,0,0,.8);color:#fff;font-size:12px;font-weight:700;line-height:22px}
+.vers svg{vertical-align:-2px;margin-right:3px}
+.card.w .vers,.card.tr .vers{right:36px}.card.w.tr .vers{right:66px}
 .ep{position:absolute;left:5px;top:5px;background:rgba(0,0,0,.75);color:#fff;font-size:12px;padding:1px 5px;border-radius:4px;font-weight:700}
 .pg{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.35)}
 .pg i{display:block;height:4px;background:#00bfa5}
@@ -852,6 +860,10 @@ form.ed .row{display:-webkit-flex;display:flex}form.ed .row>div{-webkit-flex:1;f
 .tbox{background:#181818;border-radius:10px;padding:10px 12px;margin:10px 0}
 .info{font-size:13px;color:#aaa;line-height:1.6;margin-top:10px;word-wrap:break-word}
 .info b{color:#ddd;font-weight:600}
+.info .fl{margin:6px 0 0;padding:6px 0 0 10px;border-left:3px solid #333}
+.info .fl.cur{border-left-color:#00897b}
+.info .fl a{color:#ddd}
+.info .fl .cv{color:#3ea6ff;font-weight:600}
 .nav2{margin-top:6px}
 form.set{padding:8px 12px;max-width:640px}
 form.set label{display:block;margin:14px 0 6px;color:#aaa;font-size:14px}
@@ -1166,7 +1178,8 @@ def file_card(s, f, sub='', sub_html=None):
     watched = pos.get('w')
     pct = int(100 * pos['p'] / f['dur']) if pos.get('p') and f['dur'] and not watched else 0
     ep = lib.episode(f['name'])
-    return ('<div class="card%s%s" data-id="%s"><a class="th" href="%swatch/%s">%s%s%s%s%s%s%s%s</a><a class="t" href="%swatch/%s">%s</a><small>%s</small></div>') % (
+    nv = len(meta.versions(f['id']))
+    return ('<div class="card%s%s" data-id="%s"><a class="th" href="%swatch/%s">%s%s%s%s%s%s%s%s%s</a><a class="t" href="%swatch/%s">%s</a><small>%s</small></div>') % (
         ' w' if watched else '', ' tr' if f['id'] in play.busy_ids() else '', f['id'], P, f['id'], thumb_img(f), poster_over(f['id']),
         '<span class="trc" title="%s">%s</span>' % (T(s, 'act_tr'), ICON['act']),
         '<span class="ep">S%02dE%02d</span>' % ep if ep else '',
@@ -1174,6 +1187,7 @@ def file_card(s, f, sub='', sub_html=None):
         '<span class="dur">%s</span>' % fmt_dur(f['dur']) if f['dur'] else '',
         '<i class="pg"><i style="width:%d%%"></i></i>' % pct if pct else '',
         '<span class="wd">&#10003;</span>' if watched else '',
+        '<span class="vers" title="%s">%s%d</span>' % (T(s, 'copies_t') % nv, ICON['copies'], nv) if nv > 1 else '',
         P, f['id'], esc(meta.display_title(f)), sub_html if sub_html is not None else esc(sub))
 
 
@@ -2292,6 +2306,37 @@ if(res)res.onclick=function(e){var n=e.target;while(n&&n!=res&&!n.getAttribute('
     return page(s, T(s, 'edit_meta'), body, data=data, scripts=js)
 
 
+def file_line(f):
+    """Size, length, picture and sound of a file, one line."""
+    return ' · '.join(x for x in (human_size(f['size']), fmt_dur(f['dur']) if f['dur'] else '',
+                                   esc('%dx%d %s' % (f['w'], f['h'], (f['vcodec'] or '').upper())) if f['w'] else esc(f['vcodec'] or ''),
+                                   esc((f['acodec'] or '').upper())) if x)
+
+
+def files_info(s, f, pos):
+    """Under the player: the file, or every file of the movie (all its copies and parts), each with its details;
+    the one playing is marked, the others open with a tap."""
+    seen = (' · %s %s' % (T(s, 'watched'), ago(s, pos['t']))) if pos.get('w') and pos.get('t') else ''
+    vs = meta.versions(f['id'])
+    allf = [x for u in vs for x in u]
+    if len(allf) < 2:
+        return '<div class="info"><b>%s:</b> %s<br>%s%s</div>' % (T(s, 'file'), esc(f['path']), file_line(f), seen)
+    rows = {r['id']: r for r in lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(allf)), allf)}
+    out = ''
+    for n, u in enumerate(vs, 1):
+        for k, x in enumerate(u, 1):
+            r = rows.get(x)
+            if not r:
+                continue
+            lab = ' · '.join(y for y in (T(s, 'version') + ' %d' % n if len(vs) > 1 else '', T(s, 'part_t') % k if len(u) > 1 else '',
+                                         res_label(r) or '') if y)
+            cur = x == f['id']
+            out += '<div class="fl%s"><b>%s</b>%s<br>%s<br>%s%s</div>' % (
+                ' cur' if cur else '', esc(lab), (' · <span class="cv">&#9654; %s</span>' % T(s, 'now_t')) if cur else '',
+                esc(r['path']) if cur else '<a href="%swatch/%s">%s</a>' % (P, x, esc(r['path'])), file_line(r), seen if cur else '')
+    return '<div class="info"><b>%s: %d</b>%s</div>' % (T(s, 'files_c'), len(allf), out)
+
+
 def p_watch(h, s, i, qs):
     f = lib.q1('SELECT * FROM files WHERE id=?', (i,))
     if not f:
@@ -2323,11 +2368,7 @@ def p_watch(h, s, i, qs):
     sopts += [('e%d' % x['i'], lbl(x) or ('#%d' % (x['i'] + 1))) for x in subs if x['codec'] in play.TEXT_SUBS]
     csel = ('<select class="btn" id="csel"><option value="">%s: %s</option>%s</select>' % (T(s, 'subs'), T(s, 'off'), ''.join(
         '<option value="%s">%s</option>' % (esc(k), esc(l)) for k, l in sopts))) if sopts else ''
-    info = ('<div class="info"><b>%s:</b> %s<br>%s · %s · %s%s%s</div>') % (
-        T(s, 'file'), esc(f['path']), human_size(f['size']), fmt_dur(f['dur']),
-        esc('%dx%d %s' % (f['w'], f['h'], (f['vcodec'] or '').upper())) if f['w'] else esc(f['vcodec']),
-        (' · ' + esc((f['acodec'] or '').upper())) if f['acodec'] else '',
-        (' · %s %s' % (T(s, 'watched'), ago(s, pos['t']))) if pos.get('w') and pos.get('t') else '')
+    info = files_info(s, f, pos)
     navb = ''.join(x for x in (
         '<a class="btn" href="%swatch/%s">&#9664; %s</a>' % (P, prev, T(s, 'prev')) if prev else '',
         '<a class="btn" href="%swatch/%s">%s &#9654;</a>' % (P, nxt, T(s, 'next')) if nxt else '',
