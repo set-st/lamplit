@@ -1,0 +1,53 @@
+# Builds the server panel (tui/, Rust + Ratatui) into one static binary and commits it to the repository root as
+# ./manage, so it comes with `git clone` / `git pull` and needs no Rust on the server. Runs on every change of tui/,
+# or by hand ("Run workflow"). The commit is made by github-actions[bot] and skips CI.
+name: Server panel
+
+on:
+  push:
+    branches: [main]
+    paths: ['tui/**', '.github/workflows/tui.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: server-panel
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - name: musl tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q musl-tools
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tui
+
+      - name: Build (static, x86_64)
+        working-directory: tui
+        run: cargo build --release --locked --target x86_64-unknown-linux-musl
+
+      - name: Commit ./manage
+        run: |
+          cp tui/target/x86_64-unknown-linux-musl/release/manage manage
+          chmod +x manage
+          ./manage --help
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manage
+          if git diff --cached --quiet; then echo "the binary did not change"; exit 0; fi
+          git commit -m "manage: server panel built from ${GITHUB_SHA::7} [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main

@@ -144,7 +144,7 @@ Books only, without the panel:
 docker compose up -d --build proxy reader fb2-converter
 ```
 
-Afterwards `tools/manage.sh` shows what runs and restarts, rebuilds or deploys updates ([Control panel](#control-panel)).
+Afterwards `./manage` shows what runs and restarts, rebuilds or deploys updates ([Control panel](#control-panel)).
 
 ## Adding books
 
@@ -227,46 +227,52 @@ Defaults, fonts and themes are at the top of `reader/app.py` (`SPEC`, `FONTS`, `
 
 ## Control panel
 
-`tools/manage.sh` is a text-mode control panel for the server (bash and docker compose only, works over ssh). Without
-arguments it shows the services (● running, ○ not created, optional ones marked), what the pages answer through nginx
-and the VNC port, and a menu; a key picks an action, services are picked by number (`1 3`, `a` = all running).
+`./manage` in the repository root is a terminal control panel for the server (Rust + [Ratatui](https://ratatui.rs/)).
+It is one static binary built by GitHub Actions from `tui/` and committed here, so it comes with `git clone` /
+`git pull`; the server needs no Rust. Run it in the project folder or from anywhere (`~/light-book-reader/manage`),
+also over ssh.
 
 ```
-╭─ Services · server · main@f56ff1c ───────────────────────────────────────────╮
-│ ● certbot         Up 5 hours                                                 │
-│ ● fb2-converter   Up 5 days                                                  │
-│ ● media           Up 3 minutes                                               │
-│ ● proxy           Up 5 hours                                                 │
-│ ● reader          Up 2 days                                                  │
-│ ● tube            Up 30 hours                                                │
-│ ● vnc-panel       Up 2 days                                                  │
-│ ○ browservice     not created (optional)                                     │
-│ ○ vnc-browser     not created (optional)                                     │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ ✔ Library         200 10 ms  http://127.0.0.1:8080/books/                    │
-│ ✔ Reader          302 1 ms  http://127.0.0.1:8080/                           │
-│ ✔ Movies          200 1 ms  http://127.0.0.1:8080/movies/api/ping            │
-│ ✔ Tube            302 1 ms  http://127.0.0.1:8080/tube/                      │
-│ ✔ VNC panel       port 5900 open                                             │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─ Actions ────────────────────────────────────────────────────────────────────╮
-│ 1 refresh            5 rebuild image…        9 Android APK                   │
-│ 2 start all          6 deploy from git       0 quit                          │
-│ 3 restart…           7 logs…                                                 │
-│ 4 stop…              8 follow logs… (Ctrl+C back)                            │
-╰──────────────────────────────────────────────────────────────────────────────╯
+ ▣ Server panel  server      · main@3c319d6  ✔ restart media (0 s)
+╭ Services ──────────────────────────────────╮╭ Output ──────────────────────────────────────────────────────────────────────────╮
+│  ●  certbot         Up 6 hours             ││                                                                                  │
+│  ●  fb2-converter   Up 5 days              ││$ tools/manage.sh restart media                                                   │
+│▶ ●  media           Up 7 seconds           ││ Container media Restarting                                                       │
+│  ●  proxy           Up 6 hours             ││ Container media Started                                                          │
+│  ●  reader          Up 2 days              ││── restart media · done ──                                                        │
+│  ●  tube            Up 31 hours            ││                                                                                  │
+│  ●  vnc-panel       Up 2 days              ││                                                                                  │
+│  ○  browservice     not created ·opt       ││                                                                                  │
+│  ○  vnc-browser     not created ·opt       ││                                                                                  │
+│                                            ││                                                                                  │
+╰────────────────────────────────────────────╯│                                                                                  │
+╭ Checks ────────────────────────────────────╮│                                                                                  │
+│ ✔ Library    200 · 9 ms                    ││                                                                                  │
+│ ✔ Reader     302 · 1 ms                    ││                                                                                  │
+│ ✔ Movies     200 · 1 ms                    ││                                                                                  │
+│ ✔ Tube       302 · 1 ms                    ││                                                                                  │
+│ ✔ VNC panel  port 5900                     ││                                                                                  │
+╰────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────╯
+ ↑↓  select   r  restart   u  start   s  stop   b  rebuild   l  logs   d  deploy   A  start all   p  APK   ?  help   q  quit
 ```
 
-- **restart** — enough after editing code that is mounted (`reader/`, `tube/`, `media/`, `fb2c/`); `proxy` is recreated
-  rather than reloaded, because the nginx files are mounted one by one;
-- **rebuild image** — `build` + `up -d --force-recreate`, after a Dockerfile change;
-- **deploy from git** — `git fetch`, the list of new commits and a plan from the changed files: a restart for mounted
-  code, a rebuild for a changed Dockerfile or `vnc/`, a recreated proxy for `nginx/`, `up -d` for
-  `docker-compose.yml`, a reminder to fetch the APK for `android/`; optional services only when they run. After
-  "y" it pulls (`--ff-only`; local commits not on the remote stop it), applies the plan and shows the status;
-- **logs** (in `less`) and **follow logs** (Ctrl+C returns to the menu); **Android APK** runs `tools/fetch-android-apk.sh`.
+- **left:** the services (● running, ○ not created, `·opt` for the optional ones) refreshed every 2 s, and what the
+  pages answer through nginx and the VNC port;
+- **right:** the output of the last actions, or (`l` / Tab) the logs of the selected service, followed live;
+- **keys:** ↑↓ pick a service, `r` / Enter restart, `u` start, `s` stop, `b` rebuild the image, `A` start all,
+  `d` deploy from git, `p` the Android APK, PgUp/PgDn scroll, `?` all keys, `q` quit. Stop, rebuild and deploy ask
+  first; deploy shows the new commits and the plan in a window before anything happens.
 
-The same without the menu, for scripts and cron:
+Every action runs `tools/manage.sh`, the same panel in bash (also with a menu: run it without arguments) and the
+command-line twin for scripts and cron:
+
+- **restart** — enough after editing code that is mounted (`reader/`, `tube/`, `media/`, `fb2c/`); `proxy` is
+  recreated rather than reloaded, because the nginx files are mounted one by one;
+- **rebuild** — `build` + `up -d --force-recreate`, after a Dockerfile change;
+- **deploy** — `git fetch`, the new commits and a plan from the changed files: a restart for mounted code, a rebuild for
+  a changed Dockerfile or `vnc/`, a recreated proxy for `nginx/`, `up -d` for `docker-compose.yml`, a note for
+  `android/` (fetch the APK once it is built) and `tui/` (the new `./manage` comes with a later pull); optional
+  services only when they run. Then `git pull --ff-only` (local commits not on the remote stop it), the plan, the status.
 
 ```sh
 tools/manage.sh status                 # services and checks, once
@@ -274,8 +280,13 @@ tools/manage.sh check                  # page checks only
 tools/manage.sh restart media tube
 tools/manage.sh rebuild media
 tools/manage.sh deploy -y              # pull and apply without asking
+tools/manage.sh plan                   # what deploy would do (plain lines; ./manage shows it)
 tools/manage.sh logs media 200
 ```
+
+Changing the panel: edit `tui/src/main.rs` and push; the "Server panel" workflow builds the binary and commits
+`./manage` (as github-actions[bot], `[skip ci]`). To build it by hand without installing Rust:
+`docker run --rm -v "$PWD/tui":/src -w /src rust:1-alpine cargo build --release` → `tui/target/release/manage`.
 
 ## Useful commands
 
@@ -293,7 +304,7 @@ use `--force-recreate` rather than `nginx -s reload`.
 
 ## Tools
 
-- `tools/manage.sh` — the control panel: status, start, restart, rebuild, deploy from git, logs (see [Control panel](#control-panel)).
+- `./manage` — the control panel (Ratatui); `tools/manage.sh` — the same in bash and for the command line (see [Control panel](#control-panel)).
 - `tools/fix_epub_notes.py` — repairs EPUBs (usually converted from FB2) whose footnote links lead
   nowhere: the notes are stored as plain text "1. … 2. …" without anchors. Without `--write` it only checks.
   Needs only Python 3 on the server; the original is saved to `backup/`:
@@ -319,6 +330,7 @@ use `--force-recreate` rather than `nginx -s reload`.
 | Old-device helpers | TigerVNC + Chromium kiosk (Home Assistant panel), [Browservice](https://github.com/ttalvitie/browservice) (pages as images), [fb2converter](https://github.com/rupor-github/fb2converter) (FB2 → EPUB) |
 | External data | TMDB API (movie descriptions), DeepL API Free / Google Translate (translations), YouTube through yt-dlp |
 | Delivery | Docker Compose, nginx 1.27 as the single entry point, Let's Encrypt certificates (certbot with Cloudflare DNS) |
+| Server panel | [`./manage`](#control-panel): Rust + [Ratatui](https://ratatui.rs/), one static (musl) binary built by GitHub Actions; `tools/manage.sh` in bash behind it |
 | Android | [Movies app](docs/android.md): Kotlin + WebView for Android TV / Google TV and phones, minSdk 21, built and signed by GitHub Actions |
 
 ## Security
@@ -337,6 +349,7 @@ Not included in the repository; downloaded when the Docker images are built:
 - [Browservice](https://github.com/ttalvitie/browservice) — MIT;
 - [fb2converter](https://github.com/rupor-github/fb2converter) — GPL-3.0;
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) — Unlicense; [FFmpeg](https://ffmpeg.org/) — LGPL/GPL; [Deno](https://deno.com/) — MIT; [hls.js](https://github.com/video-dev/hls.js) 1.7.4 — Apache-2.0 (`tube/vendor/`);
+- [Ratatui](https://ratatui.rs/) — MIT (the server panel, built into `./manage`);
 - [Jinja2](https://jinja.palletsprojects.com/) — BSD-3-Clause; [GuessIt](https://github.com/guessit-io/guessit) — LGPL-3.0 (Movies);
 - Chromium, TigerVNC, nginx, Pillow — from official Debian/Alpine/PyPI images and packages.
 

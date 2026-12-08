@@ -1,0 +1,16 @@
+[package]
+name = "manage"
+version = "0.1.0"
+edition = "2021"
+description = "Server panel: services, checks, logs, restart / rebuild / deploy (a front end to tools/manage.sh)"
+publish = false
+
+[dependencies]
+ratatui = "0.30"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

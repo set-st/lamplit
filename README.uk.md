@@ -144,7 +144,7 @@ docker compose up -d --build
 docker compose up -d --build proxy reader fb2-converter
 ```
 
-Далі `tools/manage.sh` показує, що працює, і перезапускає, перебудовує чи розгортає оновлення ([Панель керування](#панель-керування)).
+Далі `./manage` показує, що працює, і перезапускає, перебудовує чи розгортає оновлення ([Панель керування](#панель-керування)).
 
 ## Додавання книг
 
@@ -227,46 +227,53 @@ scp "Книга.fb2" user@server:light-book-reader/books/"Ім'я Автора"/
 
 ## Панель керування
 
-`tools/manage.sh` — текстова панель керування сервером (лише bash і docker compose, працює через ssh). Без аргументів
-показує сервіси (● працює, ○ не створено, необов'язкові позначено), що відповідають сторінки через nginx і порт VNC,
-та меню; дія обирається клавішею, сервіси — номерами (`1 3`, `a` = усі, що працюють).
+`./manage` у корені репозиторію — термінальна панель керування сервером (Rust + [Ratatui](https://ratatui.rs/)).
+Це один статичний бінарний файл, який GitHub Actions збирає з `tui/` і комітить сюди, тож він приходить разом із
+`git clone` / `git pull`; Rust на сервері не потрібен. Запускається в теці проєкту або звідки завгодно
+(`~/light-book-reader/manage`), зокрема через ssh.
 
 ```
-╭─ Services · server · main@f56ff1c ───────────────────────────────────────────╮
-│ ● certbot         Up 5 hours                                                 │
-│ ● fb2-converter   Up 5 days                                                  │
-│ ● media           Up 3 minutes                                               │
-│ ● proxy           Up 5 hours                                                 │
-│ ● reader          Up 2 days                                                  │
-│ ● tube            Up 30 hours                                                │
-│ ● vnc-panel       Up 2 days                                                  │
-│ ○ browservice     not created (optional)                                     │
-│ ○ vnc-browser     not created (optional)                                     │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ ✔ Library         200 10 ms  http://127.0.0.1:8080/books/                    │
-│ ✔ Reader          302 1 ms  http://127.0.0.1:8080/                           │
-│ ✔ Movies          200 1 ms  http://127.0.0.1:8080/movies/api/ping            │
-│ ✔ Tube            302 1 ms  http://127.0.0.1:8080/tube/                      │
-│ ✔ VNC panel       port 5900 open                                             │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─ Actions ────────────────────────────────────────────────────────────────────╮
-│ 1 refresh            5 rebuild image…        9 Android APK                   │
-│ 2 start all          6 deploy from git       0 quit                          │
-│ 3 restart…           7 logs…                                                 │
-│ 4 stop…              8 follow logs… (Ctrl+C back)                            │
-╰──────────────────────────────────────────────────────────────────────────────╯
+ ▣ Server panel  server      · main@3c319d6  ✔ restart media (0 s)
+╭ Services ──────────────────────────────────╮╭ Output ──────────────────────────────────────────────────────────────────────────╮
+│  ●  certbot         Up 6 hours             ││                                                                                  │
+│  ●  fb2-converter   Up 5 days              ││$ tools/manage.sh restart media                                                   │
+│▶ ●  media           Up 7 seconds           ││ Container media Restarting                                                       │
+│  ●  proxy           Up 6 hours             ││ Container media Started                                                          │
+│  ●  reader          Up 2 days              ││── restart media · done ──                                                        │
+│  ●  tube            Up 31 hours            ││                                                                                  │
+│  ●  vnc-panel       Up 2 days              ││                                                                                  │
+│  ○  browservice     not created ·opt       ││                                                                                  │
+│  ○  vnc-browser     not created ·opt       ││                                                                                  │
+│                                            ││                                                                                  │
+╰────────────────────────────────────────────╯│                                                                                  │
+╭ Checks ────────────────────────────────────╮│                                                                                  │
+│ ✔ Library    200 · 9 ms                    ││                                                                                  │
+│ ✔ Reader     302 · 1 ms                    ││                                                                                  │
+│ ✔ Movies     200 · 1 ms                    ││                                                                                  │
+│ ✔ Tube       302 · 1 ms                    ││                                                                                  │
+│ ✔ VNC panel  port 5900                     ││                                                                                  │
+╰────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────╯
+ ↑↓  select   r  restart   u  start   s  stop   b  rebuild   l  logs   d  deploy   A  start all   p  APK   ?  help   q  quit
 ```
+
+- **ліворуч:** сервіси (● працює, ○ не створено, `·opt` — необов'язкові), оновлюються кожні 2 с, і що відповідають
+  сторінки через nginx та порт VNC;
+- **праворуч:** вивід останніх дій або (`l` / Tab) журнали вибраного сервісу наживо;
+- **клавіші:** ↑↓ вибір сервісу, `r` / Enter перезапуск, `u` запуск, `s` зупинка, `b` перебудова образу, `A` запустити
+  все, `d` розгортання з git, `p` APK для Android, PgUp/PgDn прокрутка, `?` усі клавіші, `q` вихід. Зупинка,
+  перебудова й розгортання питають; розгортання спершу показує у вікні нові коміти й план.
+
+Кожна дія запускає `tools/manage.sh` — ту саму панель на bash (теж з меню: запустіть без аргументів) і двійника для
+командного рядка, скриптів і cron:
 
 - **restart** — досить після редагування змонтованого коду (`reader/`, `tube/`, `media/`, `fb2c/`); `proxy`
   перестворюється, а не перезавантажується, бо файли nginx змонтовані поодинці;
-- **rebuild image** — `build` + `up -d --force-recreate`, після зміни Dockerfile;
-- **deploy from git** — `git fetch`, список нових комітів і план за зміненими файлами: перезапуск для змонтованого
-  коду, перебудова для зміненого Dockerfile чи `vnc/`, перестворений proxy для `nginx/`, `up -d` для
-  `docker-compose.yml`, нагадування завантажити APK для `android/`; необов'язкові сервіси — лише коли працюють. Після
-  «y» робить pull (`--ff-only`; локальні коміти, яких немає на сервері git, його зупиняють), виконує план і показує стан;
-- **logs** (у `less`) і **follow logs** (Ctrl+C повертає в меню); **Android APK** запускає `tools/fetch-android-apk.sh`.
-
-Те саме без меню, для скриптів і cron:
+- **rebuild** — `build` + `up -d --force-recreate`, після зміни Dockerfile;
+- **deploy** — `git fetch`, нові коміти й план за зміненими файлами: перезапуск для змонтованого коду, перебудова для
+  зміненого Dockerfile чи `vnc/`, перестворений proxy для `nginx/`, `up -d` для `docker-compose.yml`, нагадування для
+  `android/` (завантажити APK, коли його зберуть) і `tui/` (новий `./manage` прийде з наступним pull); необов'язкові
+  сервіси — лише коли працюють. Потім `git pull --ff-only` (локальні коміти, яких немає на сервері git, його зупиняють),
+  план і стан.
 
 ```sh
 tools/manage.sh status                 # сервіси й перевірки, один раз
@@ -274,8 +281,13 @@ tools/manage.sh check                  # лише перевірки сторі�
 tools/manage.sh restart media tube
 tools/manage.sh rebuild media
 tools/manage.sh deploy -y              # pull і застосувати без запитань
+tools/manage.sh plan                   # що зробить deploy (прості рядки; їх показує ./manage)
 tools/manage.sh logs media 200
 ```
+
+Зміни панелі: редагуйте `tui/src/main.rs` і пуште; workflow «Server panel» збирає бінарний файл і комітить `./manage`
+(від імені github-actions[bot], `[skip ci]`). Зібрати вручну без встановлення Rust:
+`docker run --rm -v "$PWD/tui":/src -w /src rust:1-alpine cargo build --release` → `tui/target/release/manage`.
 
 ## Корисні команди
 
@@ -293,7 +305,7 @@ docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -
 
 ## Утиліти
 
-- `tools/manage.sh` — панель керування: стан, запуск, перезапуск, перебудова, розгортання з git, журнали (див. [Панель керування](#панель-керування)).
+- `./manage` — панель керування (Ratatui); `tools/manage.sh` — те саме на bash і для командного рядка (див. [Панель керування](#панель-керування)).
 - `tools/fix_epub_notes.py` — виправляє EPUB (зазвичай сконвертовані з FB2), у яких посилання виносок
   ведуть у нікуди: примітки зберігаються суцільним текстом «1. … 2. …» без якорів. Без `--write` лише перевіряє.
   Потрібен лише Python 3 на сервері; оригінал зберігається в `backup/`:
@@ -319,6 +331,7 @@ docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -
 | Для старих пристроїв | TigerVNC + Chromium у режимі кіоску (панель Home Assistant), [Browservice](https://github.com/ttalvitie/browservice) (сторінки як зображення), [fb2converter](https://github.com/rupor-github/fb2converter) (FB2 → EPUB) |
 | Зовнішні дані | TMDB API (описи фільмів), DeepL API Free / Google Translate (переклади), YouTube через yt-dlp |
 | Доставка | Docker Compose, nginx 1.27 як єдина точка входу, сертифікати Let's Encrypt (certbot через DNS Cloudflare) |
+| Панель сервера | [`./manage`](#панель-керування): Rust + [Ratatui](https://ratatui.rs/), один статичний (musl) бінарний файл, зібраний GitHub Actions; за ним `tools/manage.sh` на bash |
 | Android | [Застосунок Фільми](docs/android.uk.md): Kotlin + WebView для Android TV / Google TV і телефонів, minSdk 21, збирання й підпис на GitHub Actions |
 
 ## Безпека
@@ -337,6 +350,7 @@ docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -
 - [Browservice](https://github.com/ttalvitie/browservice) — MIT;
 - [fb2converter](https://github.com/rupor-github/fb2converter) — GPL-3.0;
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) — Unlicense; [FFmpeg](https://ffmpeg.org/) — LGPL/GPL; [Deno](https://deno.com/) — MIT; [hls.js](https://github.com/video-dev/hls.js) 1.7.4 — Apache-2.0 (`tube/vendor/`);
+- [Ratatui](https://ratatui.rs/) — MIT (панель сервера, вбудована в `./manage`);
 - [Jinja2](https://jinja.palletsprojects.com/) — BSD-3-Clause; [GuessIt](https://github.com/guessit-io/guessit) — LGPL-3.0 (Фільми);
 - Chromium, TigerVNC, nginx, Pillow — з офіційних образів і пакетів Debian/Alpine/PyPI.
 

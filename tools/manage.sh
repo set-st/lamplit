@@ -10,6 +10,7 @@
 #   tools/manage.sh stop     svc…
 #   tools/manage.sh rebuild  svc…      build the image again and recreate the container (after a Dockerfile change)
 #   tools/manage.sh deploy             git pull and apply what changed (shows the plan, asks first; -y: don't ask)
+#   tools/manage.sh plan               what deploy would do, as plain lines (for ./manage, the server panel)
 #   tools/manage.sh logs     svc [n]   the last n lines (default 80)
 #   tools/manage.sh apk                fetch the newest Android APK built by GitHub Actions
 set -u
@@ -107,15 +108,25 @@ do_apk() { command -v gh >/dev/null || { err "the GitHub CLI (gh) is not install
 
 # git pull, then what the changed files need: a restart for mounted code, a rebuild for a Dockerfile,
 # a recreated proxy for nginx files, "up -d" for docker-compose.yml. Optional services only when they run.
+# PLAN_ONLY=1: print the plan for the server panel (./manage) and stop: "C <hash> <subject>" per new commit,
+# "P <action> <service>" per step, "S <message>" when there is nothing to do or it cannot go on.
+PLAN_ONLY=0
 do_deploy() {
   local up base files f svc kind
-  git fetch -q || { err "git fetch failed"; return 1; }
+  if [ "$PLAN_ONLY" = 1 ]; then
+    git fetch -q || { say "S git fetch failed"; return 1; }
+    up=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || { say "S the branch has no upstream"; return 1; }
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse "$up")" ] && { say "S already at $up ($(git rev-parse --short HEAD))"; return 0; }
+    [ "$(git merge-base HEAD "$up")" != "$(git rev-parse HEAD)" ] && { say "S local commits that are not on $up: resolve by hand"; return 1; }
+    git log --format='C %h %s' HEAD.."$up"
+  fi
+  [ "$PLAN_ONLY" = 1 ] || { git fetch -q || { err "git fetch failed"; return 1; }; }
   up=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || { err "the branch has no upstream"; return 1; }
   base=$(git merge-base HEAD "$up")
   if [ "$(git rev-parse HEAD)" = "$(git rev-parse "$up")" ]; then ok "already at $up ($(git rev-parse --short HEAD))"; return 0; fi
   if [ "$base" != "$(git rev-parse HEAD)" ]; then err "local commits that are not on $up: resolve by hand (git status)"; return 1; fi
-  top "Deploy: $(git rev-parse --short HEAD) → $(git rev-parse --short "$up")"
-  while read -r f; do row "${D}$f${N}"; done < <(git log --format='%h %s' HEAD.."$up" | cut -c1-$((W - 2)))
+  [ "$PLAN_ONLY" = 1 ] || top "Deploy: $(git rev-parse --short HEAD) → $(git rev-parse --short "$up")"
+  [ "$PLAN_ONLY" = 1 ] || while read -r f; do row "${D}$f${N}"; done < <(git log --format='%h %s' HEAD.."$up" | cut -c1-$((W - 2)))
   files=$(git diff --name-only HEAD "$up")
   declare -A plan=()
   for f in $files; do
@@ -129,8 +140,14 @@ do_deploy() {
       nginx/*) plan[proxy]=recreate ;;
       docker-compose.yml) plan[_compose]=up ;;
       android/*) plan[_android]=apk ;;
+      tui/*) plan[_tui]=manage ;;
     esac
   done
+  if [ "$PLAN_ONLY" = 1 ]; then
+    for svc in "${!plan[@]}"; do say "P ${plan[$svc]} $svc"; done
+    [ -n "$(git status --porcelain --untracked-files=no)" ] && say "S uncommitted changes in the working tree: git pull may refuse"
+    return 0
+  fi
   mid
   if [ ${#plan[@]} -eq 0 ]; then row "nothing to restart (docs, tools)"; fi
   for svc in "${!plan[@]}"; do
@@ -138,6 +155,7 @@ do_deploy() {
     case $svc in
       _compose) row "${M}up -d${N}      docker-compose.yml changed: recreate what it changes" ;;
       _android) row "${Y}apk${N}        the Android app changed: GitHub Actions builds it, then “Android APK”" ;;
+      _tui) row "${Y}manage${N}     the server panel changed: GitHub Actions builds ./manage, it comes with a later pull" ;;
       *) row "$(printf '%s%-10s%s %s' "$M" "$kind" "$N" "$svc")" ;;
     esac
   done
@@ -209,8 +227,9 @@ case $cmd in
   stop) do_stop "$@" ;;
   rebuild) do_rebuild "$@" ;;
   deploy) do_deploy ;;
+  plan) PLAN_ONLY=1; do_deploy ;;
   logs) do_logs "$@" ;;
   apk) do_apk ;;
-  -h|--help|help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) err "unknown command: $cmd (see tools/manage.sh help)"; exit 1 ;;
 esac

@@ -31,3 +31,6 @@ android-signing/
 
 # TLS: the Cloudflare DNS token and Let's Encrypt certificates (tools/cert.sh)
 certs/
+
+# Server panel build output (the binary itself, ./manage, is committed by GitHub Actions)
+tui/target/
