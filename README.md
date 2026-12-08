@@ -98,6 +98,10 @@ Everything runs with one command via Docker Compose on a home Linux server.
 <td><img src="docs/screenshots/tube-watch.png" alt="Tube: watch page"><br><sub>Tube: watch page with the author's playlist</sub></td>
 <td><img src="docs/screenshots/tube-home.png" alt="Tube: home"><br><sub>Tube: home page (<a href="docs/tube.md#screenshots">more</a>)</sub></td>
 </tr>
+<tr>
+<td><img src="docs/screenshots/movies-home.jpg" alt="Movies: the catalogue"><br><sub>Movies: the catalogue of the local video library</sub></td>
+<td><img src="docs/screenshots/movies-watch.jpg" alt="Movies: watch page"><br><sub>Movies: watch page (<a href="docs/movies.md#screenshots">more</a>)</sub></td>
+</tr>
 </table>
 
 The books in the screenshots are public-domain editions from [Project Gutenberg](https://www.gutenberg.org/).

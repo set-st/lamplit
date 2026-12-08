@@ -9,6 +9,39 @@
 
 Адреса: `http://<сервер>:8080/movies/`.
 
+## Знімки екрана
+
+<table>
+<tr>
+<td width="50%"><img src="screenshots/movies-home.jpg" alt="Start page: the catalogue"><br><sub>Головна: «Продовжити перегляд» і каталог із фільтрами (зимове оформлення поля пошуку)</sub></td>
+<td width="50%"><img src="screenshots/movies-watch.jpg" alt="Watch page"><br><sub>Сторінка перегляду: якість, звук і субтитри, зовнішні плеєри, опис з акторами та їхніми ролями</sub></td>
+</tr>
+<tr>
+<td><img src="screenshots/movies-episode.jpg" alt="An episode"><br><sub>Серія: перекладені назва й опис, оригінальна назва в дужках; серіал і сезон окремо в шляху</sub></td>
+<td><img src="screenshots/movies-folders.jpg" alt="Folders"><br><sub>Файли (iPad горизонтально): папки названо за серіалами в них, власна назва папки нижче</sub></td>
+</tr>
+<tr>
+<td><img src="screenshots/movies-colls.jpg" alt="Collections"><br><sub>Колекції: франшизи й добірки, постери їхніх фільмів віялом</sub></td>
+<td><img src="screenshots/movies-coll.jpg" alt="A collection"><br><sub>Франшиза: частини в порядку років</sub></td>
+</tr>
+<tr>
+<td><img src="screenshots/movies-people.jpg" alt="People"><br><sub>Люди: усі з описів, з фото й пошуком</sub></td>
+<td><img src="screenshots/movies-person.jpg" alt="A person"><br><sub>Людина (iPad горизонтально): фото, дати, перекладена біографія, її фільми</sub></td>
+</tr>
+<tr>
+<td><img src="screenshots/movies-series.jpg" alt="A series"><br><sub>Серіал, чиї сезони лежать в окремих папках</sub></td>
+<td><img src="screenshots/movies-tv.jpg" alt="TV mode"><br><sub>Режим телевізора (застосунок для Android TV): пульт переміщує рамку фокуса</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="screenshots/movies-phone-home.jpg" width="32%" alt="Phone: start page"> <img src="screenshots/movies-phone-watch.jpg" width="32%" alt="Phone: watch page"> <img src="screenshots/movies-phone-person.jpg" width="32%" alt="Phone: a person"><br><sub>Телефон: головна, сторінка перегляду, людина</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="screenshots/movies-themes.jpg" alt="Seasonal looks of the search field"><br><sub>Поле пошуку протягом року: Новий рік, зима, День закоханих, весна, Великдень, літо, державні свята України, осінь, Гелловін, день народження профілю</sub></td>
+</tr>
+</table>
+
+На знімках — власна бібліотека автора; постери, фото й описи взято з [TMDB](https://www.themoviedb.org/).
+
 ## Зміст
 
 - [Що вміє](#що-вміє)

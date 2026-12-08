@@ -97,6 +97,10 @@
 <td><img src="docs/screenshots/tube-watch.png" alt="Tube: сторінка відео"><br><sub>Tube: сторінка відео з плейлистом автора</sub></td>
 <td><img src="docs/screenshots/tube-home.png" alt="Tube: головна"><br><sub>Tube: головна (<a href="docs/tube.uk.md#знімки-екрана">більше</a>)</sub></td>
 </tr>
+<tr>
+<td><img src="docs/screenshots/movies-home.jpg" alt="Фільми: каталог"><br><sub>Фільми: каталог локальної відеотеки</sub></td>
+<td><img src="docs/screenshots/movies-watch.jpg" alt="Фільми: перегляд"><br><sub>Фільми: сторінка перегляду (<a href="docs/movies.uk.md#знімки-екрана">більше</a>)</sub></td>
+</tr>
 </table>
 
 Книги на знімках — видання з суспільного надбання з [Project Gutenberg](https://www.gutenberg.org/).

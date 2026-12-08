@@ -9,6 +9,39 @@ Descriptions (title, year, genres, cast) can be added per video, typed in or loo
 
 Address: `http://<server>:8080/movies/`.
 
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="screenshots/movies-home.jpg" alt="Start page: the catalogue"><br><sub>Start page: continue watching and the catalogue with filters (winter look of the search field)</sub></td>
+<td width="50%"><img src="screenshots/movies-watch.jpg" alt="Watch page"><br><sub>Watch page: quality, audio and subtitles, external players, the description with cast and their roles</sub></td>
+</tr>
+<tr>
+<td><img src="screenshots/movies-episode.jpg" alt="An episode"><br><sub>An episode: its title and summary translated, the original title in brackets; series and season apart in the path</sub></td>
+<td><img src="screenshots/movies-folders.jpg" alt="Folders"><br><sub>Files (iPad landscape): folders named by the series they hold, the folder's own name below</sub></td>
+</tr>
+<tr>
+<td><img src="screenshots/movies-colls.jpg" alt="Collections"><br><sub>Collections: franchises and themes, the posters of their movies fanned out</sub></td>
+<td><img src="screenshots/movies-coll.jpg" alt="A collection"><br><sub>A franchise: its parts in the order of their years</sub></td>
+</tr>
+<tr>
+<td><img src="screenshots/movies-people.jpg" alt="People"><br><sub>People: everyone from the descriptions, with photos and search</sub></td>
+<td><img src="screenshots/movies-person.jpg" alt="A person"><br><sub>A person (iPad landscape): photo, dates, translated biography, their movies</sub></td>
+</tr>
+<tr>
+<td><img src="screenshots/movies-series.jpg" alt="A series"><br><sub>A series whose seasons lie in separate folders</sub></td>
+<td><img src="screenshots/movies-tv.jpg" alt="TV mode"><br><sub>TV mode (the Android TV app): a remote moves the focus frame</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="screenshots/movies-phone-home.jpg" width="32%" alt="Phone: start page"> <img src="screenshots/movies-phone-watch.jpg" width="32%" alt="Phone: watch page"> <img src="screenshots/movies-phone-person.jpg" width="32%" alt="Phone: a person"><br><sub>Phone: start page, watch page, a person</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="screenshots/movies-themes.jpg" alt="Seasonal looks of the search field"><br><sub>The search field through the year: New Year, winter, Valentine's Day, spring, Easter, summer, Ukrainian holidays, autumn, Halloween, a profile's birthday</sub></td>
+</tr>
+</table>
+
+The screenshots show the author's own library; posters, photos and descriptions come from [TMDB](https://www.themoviedb.org/).
+
 ## Contents
 
 - [What it does](#what-it-does)
