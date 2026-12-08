@@ -1,4 +1,4 @@
-{# Small pieces shared by the pages: catalogue tabs, crumbs, messages, notes, the profile's avatar. #}
+{# Small pieces shared by the pages: catalogue tabs, crumbs, choices, messages, notes, the profile's avatar. #}
 
 {% macro cat_tabs(on) %}
 <div class="tabs">
@@ -11,6 +11,13 @@
 {% macro crumbs(links, last=none) %}
 <div class="crumbs">{% for l in links %}{{ ' / ' if not loop.first }}<a href="{{ l.href }}">{{ l.label }}</a>{% endfor %}
 {%- if last is not none %}<b>{{ last }}</b>{% endif %}</div>
+{%- endmacro %}
+
+{# a choice that sends its form at once: opts [(value, label)], cur: the value now #}
+{% macro sel(name, opts, cur) %}
+<select class="btn" name="{{ name }}" onchange="this.form.submit()">
+{%- for v, l in opts %}<option value="{{ v }}"{% if v == cur %} selected{% endif %}>{{ l }}</option>{% endfor -%}
+</select>
 {%- endmacro %}
 
 {# the result of a form, given back in ?msg= #}

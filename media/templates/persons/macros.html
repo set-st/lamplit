@@ -1,0 +1,34 @@
+{# The people pages' pieces (pages/persons.py computes their values). #}
+{% import 'parts/cards.html' as cards %}
+
+{# a text's lines, joined by <br> #}
+{% macro lines(text) %}{% for l in text.split('\n') %}{% if not loop.first %}<br>{% endif %}{{ l }}{% endfor %}{% endmacro %}
+
+{# a person among the people (person_card_data): photo or initials, name, in how many, director #}
+{% macro person_card(p) %}
+<div class="card pc"><a class="th" href="{{ P }}person/{{ p.id }}">{% if p.photo %}<img src="{{ p.photo }}" alt="" loading="lazy">{% else %}<span class="pini">{{ p.ini }}</span>{% endif %}</a>
+{#- #}<a class="t" href="{{ P }}person/{{ p.id }}">{{ p.name }}</a><small>{{ p.sub }}</small></div>
+{%- endmacro %}
+
+{# the next page of the people: their cards and the next "more" button #}
+{% macro cards_more(ppl, url) %}
+{% for p in ppl %}{{ person_card(p) }}{% endfor %}{{ cards.more(url) }}
+{% endmacro %}
+
+{# the biography (bio_data): long ones cut, with "More"; a machine translation says so, the original a tap away; or the
+   button to translate it. The scripts rely on the elements being next to each other (nextSibling): no spaces between. #}
+{% macro bio(b) %}
+{% if b.rest %}<p class="ov">{{ lines(b.text) }}<span class="bmore">… <a href="#" onclick="var p=this.parentNode;p.style.display='none';p.nextSibling.style.display='inline';return false">{{ t('bio_more') }}</a></span><span style="display:none">{{ lines(b.rest) }}</span></p>
+{%- elif b.text %}<p class="ov">{{ lines(b.text) }}</p>{% endif %}
+{%- if b.can_tr %}<p style="margin:2px 0 0">{% if b.err %}<span style="color:#f66;margin-right:8px">{{ t('bio_tr_err') }}</span>{% endif %}<a class="btn" href="{{ P }}person/{{ b.pid }}?tr=1">{{ t('bio_tr_btn') }}</a></p>{% endif %}
+{%- if b.orig %}<p class="muted" style="font-size:12.5px;margin:0">{{ t('bio_tr') }} · <a href="#" onclick="var o=this.parentNode.nextSibling;o.style.display=o.style.display=='none'?'block':'none';return false">{{ t('bio_orig') }}</a></p><p class="ov" style="display:none">{{ lines(b.orig) }}</p>{% endif %}
+{%- endmacro %}
+
+{# a person's photo (or initials), name, what they did, dates, place, TMDB, the biography (hero_data) #}
+{% macro hero(p) %}
+<div class="hero pers"><div class="sh">{% if p.photo %}<img class="pst" src="{{ p.photo }}" alt="">{% else %}<span class="pst pini">{{ p.ini }}</span>{% endif %}
+{#- #}<div class="meta"><h1 style="margin:0 0 4px">{{ p.name }}</h1><div class="ln">{{ p.ln|join(' · ') }}
+{%- if p.tmdb %}{{ ' · ' if p.ln }}<a href="https://www.themoviedb.org/person/{{ p.tmdb }}" target="_blank" rel="noopener">TMDB</a>{% endif %}</div>
+{{- bio(p.bio) }}
+{%- if p.tr_edit %}<p style="margin:8px 0 0"><a class="btn" href="{{ P }}person/{{ p.id }}/tr">&#9998; {{ t('tr_edit') }}</a></p>{% endif %}</div></div></div>
+{%- endmacro %}

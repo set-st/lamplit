@@ -1,0 +1,9 @@
+{# A person (pages/persons.py p_person): photo, dates, biography, then their filmography as a catalogue (catalog/list.html,
+   pages/catalog.py cat_data) with their role on each card. #}
+{% extends 'base.html' %}
+{% import 'parts/common.html' as common %}
+{% import 'persons/macros.html' as pm %}
+{% block body %}
+{{ common.cat_tabs('people') }}<div class="crumbs"><a href="{{ P }}people">{{ t('people') }}</a> /</div>{{ common.msg_line(msg) }}<div class="pad">{{ pm.hero(hero) }}</div>
+{% include 'catalog/list.html' %}
+{% endblock %}

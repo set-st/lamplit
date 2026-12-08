@@ -2,6 +2,7 @@
 {% extends 'base.html' %}
 {% block body %}
 {% import 'parts/cards.html' as cards %}
+{% import 'watch/macros.html' as wm %}
 <div class="crumbs"><a href="{{ P }}catalog?k=tv">{{ t('catalog') }}</a> / <b>{{ it.title }}</b></div>{{ cards.grid(dirs) }}
-{{- meta_html|safe }}{# the description, still made in Python (pages/watch.py meta_block) #}
+{{- wm.meta_block(meta) }}
 {% endblock %}

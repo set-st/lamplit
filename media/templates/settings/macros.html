@@ -1,12 +1,5 @@
 {# The settings area's pieces (pages/settings.py computes their values). #}
 
-{# a choice that saves itself: opts [(value, label)], cur: the value now #}
-{% macro sel(name, opts, cur) %}
-<select class="btn" name="{{ name }}" onchange="this.form.submit()">
-{%- for v, l in opts %}<option value="{{ v }}"{% if cur == v %} selected{% endif %}>{{ l }}</option>{% endfor -%}
-</select>
-{%- endmacro %}
-
 {# a button posting to api/nometa (a: add|del, path) #}
 {% macro nm_form(a, path, label, cls='btn') %}
 <form method="post" action="{{ P }}api/nometa" style="display:inline"><input type="hidden" name="a" value="{{ a }}"><input type="hidden" name="path" value="{{ path }}">

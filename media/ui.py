@@ -1,15 +1,10 @@
 """Shared UI state and helpers: formatting, the settings cookie, profiles (Store, db) and the request's profile, the page frame, cards and grids."""
 import json, os, random, re, threading, time, urllib.parse
-from markupsafe import Markup
 import lib, meta, play, seasons, web
 from texts import LANGS, T
 
 
 P = '/movies/'
-
-
-def esc(x):
-    return str(x if x is not None else '').replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
 
 
 def fmt_dur(sec):
@@ -204,10 +199,6 @@ def avatar_data(uid, size=30):
             'bd': bday_today(uid), 'hat': (int(size * .2), int(size * .42), int(size * .3), int(size * .5 - size * .2))}
 
 
-def avatar(uid, size=30):
-    return common_macros().avatar(avatar_data(uid, size))
-
-
 # ================================================================ HTML
 ICON = {
     'home': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>',
@@ -226,15 +217,11 @@ web.env.globals.update(t=lambda k: T(REQ.s, k), icon=ICON)     # REQ.s: the sett
 
 
 def card_macros():
-    """parts/cards.html, parts/common.html: their macros, for Python code that still builds HTML."""
+    """parts/cards.html's macros, for the parts of pages sent alone (the next cards of a grid)."""
     return web.macros('parts/cards.html')
 
 
-def common_macros():
-    return web.macros('parts/common.html')
-
-
-def frame(s, title, active='', data=None, scripts=''):
+def frame(s, title, active='', data=None):
     """What templates/base.html shows around a page's body: the header, the page's data for the scripts."""
     d = {'P': P}
     d.update(data or {})
@@ -251,21 +238,12 @@ def frame(s, title, active='', data=None, scripts=''):
             'label': T(s, 'files_nav' if k == 'files' else k)} for k in ('catalog', 'files', 'settings')]
     return dict(lg=s['lg'], title=title, theme_css=seasons.css(th), back=active != 'home', ph=ph, night=night, sq=d.get('sq', ''),
                 nav=nav, busy=len(play.activity()) + (1 if lib.busy() else 0), me=avatar_data(REQ.uid),
-                data_json=json.dumps(d, ensure_ascii=False).replace('</', '<\\/'), scripts=scripts)
+                data_json=json.dumps(d, ensure_ascii=False).replace('</', '<\\/'))
 
 
-def page(s, title, body, active='', data=None, scripts=''):
-    """A whole page (templates/base.html) around a body made as HTML (the pages not moved to templates yet)."""
-    return web.render('base.html', body=body, **frame(s, title, active, data, scripts))
-
-
-def page_t(s, title, template, active='', data=None, scripts='', **ctx):
+def page_t(s, title, template, active='', data=None, **ctx):
     """A whole page from a page template (one extending base.html), with the values ctx."""
-    return web.render(template, **frame(s, title, active, data, scripts), **ctx)
-
-
-def thumb_img(f, cls=''):
-    return card_macros().thumb_img(f, cls)
+    return web.render(template, **frame(s, title, active, data), **ctx)
 
 
 def res_label(f):
@@ -298,10 +276,6 @@ def file_card_data(s, f, sub='', whole=False):
             'ep': lib.episode(f['name']), 'res': res_label(f), 'dur': fmt_dur(f['dur']) if f['dur'] else '',
             'pct': int(100 * pos['p'] / f['dur']) if pos.get('p') and f['dur'] and not watched else 0,
             'nv': len(meta.versions(f['id'])), 'title': meta.display_title(f) if whole else part_title(s, f), 'sub': sub}
-
-
-def file_card(s, f, sub='', sub_html=None, whole=False):
-    return card_macros().file_card(file_card_data(s, f, sub, whole), None if sub_html is None else Markup(sub_html))
 
 
 FAN = 4          # defaults of a profile's folder fan: posters at most, degrees between the outer cards
@@ -350,11 +324,6 @@ def poster_stack_data(rows):
     return {'mode': 'fan', 'imgs': [{'src': u, 'left': 4 + k * span / (n - 1), 'deg': (k / (n - 1) - 0.5) * fan_deg} for k, u in enumerate(urls)]}
 
 
-def poster_stack(rows):
-    st = poster_stack_data(rows)
-    return card_macros().poster_stack(st) if st else ''
-
-
 def dir_card_data(s, d, title=None, sub=None, over='', href=None, rows=None):
     """A folder's card (parts/cards.html dir_card): frames of its videos, the posters of what it holds. sub: the caption
     (by default how many files and watched), over: the URL of a poster over the frames when it has no posters of its own,
@@ -371,17 +340,8 @@ def dir_card_data(s, d, title=None, sub=None, over='', href=None, rows=None):
             'stack': st, 'over': over, 'icon': 'folder'}
 
 
-def dir_card(s, d, title=None, sub=None, over='', href=None, rows=None):
-    return card_macros().dir_card(dir_card_data(s, d, title, sub, over, href, rows))
-
-
 def like_prefix(p):
     return p.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '/%'
-
-
-def grid(s, cards, cls='grid'):
-    """Cards made as HTML (or card dicts) in a grid; nothing: "nothing here"."""
-    return card_macros().grid([c if isinstance(c, dict) else Markup(c) for c in cards], cls)
 
 
 def scanning(s):
@@ -396,10 +356,6 @@ def crumb_links(s, path, last_link=False):
     links += [{'href': P + 'd/' + urllib.parse.quote('/'.join(parts[:k + 1])), 'label': lib.dir_title(parts[k])}
               for k in range(len(parts) - (0 if last_link else 1))]
     return links, None if last_link and parts else (lib.dir_title(parts[-1]) if parts else '')
-
-
-def crumbs(s, path, last_link=False):
-    return common_macros().crumbs(*crumb_links(s, path, last_link))
 
 
 def art_url(kind, pth):
@@ -447,11 +403,6 @@ def item_card_data(s, it, files, lead=None):
     if it['kind'] == 'tv':
         sub.insert(0, it['title'])
     return file_card_data(s, f, ' · '.join(sub), whole=True)   # the movie as a whole: its parts are counted below the title
-
-
-def item_card(s, it, files, lead=None):
-    c = item_card_data(s, it, files, lead)
-    return card_macros().card(c) if c else ''
 
 
 def series_dirs(it):
@@ -505,14 +456,6 @@ def cat_filter(s, qs, its, sdef='title'):
     else:
         out = sorted(out, key=lambda x: lib.natkey(x['title']))
     return out, fl
-
-
-def cat_tabs(s, on):
-    return common_macros().cat_tabs(on)
-
-
-def msg_line(qs):
-    return common_macros().msg_line(qs.get('msg'))
 
 
 class R(Exception):

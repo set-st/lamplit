@@ -4,6 +4,7 @@
 {% extends 'base.html' %}
 {% import 'parts/common.html' as common %}
 {% import 'watch/macros.html' as wm %}
+{% import 'collections/macros.html' as cm %}
 {% block body %}
 <div id="wt"><div id="pw"><video id="v" controls preload="none" webkit-playsinline playsinline poster="{{ poster }}"></video>
 {#- #}<div id="pmsg"></div><div id="pwait"></div><div id="pres"></div><a id="pbig" href="#"><i></i></a></div>{{ common.crumbs(links, last) }}<h1>{{ title }}</h1>
@@ -24,7 +25,7 @@
 {#- #}<a class="btn" href="#" id="thpick">{{ t('th_pick') }}</a><a class="btn rth" href="#" data-m="here">{{ t('th_here') }}</a>
 {#- #}<a class="btn" href="{{ P }}edit/{{ f.id }}">&#9998; {{ t('edit_meta') }}</a>
 {%- if meta %}<a class="btn" href="#" id="cbtn" onclick="var x=document.getElementById('cfrm');x.style.display=x.style.display=='none'?'block':'none';return false">+ {{ t('coll_add') }}</a>{% endif -%}
-</div>{{ coll_form|safe }}{# still made in Python (pages/collections.py coll_form) #}{{ wm.files_info(info) }}</div>
+</div>{{ cm.coll_form(coll) }}{{ wm.files_info(info) }}</div>
 {% endblock %}
 {% block scripts %}<script src="{{ static('player.js') }}"></script>{% raw %}<script>(function(){var b=M$.$('wbtn');if(b)b.onclick=function(e){e.preventDefault();var w=b.getAttribute('data-w');
 M$.xhr('POST',D.P+'api/watched',M$.enc({id:D.id,w:w,d:Math.floor(D.dur||0)}),function(){location.reload()})};

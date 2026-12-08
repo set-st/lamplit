@@ -1,0 +1,23 @@
+{# A collection's editor (pages/collections.py p_coll, ?e=1): name and kind, TMDB, deleting; adding by a title or a TMDB
+   keyword (?q=, ?kq=); its entries and the members whose files are gone, each with a button to remove it. #}
+{% extends 'base.html' %}
+{% import 'collections/macros.html' as cm %}
+{% block body %}
+{% include 'collections/head.html' %}
+{#- #}<form class="flt" method="post" action="{{ P }}api/coll"><input type="hidden" name="a" value="upd"><input type="hidden" name="c" value="{{ c.id }}">
+{#- #}<input type="hidden" name="back" value="{{ cf.back }}"><input type="text" name="name" value="{{ c.name }}" maxlength="80"> {{ cm.kind_sel(kinds, c.kind) }}<button class="btn">{{ t('save') }}</button></form>
+{#- #}<div class="tools pad ctl"><a class="btn red" href="{{ here }}">{{ t('done') }}</a>{% if tmdb %}{{ cm.cform(cf, 'tmdb', t('coll_tmdb')) }}{% endif %}
+{{- cm.cform(cf, 'del', t('delete'), confirm_q=t('coll_del_q')) }}</div>
+{{- cm.find_form(here, 'q', q, t('coll_find')) }}
+{%- if found is not none %}{% if found %}<div class="clist">{% for r in found %}{% call cm.coll_row(r) %}{{ cm.cform(cf, 'add', '+ ' ~ t('add'), r.key) }}{% endcall %}{% endfor %}</div>
+{%- else %}<p class="pad muted">{{ t('nores') }}</p>{% endif %}{% endif %}
+{%- if has_kw %}{{ cm.find_form(here, 'kq', kq, t('kw_find')) }}
+{%- if kws is not none %}{% for e in kws %}<div class="kwh"><b>{{ e.name }}</b> <span class="muted">· {{ t('kw_n')|format(e.n) }}</span> {# #}
+{%- if e.rows|length > 1 %}{{ cm.cform(cf, 'kw_add', '+ ' ~ t('kw_add_all')|format(e.rows|length), e.kw|string) }}{% endif %}</div>
+{#- #}<div class="clist">{% for r in e.rows %}{% call cm.coll_row(r) %}{{ cm.cform(cf, 'add', '+ ' ~ t('add'), r.key) }}{% endcall %}{% endfor %}</div>
+{%- else %}<p class="pad muted">{{ t('nores') }}</p>{% endfor %}{% endif %}{% endif %}
+<h2>{{ t('coll_in_it') }}</h2>
+{%- if rows %}<div class="clist">{% for r in rows %}{% call cm.coll_row(r) %}{{ cm.cform(cf, 'rm', t('coll_rm'), r.key) }}{% endcall %}{% endfor %}</div>
+{%- elif not gone %}<p class="pad muted">{{ t('empty') }}</p>{% endif %}
+{{- cm.gone_rows(cf, gone) }}
+{% endblock %}

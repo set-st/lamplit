@@ -39,10 +39,11 @@
 </a><a class="t" href="{{ P }}watch/{{ c.f['id'] }}">{{ c.title }}</a><small>{{ c.sub if sub is none else sub }}</small></div>
 {%- endmacro %}
 
-{# a folder, a series or a collection #}
+{# a folder, a series or a collection (pages/collections.py coll_card_data: c.gone, how many of its entries are gone) #}
 {% macro dir_card(c) %}
 <div class="card"><a class="th" href="{{ c.url }}">{{ frames(c.imgs) }}{{ poster_stack(c.stack) if c.stack else poster(c.over) -}}
-<span class="fic">{{ icon[c.icon]|safe }}</span></a><a class="t" href="{{ c.url }}">{{ c.title }}</a><small>{{ c.sub }}</small></div>
+<span class="fic">{{ icon[c.icon]|safe }}</span></a><a class="t" href="{{ c.url }}">{{ c.title }}</a><small>{{ c.sub }}
+{%- if c.gone %} · <span class="gonen">&#9888; {{ t('coll_gone_n')|format(c.gone) }}</span>{% endif %}</small></div>
 {%- endmacro %}
 
 {# a card of any kind; HTML from Python code not moved to templates yet passes as it is #}

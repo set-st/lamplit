@@ -1,5 +1,5 @@
 {# Every page: the header (back, logo, search, navigation, activity, profile), the page's body, the shared scripts.
-   Page templates extend it and fill the block body; pages made in Python pass it as HTML (body). #}
+   Page templates extend it and fill the blocks body and (their own scripts) scripts. #}
 {% import 'parts/common.html' as common %}
 <!DOCTYPE html><html lang="{{ lg }}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -25,8 +25,8 @@ if(/(iPad|iPhone|iPod).* OS [5-9]_|(iPad|iPhone|iPod).* OS 10_/.test(navigator.u
 <span id="nav">{% for n in nav %}<a href="{{ n.href }}" class="{{ 'on' if n.on else '' }}"><i>{{ n.icon|safe }}</i><span>{{ n.label }}</span></a>{% endfor %}</span>
 <a id="act" href="#" class="{{ '' if busy else 'off' }}" title="{{ t('act') }}">{{ icon.act|safe }}</a><a id="who" href="{{ P }}who">{{ common.avatar(me) }}</a>
 </div>
-{% block body %}{{ body|safe }}{% endblock %}
+{% block body %}{% endblock %}
 <script>window.D={{ data_json|safe }};</script>
 <script src="{{ static('app.js') }}"></script>
-{% block scripts %}{{ scripts|safe }}{% endblock %}{# a page's own scripts: from Python (scripts) or the page template #}
+{% block scripts %}{% endblock %}{# a page's own scripts #}
 </body></html>

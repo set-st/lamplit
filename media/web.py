@@ -1,21 +1,21 @@
 """HTML pieces shared by every page: the Jinja2 environment (templates/), and the static files (static/: styles and
 scripts, served under a content-hash URL, cached for a year, gzipped for browsers that ask).
 
-How the HTML is made (pages move here from Python string building one area at a time):
+How the HTML is made (every page comes from templates; Python builds no page markup):
 - templates/base.html is the frame (header, page data, scripts). A page template extends it and fills its body:
   {% extends 'base.html' %}{% block body %}...{% endblock %}; Python renders it with ui.page_t(s, title, 'area/name.html',
-  active, data, scripts, **values). Pages not moved yet still pass their body as HTML to ui.page().
-  A page's own inline scripts go verbatim into {% block scripts %}{% raw %}...{% endraw %}{% endblock %} (after app.js).
-- One folder per area for its pages (catalog/, files/, ...); an area's own macros go to <area>/macros.html.
-  parts/*.html hold the macros shared by the pages: parts/cards.html (thumbnails, file/folder cards, grids),
-  parts/common.html (tabs, crumbs, the avatar, the "more" button, notes).
+  active, data, **values). A page's own inline scripts go verbatim into
+  {% block scripts %}{% raw %}...{% endraw %}{% endblock %} (after app.js).
+- One folder per area for its pages (catalog/, files/, collections/, persons/, ...); an area's own macros go to
+  <area>/macros.html. parts/*.html hold the macros shared by the pages: parts/cards.html (thumbnails, file/folder/
+  collection cards, grids, the "more" button), parts/common.html (tabs, crumbs, choices, messages, notes, the avatar).
 - Globals in every template and macro: t(key) (the text in the visitor's language, by ui.REQ.s, set for every request),
   icon (the SVG icons), P (the URL prefix), static(name) (a static file's URL).
 - Python computes (queries, sorting, which poster, percentages) and passes plain values, dicts and rows; templates make
-  the markup. Autoescape is on: never pass pre-escaped text. |safe only for trusted HTML: icons, the JSON blob, texts
-  holding markup, and HTML still made by Python helpers not moved yet.
-- Python code that still builds strings calls the macros through thin wrappers in ui.py (file_card, grid, ...), which
-  return Markup (macros(name).macro(...)). Careful there: str + Markup escapes the str; use % or str() to join them.
+  the markup. Autoescape is on: never pass pre-escaped text. |safe only for trusted HTML: icons, the JSON blob, the
+  theme's CSS, texts holding markup (t('find_btn')|safe).
+- Parts of pages sent alone (the next cards of a grid, the activity list, the transcoding block) come from a macro:
+  web.macros(name).macro(...) returns Markup. Careful when joining it with text: str + Markup escapes the str.
 """
 import gzip, hashlib, os
 import jinja2

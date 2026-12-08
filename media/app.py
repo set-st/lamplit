@@ -1,10 +1,11 @@
 """Local movie and TV library for any browser (down to iOS 8 Safari): folders with preview frames,
 direct play when the browser can, on-demand HLS transcoding otherwise, and "open in an external player"."""
 import gzip, json, os, re, signal, threading, time, urllib.parse
+from markupsafe import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import colls, lib, meta, people, play, web
 from texts import T
-from ui import P, esc, settings, settings_cookie, db, REQ, pick_user, POS, FAN, FAN_DEG, PREFS, R, settings_valid
+from ui import P, settings, settings_cookie, db, REQ, pick_user, POS, FAN, FAN_DEG, PREFS, R, settings_valid
 from pages.files import p_files, trs_block, p_new, p_dir
 from pages.collections import p_colls, p_colls_find, p_coll
 from pages.watch import share_thumb, ensure_probed, p_watch
@@ -82,7 +83,7 @@ class H(BaseHTTPRequestHandler):
             import traceback
             traceback.print_exc()
             try:
-                self.send(500, 'error: %s' % esc(e))
+                self.send(500, 'error: %s' % escape(e))
             except Exception:
                 pass
 
@@ -362,7 +363,7 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:
             import traceback
             traceback.print_exc()
-            self.send(500, 'error: %s' % esc(e))
+            self.send(500, 'error: %s' % escape(e))
 
     def post(self, p, f):
         s = settings(self)

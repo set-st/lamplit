@@ -1,0 +1,10 @@
+{# Finding franchises and themes on TMDB among the described movies, the import of a TMDB list (pages/collections.py
+   p_colls_find). #}
+{% extends 'base.html' %}
+{% import 'parts/common.html' as common %}
+{% import 'collections/macros.html' as cm %}
+{% block body %}
+{{ common.cat_tabs('colls') }}<div class="crumbs"><a href="{{ P }}colls">{{ t('colls') }}</a> / <b>{{ t('find_h') }}</b></div>{{ common.msg_line(msg) }}
+{%- if not key %}<p class="tbox muted pad">{{ t('tmdb_nokey') }} <a href="{{ P }}settings">{{ t('settings') }}</a></p>
+{%- else %}{{ cm.suggest(sg) }}{{ cm.themes(th) }}{% endif %}
+{% endblock %}

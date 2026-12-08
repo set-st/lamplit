@@ -1,0 +1,13 @@
+{# The collections (pages/collections.py p_colls): a new one, the finder, the collections by kind as cards. #}
+{% extends 'base.html' %}
+{% import 'parts/cards.html' as cards %}
+{% import 'parts/common.html' as common %}
+{% import 'collections/macros.html' as cm %}
+{% block body %}
+{{ common.cat_tabs('colls') }}{{ common.msg_line(msg) }}
+{#- #}<form class="flt" method="post" action="{{ P }}api/coll"><input type="hidden" name="a" value="new">
+{#- #}<input type="text" name="name" placeholder="{{ t('coll_new') }}" maxlength="80"> {{ cm.kind_sel(kinds, 'franchise') }}<button class="btn">{{ t('coll_create') }}</button></form>
+{#- #}<div class="tools pad" style="margin:0"><a class="btn" href="{{ P }}colls/find">{{ t('find_btn')|safe }}</a></div>
+{%- for k, cs in groups %}<h2>{{ t('colls_' + k) }}</h2>{{ cards.grid(cs) }}
+{%- else %}<p class="pad muted">{{ t('coll_none') }}</p>{% endfor %}
+{% endblock %}

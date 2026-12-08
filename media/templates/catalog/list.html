@@ -1,12 +1,8 @@
-{# The catalogue's filters and results (pages/catalog.py cat_data): included by the catalogue pages, rendered alone for
-   the pages made in Python. #}
+{# The catalogue's filters and results (pages/catalog.py cat_data): included by the catalogue pages and a person's page
+   (persons/person.html). #}
 {% import 'parts/cards.html' as cards %}
-{% macro select(name, opts, cur) %}
-<select class="btn" name="{{ name }}" onchange="this.form.submit()">
-{%- for v, l in opts %}<option value="{{ v }}"{% if v == cur %} selected{% endif %}>{{ l }}</option>{% endfor -%}
-</select>
-{%- endmacro %}
-<form class="flt" method="get" action="{{ P }}{{ base }}"><input type="text" name="q" value="{{ q }}" placeholder="{{ t('c_find') }}"> {% for name, opts, cur in sels %}{{ select(name, opts, cur) }}{% endfor %}
+{% import 'parts/common.html' as common %}
+<form class="flt" method="get" action="{{ P }}{{ base }}"><input type="text" name="q" value="{{ q }}" placeholder="{{ t('c_find') }}"> {% for name, opts, cur in sels %}{{ common.sel(name, opts, cur) }}{% endfor %}
 {% if person %}<input type="hidden" name="p" value="{{ person.id }}">
 {%- if person.name %}<span class="fchip">{{ person.name }}<a href="{{ person.drop }}">&times;</a></span>{% endif %}{% endif %}
 <button class="btn">{{ icon.search|safe }}</button>{% if keep %} <a class="btn" href="{{ P }}{{ base }}">{{ t('c_reset') }}</a>{% endif %}</form>

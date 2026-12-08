@@ -1,9 +1,9 @@
 """The watch page: the player, versions, files info, the description block, siblings, shared previews."""
 import json, os, shutil, urllib.parse
-import colls, lib, meta, people, play, web
+import colls, lib, meta, people, play
 from texts import T
 from ui import P, fmt_dur, human_size, ago, POS, page_t, res_label, part_title, crumb_links, art_url
-from pages.collections import coll_form
+from pages.collections import coll_form_data
 
 
 def share_thumb(i):
@@ -138,11 +138,6 @@ def meta_block_data(s, f):
             'cast': [{'id': c['id'], 'name': c['name'], 'role': tr.get(c['role'], c['role']) if c['role'] else ''} for c in cast]}
 
 
-def meta_block(s, f):
-    """The description block as HTML, for the pages that still build theirs in Python."""
-    return web.macros('watch/macros.html').meta_block(meta_block_data(s, f))
-
-
 def file_line(f):
     """Size, length, picture and sound of a file, one line."""
     return ' · '.join(x for x in (human_size(f['size']), fmt_dur(f['dur']) if f['dur'] else '',
@@ -202,4 +197,4 @@ def p_watch(h, s, i, qs):
                   links=links, last=last, versions=version_data(s, f), qs=qsl,
                   audio=[{'i': x['i'], 'on': x['i'] == a0, 'label': lbl(x)} for x in audio] if len(audio) > 1 else [], subs=sopts,
                   fname=urllib.parse.quote(f['name']), msg=qs.get('msg') or '', meta=meta_block_data(s, f), prev=prev, next=nxt,
-                  autoplay=s['ap'] == '1', watched=bool(pos.get('w')), coll_form=coll_form(s, f), info=files_info_data(s, f, pos))
+                  autoplay=s['ap'] == '1', watched=bool(pos.get('w')), coll=coll_form_data(s, f), info=files_info_data(s, f, pos))

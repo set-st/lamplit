@@ -1,11 +1,11 @@
 """The catalogue pages: the start page with continue watching and shelves, catalogue, series, genres, years, search."""
 import os, urllib.parse
-import colls, lib, meta, web
+import colls, lib, meta
 from texts import T
-from ui import P, ago, theme_of, POS, page_t, file_card_data, dir_card_data, scanning, cat_url, item_card_data, series_dirs, cat_filter, cat_tabs, \
+from ui import P, ago, theme_of, POS, page_t, file_card_data, dir_card_data, scanning, cat_url, item_card_data, series_dirs, cat_filter, \
     card_macros, R
 from pages.collections import coll_items
-from pages.watch import meta_block
+from pages.watch import meta_block_data
 
 
 def continue_row(s):
@@ -92,7 +92,7 @@ def p_series(h, s, qs):
         if d:
             cards.append(dir_card_data(s, d))
     f = lib.q1('SELECT * FROM files WHERE id=?', (it['fids'][0],))
-    return page_t(s, it['title'], 'catalog/series.html', 'catalog', it=it, dirs=cards, meta_html=meta_block(s, f) if f else '')
+    return page_t(s, it['title'], 'catalog/series.html', 'catalog', it=it, dirs=cards, meta=meta_block_data(s, f) if f else None)
 
 
 def cat_data(s, qs, base='catalog', fixed=None, sdef='title', lead=None):
@@ -146,14 +146,6 @@ def cat_data(s, qs, base='catalog', fixed=None, sdef='title', lead=None):
 def cat_frag(c):
     """The next page of the catalogue: its cards and the next "more" button."""
     return card_macros().cards_more(c['results'], c['more_url'])
-
-
-def p_catalog(h, s, qs, base='catalog', fixed=None, head='', sdef='title', lead=None):
-    """The catalogue's body as HTML after head (the catalogue tabs by default), for pages made in Python (a person's)."""
-    c = cat_data(s, qs, base, fixed, sdef, lead)
-    if qs.get('frag'):
-        return cat_frag(c)
-    return '%s%s' % (head or cat_tabs(s, 'catalog'), web.render('catalog/list.html', **c))
 
 
 def p_catalog_page(h, s, qs, base='catalog'):

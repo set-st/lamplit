@@ -1,0 +1,11 @@
+{# One collection (pages/collections.py p_coll): its entries as cards, the members whose files are gone. #}
+{% extends 'base.html' %}
+{% import 'parts/cards.html' as cards %}
+{% import 'collections/macros.html' as cm %}
+{% block body %}
+{% include 'collections/head.html' %}
+{#- #}<div class="tools pad"><a class="btn" href="{{ here }}?e=1">&#9998; {{ t('coll_edit') }}</a></div>
+{%- if entries %}<div class="grid">{% for x in entries %}{{ cards.card(x) }}{% endfor %}</div>
+{%- elif not gone %}<p class="pad muted">{{ t('coll_empty') }}</p>{% endif %}
+{{- cm.gone_rows(cf, gone) }}
+{% endblock %}

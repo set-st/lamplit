@@ -1,0 +1,11 @@
+{# Everyone in the credits of the catalogue (pages/persons.py p_people): search by name, role, sorting; photo cards loaded
+   a page at a time ("Show more", persons/macros.html cards_more). #}
+{% extends 'base.html' %}
+{% import 'parts/common.html' as common %}
+{% import 'persons/macros.html' as pm %}
+{% block body %}
+{{ common.cat_tabs('people') }}<form class="flt psrch" method="get" action="{{ P }}people"><input type="search" name="q" value="{{ q }}" placeholder="{{ t('ppl_find') }}" autocomplete="off">
+{#- #}<span>{{ common.sel('r', (('', t('r_any')), ('cast', t('r_cast')), ('dir', t('r_dir'))), r) }}{{ common.sel('s', (('count', t('s_count')), ('name', t('s_name'))), srt) }}<button class="btn">{{ icon.search|safe }}</button></span></form>
+{#- #}<p class="pad muted" style="margin:4px 0">{{ t('c_found')|format(found) }}{% if fill.running %} · {{ t('ppl_fill')|format(fill.done, fill.total) }}{% endif %}</p>
+{%- if ppl %}<div class="grid">{{ pm.cards_more(ppl, more_url) }}</div>{% else %}<p class="pad muted">{{ t('nores') }}</p>{% endif %}
+{% endblock %}

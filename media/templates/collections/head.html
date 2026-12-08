@@ -1,0 +1,4 @@
+{# The top of a collection's page and its editor: the tabs, where it is, its kind and size, a message. #}
+{% import 'parts/common.html' as common %}
+{{ common.cat_tabs('colls') }}<div class="crumbs"><a href="{{ P }}colls">{{ t('colls') }}</a> / <b>{{ c.name }}</b><span class="muted">{{ t('k_' + c.kind) }} · {{ t('coll_n')|format(n) }}</span></div>
+{{- common.msg_line(msg) }}

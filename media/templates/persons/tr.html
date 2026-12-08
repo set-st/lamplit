@@ -1,0 +1,13 @@
+{# Correcting the translations shown on a person's page (pages/persons.py p_person_tr): their character names and the
+   biography. Text inside textarea and the pre-wrap paragraph is kept exactly. #}
+{% extends 'base.html' %}
+{% import 'parts/common.html' as common %}
+{% block body %}
+{{ common.cat_tabs('people') }}<div class="crumbs"><a href="{{ P }}people">{{ t('people') }}</a> / <a href="{{ P }}person/{{ pid }}">{{ name }}</a> / <b>{{ t('tr_edit') }}</b></div>
+{#- #}<form class="ed" method="post" action="{{ P }}api/person_tr"><input type="hidden" name="pid" value="{{ pid }}">
+{%- if roles %}<label>{{ t('tr_roles') }}</label><p class="muted" style="font-size:12.5px;margin:0 0 6px">{{ t('tr_roles_help') }}</p>
+{%- for n, v in roles %}<div class="trr"><span class="muted">{{ n }}</span><input type="hidden" name="src{{ loop.index0 }}" value="{{ n }}"><input type="text" name="tr{{ loop.index0 }}" value="{{ v }}"></div>{% endfor %}{% endif %}
+{%- if bio %}<label>{{ t('tr_bio') }}</label><textarea name="bio" rows="12">{{ bio.tr }}</textarea><p class="muted" style="font-size:12.5px">{{ t('tr_bio_help') }}</p>
+{#- #}<details><summary class="muted">{{ t('bio_orig') }}</summary><p class="muted" style="white-space:pre-wrap">{{ bio.orig }}</p></details>{% endif %}
+{#- #}<p style="margin-top:14px"><button class="btn red">{{ t('save') }}</button> <a class="btn" href="{{ P }}person/{{ pid }}">{{ t('cancel') }}</a></p></form>
+{% endblock %}
