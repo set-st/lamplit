@@ -79,8 +79,13 @@ def norm(s):
     return s.strip(' .-')
 
 
+LOOKALIKE = str.maketrans('aceiopxykmthb', 'асеіорхукмтнь')
+
+
 def artist_key(name):
     n = norm(name)
+    if re.search('[а-яіїєґ]', n):           # Cyrillic names typed with some Latin letters ("Скрябiн")
+        n = n.translate(LOOKALIKE)
     n = re.sub(r'^the ', '', n)
     return re.sub(r'[^\w]+', '', n) or n
 
@@ -418,9 +423,9 @@ def _write(batch):
 
 
 def clean_album(t):
-    """Release details some rips put into the album tag ("Back In Black [1997, Albert, 7243 8 23766 2 0]") are dropped."""
+    """Release details some rips put into the album tag ("Back In Black [1997, Albert, 7243 8 23766 2 0]", "Hardwired [BLCKND031-2D]") are dropped."""
     t = (t or '').strip()
-    return re.sub(r'\s*\[[^\]]*,[^\]]*\]\s*$', '', t) or t
+    return re.sub(r'\s*\[[^\]]*(?:,|\d{3})[^\]]*\]\s*$', '', t) or t
 
 
 def group():

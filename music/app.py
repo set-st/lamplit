@@ -52,7 +52,7 @@ def fmt_total(sec):
     return '%d:%02d:%02d' % (sec // 3600, sec // 60 % 60, sec % 60) if sec >= 3600 else '%d:%02d' % (sec // 60, sec % 60)
 
 
-ENV.filters.update(dur=fmt_dur, total=fmt_total)
+ENV.filters.update(dur=fmt_dur, total=fmt_total, alb=lambda t: lib.clean_album(t))
 
 
 def page(name, title, nav, **ctx):
@@ -69,7 +69,7 @@ def tjson(rows):
     out = []
     for r in rows:
         ext = os.path.splitext(r['path'])[1].lower()
-        out.append({'i': r['id'], 't': r['title'], 'a': r['artist'], 'r': r['artist_id'] or '', 'l': r['album'],
+        out.append({'i': r['id'], 't': r['title'], 'a': r['artist'], 'r': r['artist_id'] or '', 'l': lib.clean_album(r['album']),
                     'b': r['album_id'] or '', 'd': int(r['dur'] or 0),
                     'x': 0 if ext in NATIVE and r['codec'] != 'alac' else (1 if ext in ('.flac', '.ogg', '.oga', '.opus', '.wav') else 2)})
     return out

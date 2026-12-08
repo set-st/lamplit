@@ -44,7 +44,7 @@
 {% if discs and r.disc != ns.disc %}{% set ns.disc = r.disc %}<div class="disc">{{ t('disc') }} {{ r.disc or 1 }}</div>{% endif %}
 <div class="tr" data-i="{{ loop.index0 }}" data-id="{{ r.id }}">
 {% if numbers %}<span class="no">{{ r.track or loop.index }}</span>{% elif covers is not none %}<span class="tc">{% if r.album_id in covers %}<img src="{{ P }}art/al/{{ r.album_id }}_s.jpg" alt="">{% else %}<span class="ph h{{ ((r.album_id or '00')[:2]|int(0, 16)) % 6 }}">{{ ic('note') }}</span>{% endif %}</span>{% endif %}
-<span class="tt"><b>{{ r.title }}</b>{% if show_artist or show_album %}<span>{% if show_artist %}{{ r.artist }}{% endif %}{% if show_artist and show_album and r.album %} · {% endif %}{% if show_album %}{{ r.album }}{% endif %}</span>{% endif %}</span>
+<span class="tt"><b>{{ r.title }}</b>{% if show_artist or show_album %}<span>{% if show_artist %}{{ r.artist }}{% endif %}{% if show_artist and show_album and r.album %} · {% endif %}{% if show_album %}{{ r.album|alb }}{% endif %}</span>{% endif %}</span>
 <span class="du">{{ r.dur|dur }}</span><a class="mo" href="#">{{ ic('more') }}</a></div>
 {% endfor %}
 </div>
