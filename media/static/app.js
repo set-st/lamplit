@@ -97,7 +97,8 @@ if(act){act.addEventListener('click',function(e){e.preventDefault();e.stopPropag
 function more(a){if(a.getAttribute('data-busy'))return;a.setAttribute('data-busy','1');
  var w=a.parentNode,txt=a.innerHTML;a.innerHTML='…';xhr('GET',a.getAttribute('data-u'),null,function(s,t){
   if(s!=200){a.innerHTML='!';setTimeout(function(){a.innerHTML=txt;a.removeAttribute('data-busy')},3000);if(io)io.unobserve(a);return}
-  var d=document.createElement('div');d.innerHTML=t;var g=w.parentNode;while(d.firstChild)g.insertBefore(d.firstChild,w);g.removeChild(w);waitThumbs();watchMore()})}
+  var d=document.createElement('div');d.innerHTML=t;var g=w.parentNode;while(d.firstChild)g.insertBefore(d.firstChild,w);g.removeChild(w);
+  g.setAttribute('data-grown','1');waitThumbs();watchMore();keepSpot(true)})}
 document.addEventListener('click',function(e){var a=closest(e.target,'more');if(!a)return;e.preventDefault();more(a)},false);
 /* current browsers and the Android app: the next cards come by themselves a screen before the end of the list (the
    button stays for a failed load); old iPads (no IntersectionObserver, or iOS 10 and older) keep pressing the button */
@@ -107,6 +108,22 @@ if(window.IntersectionObserver&&!/(^|\s)old(\s|$)/.test(document.documentElement
   {rootMargin:'0px 0px 1000px 0px'});
 function watchMore(){if(!io)return;var b=document.querySelectorAll('a.more[data-u]');for(var i=0;i<b.length;i++)if(!b[i].getAttribute('data-busy'))io.observe(b[i])}
 watchMore();
+/* "Back" to a long list returns to the same place: the history entry keeps the scroll position, and the session keeps
+   the tiles loaded with "Show more" (they are put back before scrolling); a new visit by a link starts at the top */
+function spotId(){var st=history.state||{};return st.sid||('s'+(+new Date())+Math.floor(Math.random()*1e6))}
+function keepSpot(grids){if(!history.replaceState)return;var sid=spotId();
+ try{if(grids){var gs=document.querySelectorAll('.grid'),out=[];
+   for(var i=0;i<gs.length;i++)if(gs[i].getAttribute('data-grown'))out.push([i,gs[i].innerHTML]);
+   sessionStorage.setItem('spot:'+sid,JSON.stringify(out))}}catch(e){}
+ try{history.replaceState({sid:sid,y:window.pageYOffset||0},'')}catch(e){}}
+var spotT=null;
+window.addEventListener('scroll',function(){clearTimeout(spotT);spotT=setTimeout(function(){keepSpot(false)},250)},false);
+(function(){var st=history.state;if(!st||!st.sid)return;
+ if('scrollRestoration' in history)history.scrollRestoration='manual';
+ try{var gs=JSON.parse(sessionStorage.getItem('spot:'+st.sid)||'[]'),all=document.querySelectorAll('.grid');
+  for(var i=0;i<gs.length;i++){var g=all[gs[i][0]];if(g){g.innerHTML=gs[i][1];g.setAttribute('data-grown','1')}}
+  if(gs.length){waitThumbs();watchMore()}}catch(e){}
+ var y=st.y||0;window.scrollTo(0,y);setTimeout(function(){window.scrollTo(0,y)},60)})();
 /* previews that are still being made: reload them when ready */
 var pend=[],chkT=null;
 function waitThumbs(){pend=document.querySelectorAll('img[data-wait]');if(pend.length&&!chkT){tries=0;chk()}}

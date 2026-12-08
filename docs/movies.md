@@ -480,7 +480,9 @@ video in one profile at once overwrite each other's position (the last save wins
 with its positions: the posters on folder cards and how many tiles a list shows before "Show more" (catalogue, genres,
 filmographies, people, recent files, theme search; empty: 48 / 24 / 20). In current browsers and the Android app the
 next tiles come by themselves a screen before the end of the list (IntersectionObserver); old iPads (iOS 10 and older)
-keep the button.
+keep the button. "Back" to a list returns to the same place with the same tiles: the history entry keeps the scroll
+position (`history.replaceState`) and the session keeps the tiles loaded so far (`sessionStorage`); a new visit by a
+link starts at the top. This works on iOS 8 too.
 
 ## Background work and the slow network share
 
