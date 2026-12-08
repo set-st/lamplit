@@ -4,7 +4,9 @@
 # Needs the GitHub CLI (gh) logged in to this repository.
 set -e
 cd "$(dirname "$0")/.."
-run=$(gh run list --workflow android.yml --status success --limit 1 --json databaseId,number -q '.[0] | "\(.databaseId) \(.number)"')
+# (not "--status success": that filter lags behind for a minute or two after a build finishes)
+run=$(gh run list --workflow android.yml --limit 20 --json databaseId,number,conclusion \
+  -q '[.[] | select(.conclusion == "success")][0] | "\(.databaseId) \(.number)"')
 id=${run% *}; num=${run#* }
 [ -n "$id" ] || { echo "no successful build yet"; exit 1; }
 tmp=$(mktemp -d)
