@@ -318,6 +318,7 @@ TEXT = {
                 'Ключевые слова TMDB (по-английски), общие для трёх и более фильмов или сериалов библиотеки. Название темы можно изменить перед созданием.'),
     'kw_find': ('Пошук ключового слова (англійською): christmas, time travel…', 'Find a keyword: christmas, time travel…',
                 'Поиск ключевого слова (по-английски): christmas, time travel…'),
+    'kw_add_all': ('Додати всі (%d)', 'Add all (%d)', 'Добавить все (%d)'),
     'kw_all': ('Показати всі (%d)', 'Show all (%d)', 'Показать все (%d)'),
     'kw_n': ('у бібліотеці: %d', 'in the library: %d', 'в библиотеке: %d'),
     'kw_none': ('Спільних ключових слів не знайдено.', 'No shared keywords found.', 'Общих ключевых слов не найдено.'),
@@ -785,6 +786,7 @@ form.flt{padding:6px 12px 2px}
 .sgp{margin:6px 0 4px;white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .sgp img{height:72px;width:auto;border-radius:5px;margin-right:5px;background:#222;vertical-align:top}
 .sg small{display:block;font-size:12.5px;margin-bottom:6px}
+.kwh{padding:12px 12px 2px;font-size:15px}.kwh form{display:inline;margin-left:8px}
 .crumbs span.muted{display:block;font-size:13px;margin-top:2px}
 form.flt select,form.flt input[type=text]{margin:3px 4px 3px 0;vertical-align:middle}
 form.flt input[type=text]{width:220px;max-width:100%;padding:8px 12px;border-radius:18px}
@@ -1922,7 +1924,8 @@ def p_coll(h, s, cid, qs):
         body += ('<div class="grid">%s</div>' % ''.join(item_card(s, x, files) for x in its)) if its else '<p class="pad muted">%s</p>' % T(s, 'coll_empty')
         return page(s, c['name'], body, 'catalog')
     q = (qs.get('q') or '').strip()
-    back = here + '?e=1' + ('&q=' + urllib.parse.quote(q) if q else '')
+    kq = (qs.get('kq') or '').strip()
+    back = here + '?e=1' + ('&q=' + urllib.parse.quote(q) if q else '') + ('&kq=' + urllib.parse.quote(kq) if kq else '')
     def form(a, label, key='', extra='', cls='btn'):
         return ('<form method="post" action="%sapi/coll"%s><input type="hidden" name="a" value="%s"><input type="hidden" name="c" value="%d">'
                 '<input type="hidden" name="k" value="%s"><input type="hidden" name="back" value="%s"><button class="%s">%s</button></form>') % (
@@ -1942,6 +1945,23 @@ def p_coll(h, s, cid, qs):
         res, _ = cat_filter(s, {'q': q}, [x for x in by.values() if x['key'] not in have])
         body += ('<div class="clist">%s</div>' % ''.join(coll_row(s, x, form('add', '+ ' + T(s, 'add'), x['key'])) for x in res[:40])) if res \
             else '<p class="pad muted">%s</p>' % T(s, 'nores')
+    # adding by a TMDB keyword: the library entries tagged with it (keywords come from "Find franchises and themes")
+    if lib.q1('SELECT 1 FROM tmdb_kw LIMIT 1'):
+        body += ('<form class="flt" method="get" action="%s"><input type="hidden" name="e" value="1">'
+                 '<input type="text" name="kq" value="%s" placeholder="%s" style="width:320px"> <button class="btn">%s</button></form>') % (
+            here, esc(kq), T(s, 'kw_find'), ICON['search'])
+        if kq:
+            have = set(colls.keys(cid))
+            out = ''
+            for e in colls.kw_find(kq)[:12]:
+                miss = [x for x in e['items'] if x['key'] not in have]
+                if not miss:
+                    continue
+                out += ('<div class="kwh"><b>%s</b> <span class="muted">· %s</span> %s</div><div class="clist">%s</div>') % (
+                    esc(e['name']), T(s, 'kw_n') % len(e['items']),
+                    form('kw_add', '+ ' + T(s, 'kw_add_all') % len(miss), str(e['kw'])) if len(miss) > 1 else '',
+                    ''.join(coll_row(s, x, form('add', '+ ' + T(s, 'add'), x['key'])) for x in miss))
+            body += out or '<p class="pad muted">%s</p>' % T(s, 'nores')
     body += '<h2>%s</h2>' % T(s, 'coll_in_it')
     body += ('<div class="clist">%s</div>' % ''.join(coll_row(s, x, form('rm', T(s, 'coll_rm'), x['key'])) for x in its)) if its \
         else '<p class="pad muted">%s</p>' % T(s, 'empty')
@@ -3047,6 +3067,13 @@ def coll_post(self, s, f):
             go(T(s, 'tl_done') % (c2['name'], n, tot), '%scoll/%d' % (P, c2['id']))
         go(T(s, 'tl_none') % tot if tot else T(s, 'tl_bad'), P + 'colls/find#tlist')
     if not c:
+        go()
+    if a == 'kw_add' and key.isdigit():          # every library entry with this TMDB keyword
+        e = colls.kw_index().get(int(key))
+        have = set(colls.keys(c['id']))
+        for it in (e or {}).get('items', []):
+            if it['key'] not in have:
+                colls.add(c['id'], it['key'])
         go()
     if a == 'rm':
         colls.remove(c['id'], key)

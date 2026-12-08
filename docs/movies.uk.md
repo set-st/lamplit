@@ -206,7 +206,8 @@
   фільму лишається у своїх колекціях.
 - **Створення:** на вкладці «Колекції» (назва й тип) або на сторінці перегляду: «До колекції» → наявна або назва нової.
 - **Редагування** (`coll/<id>?e=1`): перейменувати, змінити тип, видалити (самі відео лишаються), прибрати записи,
-  додати записи, знайдені за назвою, роком, жанром чи людиною.
+  додати записи, знайдені за назвою, роком, жанром чи людиною, або за ключовим словом TMDB (`kq=`: записи з цим словом — по одному чи
+  «Додати всі»; ключові слова беруться з «Знайти франшизи й теми»).
 - **З TMDB** (з ключем TMDB): «Уся франшиза з TMDB» на сторінці фільму бере колекцію TMDB, до якої він належить,
   створює її тут (або бере вже створену з неї) і додає всі частини, що є в бібліотеці; «Знайти частини в TMDB» у
   редакторі франшизи шукає колекцію TMDB за назвою. Частини без TMDB id в описі не знаходяться; їх можна додати вручну.
@@ -353,7 +354,7 @@ E-AC3, DTS, TrueHD): MX Player і плеєр Samsung не відтворюють
 Усі під `/movies/`.
 
 **Сторінки:** `/` · `d/<шлях папки>` · `watch/<id>[?play=1]` · `search?q=` · `new?o=` (ще нові файли) · `settings` · `settings/browse?m=src|cache&p=` · `who[?m=1]` · `edit/<id>` ·
-`person/<id>` · `genre/<назва>` · `catalog?q=&k=&g=&y=&w=&s=&p=&o=` · `people?q=&r=&s=` · `genres` · `years` · `colls` · `colls/find[?kq=&kall=1]` · `coll/<id>[?e=1&q=]`
+`person/<id>` · `genre/<назва>` · `catalog?q=&k=&g=&y=&w=&s=&p=&o=` · `people?q=&r=&s=` · `genres` · `years` · `colls` · `colls/find[?kq=&kall=1]` · `coll/<id>[?e=1&q=&kq=]`
 
 **Медіа:** `f/<id>/<назва>[?dl=1]` (оригінал, Range) · `hls/<id>/<якість>/a<доріжка>/index.m3u8`, `…/sNNNNN.ts` ·
 `m3u/<id>.m3u` · `sub/<id>/<ключ>.vtt` · `th/<id>.jpg` · `art/poster|backdrop/<назва>.jpg` · `hls.min.js` · `icon.png`
@@ -362,7 +363,7 @@ E-AC3, DTS, TrueHD): MX Player і плеєр Samsung не відтворюють
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, необов'язково `t`),
-`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
+`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|kw_add|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
 
 ## Налаштування
 

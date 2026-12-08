@@ -209,7 +209,8 @@ Hand-made groups of catalogue entries, a tab of the catalogue (`colls`) and a ro
 - **Creating:** on the Collections tab (name and kind), or on a watch page: "Add to collection" → an existing one, or the
   name of a new one.
 - **Editing** (`coll/<id>?e=1`): rename, change the kind, delete (the videos stay), remove entries, add entries found by
-  title, year, genre or person.
+  title, year, genre or person, or by a TMDB keyword (`kq=`: the entries tagged with it, one by one or "Add all"; the
+  keywords come from "Find franchises and themes").
 - **From TMDB** (with a TMDB key): "The whole franchise from TMDB" on a movie's page takes the TMDB collection the movie
   belongs to, creates it here (or uses the one made from it before) and adds every part that is in the library;
   "Find the parts on TMDB" in a franchise's editor looks up the TMDB collection by its name. Parts that are not
@@ -356,7 +357,7 @@ right away, folders get their previews as you open them.
 All under `/movies/`.
 
 **Pages:** `/` · `d/<folder path>` · `watch/<id>[?play=1]` · `search?q=` · `new?o=` (more recent files) · `settings` · `settings/browse?m=src|cache&p=` · `who[?m=1]` · `edit/<id>` ·
-`person/<id>` · `genre/<name>` · `catalog?q=&k=&g=&y=&w=&s=&p=&o=` · `people?q=&r=&s=` · `genres` · `years` · `colls` · `colls/find[?kq=&kall=1]` · `coll/<id>[?e=1&q=]`
+`person/<id>` · `genre/<name>` · `catalog?q=&k=&g=&y=&w=&s=&p=&o=` · `people?q=&r=&s=` · `genres` · `years` · `colls` · `colls/find[?kq=&kall=1]` · `coll/<id>[?e=1&q=&kq=]`
 
 **Media:** `f/<id>/<name>[?dl=1]` (original, Range) · `hls/<id>/<quality>/a<track>/index.m3u8`, `…/sNNNNN.ts` ·
 `m3u/<id>.m3u` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` · `art/poster|backdrop/<name>.jpg` · `hls.min.js` · `icon.png`
@@ -365,7 +366,7 @@ All under `/movies/`.
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, optional `t`),
-`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
+`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|kw_add|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
 
 ## Configuration
 
