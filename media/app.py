@@ -332,6 +332,8 @@ TEXT = {
     'tl_none': ('У бібліотеці немає жодного фільму з цього списку (зі списку: %d).', 'None of the list’s items is in the library (items: %d).',
                 'В библиотеке нет ни одного фильма из этого списка (в списке: %d).'),
     'tl_bad': ('Не схоже на посилання на список TMDB.', 'That does not look like a TMDB list address.', 'Не похоже на ссылку на список TMDB.'),
+    'find_h': ('Пошук у TMDB', 'Find on TMDB', 'Поиск в TMDB'),
+    'find_btn': ('&#128269; Знайти франшизи й теми в TMDB…', '&#128269; Find franchises and themes on TMDB…', '&#128269; Найти франшизы и темы в TMDB…'),
     'coll_n': ('назв: %d', 'titles: %d', 'названий: %d'),
     'nm_h': ('Без опису', 'Without a description', 'Без описания'),
     'nm_help': ('Фільми й серіали без опису (назва, рік, TMDB) у вибраних папках, разом із вкладеними. Серії одного серіалу — одним рядком: '
@@ -1789,6 +1791,7 @@ def p_colls(h, s, qs):
     body += ('<form class="flt" method="post" action="%sapi/coll"><input type="hidden" name="a" value="new">'
              '<input type="text" name="name" placeholder="%s" maxlength="80"> %s<button class="btn">%s</button></form>') % (
         P, T(s, 'coll_new'), kind_sel(s, 'franchise'), T(s, 'coll_create'))
+    body += '<div class="tools pad" style="margin:0"><a class="btn" href="%scolls/find">%s</a></div>' % (P, T(s, 'find_btn'))
     any_ = False
     for k in colls.KINDS:
         cards = coll_cards(s, k)
@@ -1797,9 +1800,17 @@ def p_colls(h, s, qs):
             body += '<h2>%s</h2>%s' % (T(s, 'colls_' + k), grid(s, cards))
     if not any_:
         body += '<p class="pad muted">%s</p>' % T(s, 'coll_none')
-    if meta.key():
-        body += suggest_block(s) + theme_block(s, qs)
     return page(s, T(s, 'colls'), body, 'catalog')
+
+
+def p_colls_find(h, s, qs):
+    """Franchises and themes found on TMDB among the described movies, and the import of a TMDB list."""
+    body = cat_tabs(s, 'colls') + '<div class="crumbs"><a href="%scolls">%s</a> / <b>%s</b></div>' % (P, T(s, 'colls'), T(s, 'find_h')) + msg_line(qs)
+    if not meta.key():
+        body += '<p class="tbox muted pad">%s <a href="%ssettings">%s</a></p>' % (T(s, 'tmdb_nokey'), P, T(s, 'settings'))
+    else:
+        body += suggest_block(s) + theme_block(s, qs)
+    return page(s, T(s, 'find_h'), body, 'catalog')
 
 
 def theme_block(s, qs):
@@ -1823,7 +1834,7 @@ def theme_block(s, qs):
 
     out = '<div id="themes"><h2>%s</h2><p class="pad muted" style="margin:0;font-size:13px">%s</p>' % (T(s, 'kw_h'), T(s, 'kw_help'))
     kq = (qs.get('kq') or '').strip()
-    out += ('<form class="flt" method="get" action="%scolls#themes"><input type="text" name="kq" value="%s" placeholder="%s" style="width:320px"> '
+    out += ('<form class="flt" method="get" action="%scolls/find#themes"><input type="text" name="kq" value="%s" placeholder="%s" style="width:320px"> '
             '<button class="btn">%s</button></form>') % (P, esc(kq), T(s, 'kw_find'), ICON['search'])
     if not lib.q1('SELECT 1 FROM tmdb_kw LIMIT 1'):
         out += '<p class="pad muted">%s</p>' % T(s, 'kw_scan_first')
@@ -1836,7 +1847,7 @@ def theme_block(s, qs):
         out += ('<div class="clist">%s</div>' % ''.join(row(x) for x in sg[:lim])) if sg else '<p class="pad muted">%s</p>' % T(s, 'kw_none')
         nd = lib.q1('SELECT count(*) c FROM kw_dismiss')['c']
         out += '<div class="tools pad ctl">%s%s</div>' % (
-            ('<a class="btn" href="%scolls?kall=1#themes">%s</a>' % (P, T(s, 'kw_all') % len(sg))) if len(sg) > lim else '',
+            ('<a class="btn" href="%scolls/find?kall=1#themes">%s</a>' % (P, T(s, 'kw_all') % len(sg))) if len(sg) > lim else '',
             ('<form method="post" action="%sapi/coll"><input type="hidden" name="a" value="kw_back"><button class="btn">%s</button></form>' % (P, T(s, 'kw_back') % nd)) if nd else '')
     out += ('<h2 id="tlist">%s</h2><p class="pad muted" style="margin:0;font-size:13px">%s</p>'
             '<form class="flt" method="post" action="%sapi/coll"><input type="hidden" name="a" value="list">'
@@ -2517,6 +2528,8 @@ class H(BaseHTTPRequestHandler):
             self.html(p_people(self, s, qs))
         if p == 'colls':
             self.html(p_colls(self, s, qs))
+        if p == 'colls/find':
+            self.html(p_colls_find(self, s, qs))
         m = re.match(r'^coll/(\d+)$', p)
         if m:
             self.html(p_coll(self, s, int(m.group(1)), qs))
@@ -3003,36 +3016,36 @@ def coll_post(self, s, f):
     tid = int(f['t']) if (f.get('t') or '').isdigit() else 0
     if a == 'scan':
         colls.scan_start(s['lg'], f.get('again') == '1')
-        go(to=P + 'colls#sugg')
+        go(to=P + 'colls/find#sugg')
     if a in ('sg_ok', 'sg_all'):
         n = 0
         for t in ([tid] if a == 'sg_ok' else [x['tid'] for x in colls.suggestions()]):
             c2, k = colls.accept(t)
             n += 1 if c2 and k else 0
-        go(T(s, 'sg_done') % n, P + 'colls')
+        go(T(s, 'sg_done') % n, P + 'colls/find#sugg')
     if a == 'sg_no' and tid:
         colls.dismiss(tid)
-        go(to=P + 'colls#sugg')
+        go(to=P + 'colls/find#sugg')
     if a == 'sg_back':
         colls.undismiss()
-        go(to=P + 'colls#sugg')
+        go(to=P + 'colls/find#sugg')
     if a == 'kw_ok' and tid:
         c2, k = colls.kw_accept(tid, name)
-        go(T(s, 'sg_done') % (1 if c2 and k else 0), P + 'colls#themes')
+        go(T(s, 'sg_done') % (1 if c2 and k else 0), P + 'colls/find#themes')
     if a == 'kw_no' and tid:
         colls.kw_dismiss(tid)
-        go(to=P + 'colls#themes')
+        go(to=P + 'colls/find#themes')
     if a == 'kw_back':
         colls.kw_undismiss()
-        go(to=P + 'colls#themes')
+        go(to=P + 'colls/find#themes')
     if a == 'list':
         try:
             c2, n, tot = colls.list_import(f.get('ref') or '', s['lg'])
         except meta.TmdbError as e:
-            go(str(e), P + 'colls#tlist')
+            go(str(e), P + 'colls/find#tlist')
         if c2:
             go(T(s, 'tl_done') % (c2['name'], n, tot), '%scoll/%d' % (P, c2['id']))
-        go(T(s, 'tl_none') % tot if tot else T(s, 'tl_bad'), P + 'colls#tlist')
+        go(T(s, 'tl_none') % tot if tot else T(s, 'tl_bad'), P + 'colls/find#tlist')
     if not c:
         go()
     if a == 'rm':

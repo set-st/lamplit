@@ -215,7 +215,7 @@ Hand-made groups of catalogue entries, a tab of the catalogue (`colls`) and a ro
   "Find the parts on TMDB" in a franchise's editor looks up the TMDB collection by its name. Parts that are not
   described with their TMDB id are not found; they can be added by hand.
 - The watch page and the series page list the collections an entry is in.
-- **Finding franchises** (the bottom of the Collections tab, with a TMDB key): "Find franchises" asks TMDB, in the
+- **Finding franchises** (a page of its own: Collections → "Find franchises and themes on TMDB…", `colls/find`; with a TMDB key): "Find franchises" asks TMDB, in the
   background, which collection each described movie with a TMDB id belongs to (once per movie, kept in `media.db`;
   "Check all movies again" asks anew). The TMDB collections with two and more library movies that are not a collection
   here yet, and collections made from TMDB that miss some of their library movies, are listed with their posters:
@@ -225,7 +225,7 @@ Hand-made groups of catalogue entries, a tab of the catalogue (`colls`) and a ro
   themes, the most common first, without TMDB's mood tags ("hilarious", "excited"…) and similar noise; each with its
   posters, a name field (rename "Christmas" to "Новорічні" before creating), "Create" / "Add" (a theme made from that
   keyword misses some entries), "Dismiss". A search field finds any keyword of the library by part of its name
-  (`colls?kq=christmas`), however few entries it has.
+  (`colls/find?kq=christmas`), however few entries it has.
 - **Importing a TMDB list**: the address of a themoviedb.org list (`…/list/12345`) or its number makes a theme of the
   list's movies and series that are in the library (matched by TMDB id); public lists only.
 
@@ -356,7 +356,7 @@ right away, folders get their previews as you open them.
 All under `/movies/`.
 
 **Pages:** `/` · `d/<folder path>` · `watch/<id>[?play=1]` · `search?q=` · `new?o=` (more recent files) · `settings` · `settings/browse?m=src|cache&p=` · `who[?m=1]` · `edit/<id>` ·
-`person/<id>` · `genre/<name>` · `catalog?q=&k=&g=&y=&w=&s=&p=&o=` · `people?q=&r=&s=` · `genres` · `years` · `colls` · `coll/<id>[?e=1&q=]`
+`person/<id>` · `genre/<name>` · `catalog?q=&k=&g=&y=&w=&s=&p=&o=` · `people?q=&r=&s=` · `genres` · `years` · `colls` · `colls/find[?kq=&kall=1]` · `coll/<id>[?e=1&q=]`
 
 **Media:** `f/<id>/<name>[?dl=1]` (original, Range) · `hls/<id>/<quality>/a<track>/index.m3u8`, `…/sNNNNN.ts` ·
 `m3u/<id>.m3u` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` · `art/poster|backdrop/<name>.jpg` · `hls.min.js` · `icon.png`
