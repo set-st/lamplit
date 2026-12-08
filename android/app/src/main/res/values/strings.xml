@@ -41,4 +41,6 @@
     <string name="update_to">Update to %1$s</string>
     <string name="reinstall">Install again</string>
     <string name="labels">Captions under the buttons</string>
+    <string name="bar_top">Padding above the buttons: %1$d dp</string>
+    <string name="bar_bottom">Padding below the buttons: %1$d dp</string>
 </resources>

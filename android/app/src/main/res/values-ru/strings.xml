@@ -41,4 +41,6 @@
     <string name="update_to">Обновить до %1$s</string>
     <string name="reinstall">Установить ещё раз</string>
     <string name="labels">Подписи под кнопками</string>
+    <string name="bar_top">Отступ над кнопками: %1$d dp</string>
+    <string name="bar_bottom">Отступ под кнопками: %1$d dp</string>
 </resources>

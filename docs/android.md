@@ -49,7 +49,8 @@ Each tab can be turned off in Settings ("Tabs at the bottom"; at least one stays
 opens Settings. With a single
 tab left the bar is hidden and a small round gear button at the bottom left opens Settings instead (not on a TV:
 there the Menu key and the Back dialog do). The captions under the bar's buttons can be turned off ("Captions under
-the buttons"). On a TV only Movies is on by default. The bar also hides while the on-screen keyboard is
+the buttons"), and two sliders set the padding above and below the buttons (0–32 dp, 8 by default; the bar itself is
+compact: Material's standard 80 dp left much empty space). On a TV only Movies is on by default. The bar also hides while the on-screen keyboard is
 open and during full-screen video.
 
 ## On a TV

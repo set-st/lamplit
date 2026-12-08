@@ -213,8 +213,14 @@ class MainActivity : AppCompatActivity() {
         val m = bar.menu
         m.clear()
         for ((i, t) in tabs.withIndex()) if (t.on) m.add(0, i, i, t.label).setIcon(t.icon)
-        bar.labelVisibilityMode = if (Prefs.labels(this)) NavigationBarView.LABEL_VISIBILITY_LABELED
+        // compact: the height is the icon (with the 32 dp pill around it) and the caption, plus the paddings of the
+        // settings (applied in showBar); Material's own 80 dp left much empty space
+        val labels = Prefs.labels(this)
+        bar.labelVisibilityMode = if (labels) NavigationBarView.LABEL_VISIBILITY_LABELED
                                   else NavigationBarView.LABEL_VISIBILITY_UNLABELED
+        bar.itemPaddingTop = if (labels) dp(4) else 0
+        bar.itemPaddingBottom = if (labels) dp(4) else 0
+        bar.minimumHeight = dp(if (labels) 56 else 32)
         m.add(0, SETTINGS, tabs.size, R.string.settings).setIcon(R.drawable.ic_settings)
         showBar()
     }
@@ -224,7 +230,7 @@ class MainActivity : AppCompatActivity() {
         bar.visibility = if (on) View.VISIBLE else View.GONE
         // no bar: the round settings button instead (not on a TV: its remote has the Menu key and the Back dialog)
         fab.visibility = if (!on && !imeShown && fullView == null && !isTv && Prefs.url(this).isNotEmpty()) View.VISIBLE else View.GONE
-        bar.setPadding(0, 0, 0, if (on) navBottom else 0)
+        bar.setPadding(0, if (on) dp(Prefs.barTop(this)) else 0, 0, if (on) navBottom + dp(Prefs.barBottom(this)) else 0)
         column.setPadding(0, 0, 0, if (on) 0 else maxOf(navBottom, imeBottom))
         paintBar()
     }
@@ -557,6 +563,10 @@ object Prefs {
     fun setKeepOn(c: Context, on: Boolean) = p(c).edit().putBoolean("keep_on", on).apply()
     fun labels(c: Context): Boolean = p(c).getBoolean("labels", true)
     fun setLabels(c: Context, on: Boolean) = p(c).edit().putBoolean("labels", on).apply()
+    /** Paddings of the tab bar above and below its buttons, dp. */
+    fun barTop(c: Context): Int = p(c).getInt("bar_top", 8)
+    fun barBottom(c: Context): Int = p(c).getInt("bar_bottom", 8)
+    fun setBar(c: Context, top: Int, bottom: Int) = p(c).edit().putInt("bar_top", top).putInt("bar_bottom", bottom).apply()
     fun lastTab(c: Context): String = p(c).getString("last_tab", "movies") ?: "movies"
     fun setLastTab(c: Context, key: String) = p(c).edit().putString("last_tab", key).apply()
 

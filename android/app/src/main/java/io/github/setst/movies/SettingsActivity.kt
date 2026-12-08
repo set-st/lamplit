@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import org.json.JSONObject
@@ -22,7 +23,7 @@ import javax.net.ssl.SSLException
  * the error screen or the Back dialog; on the first start it asks for the server address.
  * - Server: the Movies address. Before saving it is checked (api/ping of the media service): a missing "movies/" or
  *   https on a plain-http server is put right by itself; anything else is explained, and "Save anyway" keeps it.
- * - Tabs at the bottom (and their captions), keeping the screen on: applied at once.
+ * - Tabs at the bottom (their captions, the paddings of the bar), keeping the screen on: applied at once.
  * - App: the installed version and the one the server offers (api/ping "apk"), with a button to install it.
  */
 class SettingsActivity : AppCompatActivity() {
@@ -71,6 +72,22 @@ class SettingsActivity : AppCompatActivity() {
         val labels = findViewById<MaterialSwitch>(R.id.labels)
         labels.isChecked = Prefs.labels(this)
         labels.setOnCheckedChangeListener { _, on -> Prefs.setLabels(this, on) }
+
+        // paddings of the bar, above and below the buttons
+        val top = findViewById<Slider>(R.id.barTop)
+        val bottom = findViewById<Slider>(R.id.barBottom)
+        val topL = findViewById<TextView>(R.id.barTopLabel)
+        val bottomL = findViewById<TextView>(R.id.barBottomLabel)
+        top.value = (Prefs.barTop(this).coerceIn(0, 32) / 2 * 2).toFloat()   // a value off the 2 dp steps would throw
+        bottom.value = (Prefs.barBottom(this).coerceIn(0, 32) / 2 * 2).toFloat()
+        fun show() {
+            topL.text = getString(R.string.bar_top, top.value.toInt())
+            bottomL.text = getString(R.string.bar_bottom, bottom.value.toInt())
+        }
+        show()
+        val change = Slider.OnChangeListener { _, _, _ -> show(); Prefs.setBar(this, top.value.toInt(), bottom.value.toInt()) }
+        top.addOnChangeListener(change)
+        bottom.addOnChangeListener(change)
 
         val keep = findViewById<MaterialSwitch>(R.id.keepOn)
         keep.isChecked = Prefs.keepOn(this)
