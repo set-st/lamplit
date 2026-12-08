@@ -12,6 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEXT = {
     'app': ('Фільми', 'Movies', 'Фильмы'),
     'home': ('Головна', 'Home', 'Главная'),
+    'files': ('Файли', 'Files', 'Файлы'),
     'settings': ('Налаштування', 'Settings', 'Настройки'),
     'search': ('Пошук', 'Search', 'Поиск'),
     'continue': ('Продовжити перегляд', 'Continue watching', 'Продолжить просмотр'),
@@ -693,6 +694,7 @@ def avatar(uid, size=30):
 ICON = {
     'home': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>',
     'copies': '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>',
+    'files': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>',
     'catalog': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 15h7M14 19h5"/></svg>',
     'settings': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
     'back': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M15 4l-8 8 8 8"/></svg>',
@@ -1182,8 +1184,10 @@ def page(s, title, body, active='', data=None, scripts=''):
     d = {'P': P}
     d.update(data or {})
     nact = len(play.activity()) + (1 if lib.busy() else 0)
+    # the catalogue is the start page; "Files" is the folder view (what the start page used to be)
     nav = ''.join('<a href="%s" class="%s"><i>%s</i><span>%s</span></a>' % (
-        P + ('' if k == 'home' else k), 'on' if k == active else '', ICON[k], T(s, k)) for k in ('home', 'catalog', 'settings'))
+        P + ('' if k == 'catalog' else k), 'on' if k == active or (k == 'catalog' and active == 'home') else '', ICON[k], T(s, k))
+        for k in ('catalog', 'files', 'settings'))
     th = theme_of(s)
     ph, night = T(s, 'search'), ''
     if th in seasons.PH:
@@ -1376,30 +1380,34 @@ def grid(s, cards, cls='grid'):
 
 
 # ================================================================ pages
-def p_home(h, s, qs):
-    body = ''
+def scanning_note(s):
     if lib.STATUS['phase'] != 'idle' and not lib.q1('SELECT 1 FROM files LIMIT 1'):
-        body += '<p class="pad muted">%s</p>' % T(s, 'scanning')
+        return '<p class="pad muted">%s</p>' % T(s, 'scanning')
+    return ''
+
+
+def continue_row(s):
+    """Started and not finished, the latest first."""
     cont = sorted(((k, v) for k, v in POS().items() if not v.get('w') and v.get('p', 0) > 10), key=lambda kv: -kv[1].get('t', 0))[:16]
-    if cont:
-        fs = {r['id']: r for r in lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(cont)), [k for k, _ in cont])}
-        cards = [file_card(s, fs[k], ago(s, v['t'])) for k, v in cont if k in fs]
-        if cards:
-            body += '<h2>%s</h2>%s' % (T(s, 'continue'), grid(s, cards, 'hrow'))
-    body += shelf(s)
+    if not cont:
+        return ''
+    fs = {r['id']: r for r in lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(cont)), [k for k, _ in cont])}
+    cards = [file_card(s, fs[k], ago(s, v['t'])) for k, v in cont if k in fs]
+    return '<h2>%s</h2>%s' % (T(s, 'continue'), grid(s, cards, 'hrow')) if cards else ''
+
+
+def p_files(h, s, qs):
+    """Browsing by hand: the source folders, what is being transcoded, the newest files."""
+    body = scanning_note(s)
     roots = sorted(lib.q("SELECT * FROM dirs WHERE parent=''"), key=lambda d: lib.natkey(d['name']))
     body += '<h2>%s</h2>%s' % (T(s, 'folders'), grid(s, [dir_card(s, d) for d in roots]))
-    body += genre_chips(s)
-    cc = coll_cards(s, nonempty=True)
-    if cc:
-        body += '<h2><a href="%scolls">%s</a></h2>%s' % (P, T(s, 'colls'), grid(s, cc, 'hrow'))
     ids, trs = trs_block(s)
     body += '<div id="trs" data-ids="%s">%s</div>' % (','.join(ids), trs)
     new = lib.q('SELECT * FROM files ORDER BY mtime DESC LIMIT ?', (NEW_PAGE,))
     if new:
         body += '<h2>%s</h2><div class="grid">%s%s</div>' % (T(s, 'new'), new_cards(s, new), more_btn(s, NEW_PAGE, len(new)))
     lib.want_thumbs([f['id'] for f in new if f['thumb'] == 0] + collage_ids(roots))
-    return page(s, T(s, 'app'), body, 'home')
+    return page(s, T(s, 'files'), body, 'files')
 
 
 NEW_PAGE = 20
@@ -1485,7 +1493,7 @@ def p_new(h, s, qs):
 
 def crumbs(s, path, last_link=False):
     parts = path.split('/') if path else []
-    out = ['<a href="%s">%s</a>' % (P, T(s, 'app'))]
+    out = ['<a href="%sfiles">%s</a>' % (P, T(s, 'files'))]
     for k in range(len(parts) - 1):
         out.append('<a href="%sd/%s">%s</a>' % (P, urllib.parse.quote('/'.join(parts[:k + 1])), esc(lib.dir_title(parts[k]))))
     if last_link and parts:
@@ -1509,7 +1517,7 @@ def p_dir(h, s, path):
         body += '<h2>%s <small class="muted" style="font-weight:normal;font-size:14px">%d%s</small></h2>' % (
             T(s, 'files'), len(files), (' · %s: %d' % (T(s, 'watched').lower(), seen)) if seen else '')
         body += grid(s, [file_card(s, f, human_size(f['size'])) for f in files])
-    return page(s, lib.dir_title(d['name']), body)
+    return page(s, lib.dir_title(d['name']), body, 'files')
 
 
 def p_search(h, s, qs):
@@ -1799,7 +1807,7 @@ def cat_filter(s, qs, its, sdef='title'):
 
 def cat_tabs(s, on):
     return '<div class="tabs">%s</div>' % ''.join('<a href="%s%s"%s>%s</a>' % (P, u, ' class="on"' if k == on else '', T(s, k))
-                                                  for k, u in (('catalog', 'catalog'), ('colls', 'colls'), ('people', 'people'), ('genres', 'genres'), ('years', 'years')))
+                                                  for k, u in (('catalog', ''), ('colls', 'colls'), ('people', 'people'), ('genres', 'genres'), ('years', 'years')))
 
 
 def p_catalog(h, s, qs, base='catalog', fixed=None, head='', sdef='title', lead=None):
@@ -1863,11 +1871,17 @@ def p_catalog(h, s, qs, base='catalog', fixed=None, head='', sdef='title', lead=
     return body
 
 
-def p_catalog_page(h, s, qs):
-    body = p_catalog(h, s, qs)
+def p_catalog_page(h, s, qs, base='catalog'):
+    """The start page: the catalogue, and above it (without filters) what was started and the holiday shelf."""
+    body = p_catalog(h, s, qs, base)
     if qs.get('frag'):
         return body
-    return page(s, T(s, 'catalog'), body, 'catalog')
+    plain = not any(qs.get(k) for k in ('q', 'k', 'g', 'y', 'w', 's', 'p', 'o'))
+    top = (scanning_note(s) + continue_row(s) + shelf(s)) if plain else ''
+    if top:
+        tabs = cat_tabs(s, 'catalog')
+        body = tabs + top + '<h2>%s</h2>' % T(s, 'catalog') + body[len(tabs):]
+    return page(s, T(s, 'app') if base == '' else T(s, 'catalog'), body, 'home' if base == '' else 'catalog')
 
 
 def fmt_date(d):
@@ -2344,14 +2358,6 @@ def coll_form(s, f):
             '<select class="btn" name="c">%s<option value="">%s</option></select> <input type="text" name="name" placeholder="%s" maxlength="80"> %s'
             '<button class="btn">%s</button>%s</form>') % (
         P, esc(key), P, f['id'], opts, T(s, 'coll_pick_new'), T(s, 'coll_new_short'), kind_sel(s, 'franchise'), T(s, 'add'), tm)
-
-
-def genre_chips(s):
-    gs = meta.all_genres()
-    if not gs:
-        return ''
-    return '<h2><a href="%scatalog">%s</a></h2><div class="chips pad">%s</div>' % (P, T(s, 'catalog'), ''.join(
-        '<a href="%sgenre/%s">%s<small>%d</small></a>' % (P, urllib.parse.quote(g), esc(g), n) for g, n in gs[:30]))
 
 
 def p_edit(h, s, i, qs):
@@ -2919,7 +2925,9 @@ class H(BaseHTTPRequestHandler):
     def route(self, p, qs):
         s = settings(self)
         if p == '':
-            self.html(p_home(self, s, qs))
+            self.html(p_catalog_page(self, s, qs, ''))
+        if p == 'files':
+            self.html(p_files(self, s, qs))
         if p.startswith('d/'):
             self.html(p_dir(self, s, p[2:].strip('/')))
         if p == 'search':

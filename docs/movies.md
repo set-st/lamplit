@@ -36,7 +36,8 @@ Address: `http://<server>:8080/movies/`.
 
 - Folder view of one or more library roots with 2×2 collages of the contents; videos as cards with the preview
   frame, duration, resolution, episode code (S05E01), progress bar and a "watched" check mark.
-- Home page: continue watching, root folders, recently added files. Search by any part of the path.
+- Start page: the catalogue, with continue watching (and a holiday shelf in its days) above it. "Files" (`files`):
+  root folders, what is being transcoded, recently added files. Search by any part of the path.
 - Watch page: the player, quality (original or 1080p/720p/480p/360p, never above the source), audio track,
   subtitles, previous/next file in the folder, autoplay of the next one, mark as watched/unwatched, file details.
 - "Open in a player": the original file in VLC, MX Player, mpv, IINA, Infuse etc. Also a plain link and a download.
@@ -126,9 +127,8 @@ and TMDB is asked only when you press a button.
   212 StarGate SG-1 episodes took 16 s.
 - **Shown:** the title on cards and pages (`S05E01 · Enemies (2)` for episodes); on the watch page year, original
   title, genres, a TMDB link, overview, directors and cast with roles. Genres and people are links: a person page and
-  a genre page list their videos, a series once (its folder; when its seasons lie in separate folders among other things, a page of those folders, `series?k=…`) however many episodes. Genres are listed on the home
-  page; search also looks in titles, genres and names, and shows matching people first.
-- **Catalogue** (header → "Catalogue", `catalog`): every described movie, and every described series once (a card
+  a genre page list their videos, a series once (its folder; when its seasons lie in separate folders among other things, a page of those folders, `series?k=…`) however many episodes. Genres have their tab in the catalogue; search also looks in titles, genres and names, and shows matching people first.
+- **Catalogue** (the start page; header → "Catalogue"; also `catalog`): every described movie, and every described series once (a card
   for its folder with the number of episodes). Filters: text (title, original title, year, genre, any person), movies
   or series, genre, decade or year, watched or not (a series counts as watched when all its episodes are); sorting by
   title, year (both ways) or recently added; 48 at a time with "More". Tabs: **People** (everyone with the number of
@@ -234,7 +234,7 @@ The folders are kept in `config.json` (`nometa_dirs`).
 
 ## Collections
 
-Hand-made groups of catalogue entries, a tab of the catalogue (`colls`) and a row on the home page:
+Hand-made groups of catalogue entries, a tab of the catalogue (`colls`):
 
 - **Franchise** ("Harry Potter", "Star Wars"): its parts in the order of their years. **Theme** ("New Year movies"): by title.
 - A member is a catalogue entry: a movie, or a whole series at once (its key, so new episodes are in it too). A moved
@@ -311,7 +311,7 @@ anyway, the player switches to transcoding at the same position by itself.
   to make waits for it instead of starting a second encoder (watching together costs one encoder). An encoder that runs
   into segments that already exist jumps over them, or stops if the rest is there or someone else is making it.
   While playing from cached segments, encoding starts 5 segments before they run out.
-- Cards of videos being transcoded show a small teal badge in the corner, and the home page lists them under the
+- Cards of videos being transcoded show a small teal badge in the corner, and "Files" lists them under the
   folders ("Being transcoded now", with a link to each file's folder). Both follow the activity indicator, which asks the
   server every 4 s while something runs and every 8 s otherwise (at once when the tab becomes visible or playback starts).
 - Segments are kept in `media-data/cache/<id>-<quality>-a<track>/`, so rewatching is free. The cache is pruned hourly:
@@ -395,7 +395,7 @@ in the CSS, nothing is loaded.
   (22:00–4:00 by the device's clock) the usual hint becomes "Something before sleep?".
 - Pictures move slowly and stop while the field has the focus. Old iPads (iOS 10 and older)
   get still pictures (only the garland blinks), so does a device asking for reduced motion.
-- On New Year, Halloween and Valentine's Day the home page shows a shelf ("For the holidays", "Scary for Halloween",
+- On New Year, Halloween and Valentine's Day the start page shows a shelf ("For the holidays", "Scary for Halloween",
   "Something romantic"): a collection named for the holiday first, then entries with its TMDB keywords (from "Find
   franchises and themes"), then its genre (horror, romance).
 - Settings → "Search field look": by season and holidays (default), plain, or one look fixed (also a way to preview).
