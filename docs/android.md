@@ -35,6 +35,16 @@ asks to allow installing apps from Movies. Versions installed before 1.0.3 lack 
 way; install 1.0.3 once by hand. The server version comes from `media-data/app/movies-app.version`, written by
 `tools/fetch-android-apk.sh`.
 
+From 1.0.11 an update is installed only from the app's own Settings screen ("App" → "Update to …"), and only the APK
+of the configured server: the pages can no longer start an install (the Settings page's button opens that screen,
+an `.apk` download link too), and remote debugging of the pages is off in release builds.
+
+**"Harmful app blocked" (Google Play Protect).** Play Protect checks sideloaded apps too, and an unknown app that
+downloads and installs APKs by itself looks like a malware dropper to it. "Install anyway" in that dialog installs
+it. The changes of 1.0.11 above remove what a page could do; if the warning stays, the classification can be
+contested with the [Play Protect appeal form](https://support.google.com/googleplay/android-developer/contact/protectappeals)
+(package `io.github.setst.movies`), or the app can be distributed through Google Play (a closed testing track).
+
 ## Tabs: Movies, Books, Tube
 
 The app uses Material 3 (a dark theme in the services' blue). A bar at the bottom (Material navigation bar) switches

@@ -139,7 +139,8 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= 30) WindowInsets.CONSUMED else insets.consumeSystemWindowInsets()
         }
 
-        WebView.setWebContentsDebuggingEnabled(true)
+        // remote debugging of the pages (chrome://inspect) only in debug builds
+        WebView.setWebContentsDebuggingEnabled((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
         if (savedInstanceState != null) {
             for (t in tabs) savedInstanceState.getBundle("web_" + t.key)?.let { restored[t.key] = it }
             tabs.firstOrNull { it.key == savedInstanceState.getString("tab") }?.let { cur = it }
@@ -166,8 +167,9 @@ class MainActivity : AppCompatActivity() {
         w.addJavascriptInterface(Bridge(), "MediaApp")
         w.webViewClient = Client()
         w.webChromeClient = Chrome()
+        // downloads go to other apps; an APK is never installed from a page (updates: the Settings screen only)
         w.setDownloadListener { url, _, _, mime, _ ->
-            if (mime == Installer.APK_MIME || Uri.parse(url).path.orEmpty().endsWith(".apk")) Installer.install(this, url)
+            if (mime == Installer.APK_MIME || Uri.parse(url).path.orEmpty().endsWith(".apk")) openSettings()
             else openOutside(Uri.parse(url), mime)
         }
         w.isFocusable = true
@@ -379,10 +381,6 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isTv(): Boolean = isTv
-
-        /** Settings page: download this app's APK from the server and hand it to the system installer. */
-        @JavascriptInterface
-        fun installApk(url: String) { runOnUiThread { Installer.install(this@MainActivity, url) } }
 
         @JavascriptInterface
         fun version(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }

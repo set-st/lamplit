@@ -8,7 +8,7 @@
 {#- #}<form class="set" method="post" action="{{ P }}api/settings"><label>{{ t('lang') }}</label>{{ common.sel('lg', langs, cur.lg) }}<label>{{ t('defq') }}</label>{{ common.sel('q', quals, cur.q) }}
 {#- #}<label>{{ t('th_l') }}</label>{{ common.sel('th', themes, cur.th) }}<p><button class="btn red">{{ t('save') }}</button></p></form>
 {#- the Android app: its own address setting (only inside the app) and the APK to install (inside the app the button
-    installs it straight away, MediaApp.installApk, see app.js) #}
+    installs it straight away, MediaApp.installApk, see app.js; builds from 1.0.11 open their own Settings screen) #}
 <div class="set" id="appset" style="display:none"><a class="btn red" href="#">{{ t('app_set') }}</a></div>
 {%- if apk %}<div class="set" id="apkset" data-ver="{{ apk.ver }}" data-upd="{{ t('app_upd') }}" data-reinst="{{ t('app_reinst') }}" data-wait="{{ t('app_wait') }}" data-inst="{{ t('app_inst') }}">
 {#- #}<label>{{ t('app_h') }}</label><p><a class="btn" id="apkdl" href="{{ P }}app.apk" download>&#8595; {{ t('app_dl') }}</a> <span class="muted">
