@@ -2,7 +2,7 @@
 import os, urllib.parse
 import colls, lib, meta
 from texts import T
-from ui import P, ago, theme_of, POS, page_t, file_card_data, dir_card_data, scanning, cat_url, item_card_data, series_dirs, cat_filter, \
+from ui import P, ago, theme_of, POS, page_t, page_size, file_card_data, dir_card_data, scanning, cat_url, item_card_data, series_dirs, cat_filter, \
     card_macros, R
 from pages.collections import coll_items
 from pages.watch import meta_block_data
@@ -104,13 +104,14 @@ def cat_data(s, qs, base='catalog', fixed=None, sdef='title', lead=None):
     its = meta.items()
     res, fl = cat_filter(s, qs, its, sdef)
     o = max(0, int(qs.get('o') or 0)) if (qs.get('o') or '').isdigit() else 0
-    part = res[o:o + CAT_PAGE]
+    n = page_size(CAT_PAGE)
+    part = res[o:o + n]
     fids = [f for x in part for f in x['fids'][:1]]
     files = {r['id']: r for r in lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(fids)), fids)} if fids else {}
     lib.want_thumbs([i for i, f in files.items() if f['thumb'] == 0])
     results = [c for c in (item_card_data(s, x, files, lead(x) if lead else None) for x in part) if c]
     keep = {k: v for k, v in fl.items() if v and k not in fixed and not (k == 's' and v == sdef)}
-    c = {'results': results, 'more_url': cat_url(base, frag=1, o=o + CAT_PAGE, **keep) if o + CAT_PAGE < len(res) else ''}
+    c = {'results': results, 'more_url': cat_url(base, frag=1, o=o + n, **keep) if o + n < len(res) else ''}
     if qs.get('frag'):
         return c
     # filters: [(name, [(value, label)], current)]

@@ -14,6 +14,10 @@
 {#- #}<label>{{ t('app_h') }}</label><p><a class="btn" id="apkdl" href="{{ P }}app.apk" download>&#8595; {{ t('app_dl') }}</a> <span class="muted">
 {%- if apk.ver %}{{ t('app_ver') }} {{ apk.ver }} · {% endif %}{{ apk.size }} · <span id="apkurl">{{ apk.url }}</span></span></p><p class="muted" id="apkver"></p>
 {#- #}<p class="muted" style="font-size:13px">{{ t('app_help') }}</p></div>{% endif %}
+{#- this profile's page size #}
+<form class="set" method="post" action="{{ P }}api/page_n"><label>{{ t('page_h')|format(fan.name) }}</label>
+{#- #}<p>{{ t('page_n') }}<br><input type="number" name="page_n" min="6" max="200" value="{{ page_n or '' }}" style="width:90px"></p>
+{#- #}<p class="muted" style="font-size:13px">{{ t('page_help') }}</p><p><button class="btn">{{ t('save') }}</button></p></form>
 {#- this profile's folder fan #}
 <form class="set" method="post" action="{{ P }}api/prefs"><label>{{ t('fan_h')|format(fan.name) }}</label>
 {#- #}<p>{{ t('fan_n') }}<br><input type="number" name="fan_n" min="0" max="15" value="{{ fan.n }}" style="width:90px"></p>

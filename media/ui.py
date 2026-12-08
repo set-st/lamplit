@@ -302,8 +302,13 @@ STRIP_FROM = 6   # more posters than this: a straight overlapping row instead of
 
 
 def PREFS():
-    """Settings of the current profile (kept with its positions): fan_n, fan_deg."""
+    """Settings of the current profile (kept with its positions): fan_n, fan_deg, fan_ord, page_n."""
     return db.data.setdefault(REQ.uid, {'pos': {}}).setdefault('prefs', {})
+
+
+def page_size(default):
+    """How many tiles a list shows before "Show more": the profile's own number, else the list's default."""
+    return int(PREFS().get('page_n') or default)
 
 
 def poster_stack_data(rows):

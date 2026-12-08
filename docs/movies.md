@@ -476,7 +476,9 @@ in the CSS, nothing is loaded.
 positions: `{file id: {p: seconds, d: duration, t: time, w: 1 if watched}}`. Writes are atomic and deferred
 (every 30 s and on exit). The first visit creates a profile "Viewer" in the browser's language. The profile is
 selected per device (cookie `mu`); positions belong to the profile, not the device, so two devices playing the same
-video in one profile at once overwrite each other's position (the last save wins); settings (language, default quality, autoplay, search field look) are a cookie `ms` per device. A profile may have a birthday (day and month, in `profiles.json`).
+video in one profile at once overwrite each other's position (the last save wins); settings (language, default quality, autoplay, search field look) are a cookie `ms` per device. A profile may have a birthday (day and month, in `profiles.json`). Each profile also has its own settings in Settings, kept
+with its positions: the posters on folder cards and how many tiles a list shows before "Show more" (catalogue, genres,
+filmographies, people, recent files, theme search; empty: 48 / 24 / 20).
 
 ## Background work and the slow network share
 

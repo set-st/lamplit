@@ -121,7 +121,7 @@ def p_settings(h, s, qs):
                   themes=[('auto', T(s, 'th_auto') % T(s, 'th_' + seasons.current(bday=my_bday()))), ('off', T(s, 'th_off'))] +
                          [(k, T(s, 'th_' + k)) for k in seasons.THEMES],
                   apk=apk,
-                  fan={'name': (db.idx['users'].get(REQ.uid) or {}).get('name', ''), 'n': int(pr.get('fan_n', FAN)),
+                  page_n=pr.get('page_n'), fan={'name': (db.idx['users'].get(REQ.uid) or {}).get('name', ''), 'n': int(pr.get('fan_n', FAN)),
                        'deg': '%g' % float(pr.get('fan_deg', FAN_DEG)), 'rnd': pr.get('fan_ord') == 'random'},
                   sources=[{'name': x['name'], 'path': x['path'], 'ok': lib.source_ok(x['path']), 'n': counts.get(x['name'], 0)} for x in lib.CFG['sources']],
                   exclude='\n'.join(lib.CFG['exclude']), deepl_key=lib.CFG.get('deepl_key') or '', tmdb_key=lib.CFG.get('tmdb_key') or '',

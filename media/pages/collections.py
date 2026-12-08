@@ -2,7 +2,7 @@
 import urllib.parse
 import colls, lib, meta
 from texts import T
-from ui import P, page_t, poster_stack_data, art_url, item_card_data, cat_filter
+from ui import P, page_t, page_size, poster_stack_data, art_url, item_card_data, cat_filter
 
 
 # ---------------------------------------------------------------- collections
@@ -72,7 +72,7 @@ def theme_data(s, qs):
         th.update(found=any(x['miss'] for x in res), rows=[row(x) for x in res[:40] if x['miss']])
     else:
         sg = colls.kw_suggestions()
-        lim = len(sg) if qs.get('kall') == '1' else 20
+        lim = len(sg) if qs.get('kall') == '1' else page_size(20)     # then "Show all"
         th.update(found=bool(sg), rows=[row(x) for x in sg[:lim]], all_n=len(sg) if len(sg) > lim else 0,
                   nd=lib.q1('SELECT count(*) c FROM kw_dismiss')['c'])
     return th

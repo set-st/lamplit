@@ -404,6 +404,16 @@ class H(BaseHTTPRequestHandler):
                 if k in f:
                     s[k] = f[k]
             raise R(200, b'ok', 'text/plain', {'Set-Cookie': settings_cookie(settings_valid(s))})
+        if p == 'api/page_n':             # this profile's tiles before "Show more"; empty: the defaults
+            v = (f.get('page_n') or '').strip()
+            with db.lock:
+                pr = PREFS()
+                if v.isdigit():
+                    pr['page_n'] = max(6, min(200, int(v)))
+                else:
+                    pr.pop('page_n', None)
+                db.dirty.add(REQ.uid)
+            raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(T(s, 'saved'))})
         if p == 'api/prefs':
             def num(k, lo, hi, dflt):
                 try:

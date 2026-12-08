@@ -2,7 +2,7 @@
 import re
 import lib, meta, people, web
 from texts import T
-from ui import page_t, art_url, cat_url
+from ui import page_t, page_size, art_url, cat_url
 from pages.catalog import cat_data, cat_frag
 
 
@@ -134,9 +134,10 @@ def p_people(h, s, qs):
     ppl.sort(key=(lambda p: lib.natkey(rows[p]['name'])) if srt == 'name' else (lambda p: (-cnt[p], lib.natkey(rows[p]['name']))))
     o = int(qs['o']) if (qs.get('o') or '').isdigit() else 0
     inf = people.infos()
-    part = [person_card_data(s, p, rows[p]['name'], cnt[p], role[p], inf.get(rows[p]['tmdb'])) for p in ppl[o:o + PPL_PAGE]]
+    part = [person_card_data(s, p, rows[p]['name'], cnt[p], role[p], inf.get(rows[p]['tmdb'])) for p in ppl[o:o + page_size(PPL_PAGE)]]
     keep = {k: v for k, v in (('q', qs.get('q') or ''), ('r', r), ('s', srt if srt != 'count' else '')) if v}
-    more_url = cat_url('people', frag=1, o=o + PPL_PAGE, **keep) if o + PPL_PAGE < len(ppl) else ''
+    n = page_size(PPL_PAGE)
+    more_url = cat_url('people', frag=1, o=o + n, **keep) if o + n < len(ppl) else ''
     if qs.get('frag'):
         return web.macros('persons/macros.html').cards_more(part, more_url)
     people.fill_start(s['lg'])
