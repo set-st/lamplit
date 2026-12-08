@@ -1,9 +1,30 @@
 #!/usr/bin/env python3
 """Light Tube: a YouTube client for old browsers (iOS 8 Safari and up).
-Pages are rendered on the server; video is remuxed to HLS (H.264 + AAC) that old iOS plays natively."""
-import base64, hashlib, html, json, os, re, sys, threading, time, urllib.parse, urllib.request
+Pages are rendered on the server; video is remuxed to HLS (H.264 + AAC) that old iOS plays natively.
+
+How the HTML is made (every page comes from templates/, Jinja2; Python builds no page markup):
+- templates/base.html is the frame (header, page data window.D, scripts). A page template extends it and fills its body:
+  {% extends 'base.html' %}{% block body %}...{% endblock %}; Python renders it with page(s, title, 'area/name.html',
+  active, data, **values). A page's own scripts go into {% block scripts %} (after app.js).
+- One folder per area: home/ (home, feeds), search/, channels/ (channel, channel list, subscriptions), playlist/,
+  watch/ (the video page, its macros.html: controls, download / save buttons, "in the playlist" box, comments; the MP4
+  download page), library/ (library, lists, history), settings/, profiles/ ("who is watching"). parts/cards.html holds
+  the cards, grids, "More", section titles, the channel strip and the toggle buttons; parts/common.html the linkified
+  text, the bare error page and the background tasks panel. The header and the avatar come from shared/ui.html and the
+  common styles from base.css, both in shared/ (mounted at /shared): the same files for Movies, Music and Tube.
+- static/: app.css (Tube's own styles, after base.css), app.js (every page), player.js, inpl.js, ytpl.js (the video page),
+  served as static/<name>?v=<content hash>, gzipped, cached for a year.
+- Globals in every template and macro: t(key) (the text in the visitor's language, by REQ.s, set for every request),
+  icon (the SVG icons), P (the URL prefix), static(name) (a static file's URL).
+- Python computes (YouTube data, the profile's lists, progress, which marks) and passes plain values: cards() prepares
+  videos / channels / playlists for the card macro. Autoescape is on: never pass pre-escaped text. |safe only for
+  trusted HTML: icons, the JSON blob, the video description made by yt.video_page(); labels with entities are Markup.
+- Parts sent alone (the next cards of a grid, comments, "in the playlist", the activity panel) come from a macro:
+  macros(name).macro(...) returns Markup; frag() sends it."""
+import base64, gzip, hashlib, html, json, os, re, sys, threading, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import jinja2
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yt, stream
@@ -333,13 +354,6 @@ def uname(s, uid):
     return db.d['users'][uid].get('name') or T(s, 'me')
 
 
-def avatar(s, uid, size=30):
-    u = db.d['users'][uid]
-    n = uname(s, uid)
-    return ('<span class="pav" style="background:%s;width:%dpx;height:%dpx;line-height:%dpx;font-size:%dpx"><i>%s</i></span>' % (
-        esc(u.get('color', COLORS[0])), size, size, size, int(size * .5), esc(n[:1].upper())))
-
-
 def U():
     """Data of the profile of the current request."""
     return db.d['users'][REQ.uid]
@@ -421,438 +435,76 @@ def img(u):
     return P + 'img?u=' + urllib.parse.quote(u, safe='')
 
 
-# ================================================================ HTML pieces
-ICON = {'home': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>', 'subs': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="13" rx="2"/><path d="M10 9l5 2.5-5 2.5z" fill="currentColor"/><path d="M7 21h10"/></svg>', 'library': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><path d="M16 14l5 3-5 3z" fill="currentColor"/></svg>', 'settings': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'}
-SVG_BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M15 4l-8 8 8 8"/></svg>'
-SVG_SEARCH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>'
+# ================================================================ HTML: templates and static files
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHARED = os.environ.get('SHARED', '/shared')     # shared/ (the same for Movies, Music and Tube): base.css, shared/ui.html
+
+ICON = {'home': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>', 'subs': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="13" rx="2"/><path d="M10 9l5 2.5-5 2.5z" fill="currentColor"/><path d="M7 21h10"/></svg>', 'library': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><path d="M16 14l5 3-5 3z" fill="currentColor"/></svg>', 'settings': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+        # the background tasks button; the marks on a card: saved on the server, in the server's cache
+        'act': '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9" /><path d="M12 8v5l3 2"/></svg>',
+        'saved': '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+        'cached': '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>'}
+
+STATIC = {}       # styles and scripts: name -> (bytes, gzipped bytes, short hash); served as static/<name>?v=<hash>
+for _d in (os.path.join(SHARED, 'static'), os.path.join(HERE, 'static')):
+    for _n in sorted(os.listdir(_d)):
+        _b = open(os.path.join(_d, _n), 'rb').read()
+        STATIC[_n] = (_b, gzip.compress(_b, 9), hashlib.sha1(_b).hexdigest()[:10])
+CTYPE = {'.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8'}
 
 
-SVG_ACT = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9" /><path d="M12 8v5l3 2"/></svg>'
-SVG_SAVED = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>'
-SVG_CACHED = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>'
+def static_url(name):
+    return '%sstatic/%s?v=%s' % (P, name, STATIC[name][2])
 
 
-def card(s, v, row=False):
-    if v['type'] == 'channel':
-        return ('<a class="card ch" href="%schannel/%s"><span class="av"><img src="%s" alt=""></span>'
-                '<b>%s</b><small>%s<br>%s</small></a>') % (P, esc(v['id']), esc(img(v.get('thumb'))), esc(v['title']),
-                                                          esc(v.get('handle')), esc(v.get('subs')))
-    if v['type'] == 'playlist':
-        href = '%splaylist?list=%s' % (P, esc(v['id']))
-        th = img(v.get('thumb')) or (P + 'vi/%s/mq' % v['first'] if v.get('first') else '')
-        return ('<div class="card"><a class="th" href="%s"><img src="%s" alt="" loading="lazy">'
-                '<span class="pl">&#8801; %s</span></a><a class="t" href="%s">%s</a><small>%s</small></div>') % (
-            href, esc(th), esc(v.get('count')), href, esc(v['title']), esc(v.get('ch')))
-    href = '%swatch?v=%s' % (P, esc(v['id']))
-    if v.get('list'):
-        href += '&amp;list=' + esc(v['list'])
-    pr = progress(v['id'])
-    dur = v.get('dur') or ''
-    badge = '<span class="dur live">%s</span>' % T(s, 'live') if v.get('live') else \
-        ('<span class="dur">%s</span>' % esc(dur) if dur else '')
+env = jinja2.Environment(loader=jinja2.FileSystemLoader([os.path.join(HERE, 'templates'), os.path.join(SHARED, 'templates')]),
+                         autoescape=True, trim_blocks=True, lstrip_blocks=True)
+env.globals.update(P=P, static=static_url, icon=ICON, t=lambda k: T(REQ.s, k))
+
+
+def render(name, /, **kw):
+    return env.get_template(name).render(**kw)
+
+
+def macros(name):
+    """A template's macros as a module: macros('parts/cards.html').grid(cards) -> Markup."""
+    return env.get_template(name).module
+
+
+def av(uid, size=30):
+    """A profile's avatar, for ui.avatar() (shared/ui.html)."""
+    u = db.d['users'][uid]
+    return {'size': size, 'fs': int(size * .5), 'color': u.get('color', COLORS[0]), 'ini': uname(REQ.s, uid)[:1].upper()}
+
+
+def cards(its, row=False, cur=None):
+    """Videos, channels and playlists as the card macro (parts/cards.html) wants them: links, watched %, marks."""
     cset, sset = stream.local_sets()
-    marks = ''.join(m for m in (
-        '<i class="mk sv" title="%s">%s</i>' % (T(s, 'offline_on'), SVG_SAVED) if v['id'] in sset else '',
-        '<i class="mk ca" title="%s">%s</i>' % (T(s, 'b_cached'), SVG_CACHED) if v['id'] in cset else ''))
-    if marks:
-        badge += '<span class="mks">%s</span>' % marks
-    meta = ' · '.join(x for x in (v.get('views'), v.get('when')) if x)
-    chl = ('<a class="c" href="%schannel/%s">%s</a>' % (P, esc(v['cid']), esc(v['ch'])) if v.get('cid') and v.get('ch')
-           else ('<span class="c">%s</span>' % esc(v['ch']) if v.get('ch') else ''))
-    rm = v.get('_rm', '')
-    return ('<div class="card%s%s"><a class="th" href="%s"><img src="%svi/%s/mq" alt="" loading="lazy">%s%s</a>'
-            '<a class="t" href="%s">%s</a><small>%s%s%s</small>%s</div>') % (
-        ' row' if row else '', ' short' if v.get('short') else '', href, P, esc(v['id']), badge,
-        '<i class="pg"><i style="width:%d%%"></i></i>' % pr if pr else '', href, esc(v['title']), chl,
-        '<br>' if chl and meta else '', esc(meta), rm)
+    out = []
+    for v in its:
+        c = dict(v)
+        if v['type'] == 'channel':
+            c['img'] = img(v.get('thumb'))
+        elif v['type'] == 'playlist':
+            c['href'] = '%splaylist?list=%s' % (P, v['id'])
+            c['th'] = img(v.get('thumb')) or (P + 'vi/%s/mq' % v['first'] if v.get('first') else '')
+        else:
+            c['href'] = '%swatch?v=%s' % (P, v['id']) + ('&list=' + v['list'] if v.get('list') else '')
+            c.update(row=row, cur=v['id'] == cur, pr=progress(v['id']), saved=v['id'] in sset, cached=v['id'] in cset,
+                     meta=' · '.join(x for x in (v.get('views'), v.get('when')) if x))
+        out.append(c)
+    return out
 
 
-def grid(s, its, more=None, cls='grid'):
-    if not its and not more:
-        return '<p class="muted pad">%s</p>' % T(s, 'empty')
-    h = ''.join(card(s, v) for v in its)
-    return '<div class="%s">%s%s</div>' % (cls, h, more_btn(s, more) if more else '')
+def frag(its=None, more=None, row=False, html=None):
+    """A part of a page sent alone: the next cards with the next "More", or ready HTML (Markup from a macro)."""
+    if html is None:
+        html = macros('parts/cards.html').frag(cards(its, row), more)
+    return R(200, str(html).encode())
 
 
-def more_btn(s, url):
-    return '<a class="more" href="%s" data-u="%s">%s</a>' % (esc(url), esc(url + ('&' if '?' in url else '?') + 'frag=1'),
-                                                           T(s, 'more'))
-
-
-CSS = r'''
-*{-webkit-box-sizing:border-box;box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;font:15px/1.35 -apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif;background:#0f0f0f;color:#f1f1f1}
-body.light{background:#fff;color:#0f0f0f}
-a{color:inherit;text-decoration:none}
-.muted,small{color:#aaa}.light .muted,.light small{color:#606060}
-.pad{padding:12px}
-#hd{position:-webkit-sticky;position:sticky;top:0;z-index:10;background:#0f0f0f;border-bottom:1px solid #272727;padding:6px 8px;white-space:nowrap;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center}
-.light #hd{background:#fff;border-color:#e5e5e5}
-html.sa #hd{padding-top:26px}
-#bk{display:block;padding:4px 8px 4px 0;-webkit-flex-shrink:0;flex-shrink:0}
-#hd svg{display:inline-block;vertical-align:middle}
-#sf button svg{vertical-align:baseline}
-#hd .logo{display:block;font-weight:bold;font-size:18px;line-height:26px;padding:0 8px 0 2px;-webkit-flex-shrink:0;flex-shrink:0}
-#hd .logo b{display:inline-block;background:#f00;color:#fff;border-radius:6px;padding:0 6px;margin-right:3px;font-size:13px;line-height:20px;vertical-align:2px}
-#sf{display:block;position:relative;-webkit-box-flex:1;-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0;max-width:640px;margin-right:auto}
-#sf input{width:100%;font-size:15px;padding:7px 36px 7px 14px;border-radius:18px;border:1px solid #303030;background:#121212;color:inherit;-webkit-appearance:none}
-.light #sf input{background:#fff;border-color:#ccc}
-#sf button{position:absolute;right:4px;top:3px;background:none;border:0;color:#aaa;padding:4px 8px;font-size:13.33px}
-#sg{display:none;position:absolute;left:0;right:0;top:100%;background:#212121;border-radius:8px;margin-top:4px;overflow:hidden;z-index:20}
-.light #sg{background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25)}
-#sg a{display:block;padding:9px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#nav{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px}
-#nav a{display:inline-block;padding:6px 8px;font-size:13px;border-radius:16px}
-.chstrip{white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:0 6px 4px;font-size:0}
-.chstrip a{display:inline-block;vertical-align:top;width:84px;padding:4px;text-align:center;font-size:12px;white-space:normal}
-.chstrip img,.chstrip i{display:block;width:60px;height:60px;border-radius:50%;margin:0 auto 4px;background:#222}
-.chstrip i{font-style:normal;font-size:34px;line-height:56px;background:#272727}.light .chstrip i{background:#eee}
-.chstrip span{display:block;max-height:2.6em;overflow:hidden;line-height:1.3em}
-.chl{overflow:hidden}.chl img{width:40px;height:40px;border-radius:50%;vertical-align:middle;margin-right:8px}
-.chl .btn{float:right;font-size:12px;margin-top:4px}
-.plbox{background:#1f1f1f;border-radius:12px;padding:2px 10px 8px;margin:10px 0}.light .plbox{background:#f2f2f2}
-.plbox h3 a{color:inherit}
-.plbox h3 .plsv{float:right;background:#3a3a3a;font-size:12px;padding:4px 10px;margin:2px 0 0 8px;font-weight:600}
-.plbox .card.row{padding:3px 4px;font-size:13px;border-radius:8px}
-.plbox .card.row .th{width:34%;padding-top:19.1%;margin-right:8px;border-radius:6px}
-.plbox .card.row .t{font-size:13px;line-height:1.25em;max-height:2.5em;margin:0 0 1px}
-.plbox .card.row small{font-size:11.5px;line-height:1.3;max-height:2.6em}
-.plbox .card.row .dur{font-size:11px;padding:0 3px;right:3px;bottom:3px}
-.plbox .cur{background:#3a3a3a!important}.light .plbox .cur{background:#ddd!important}
-.card.row small,.card.row .t{overflow:hidden}
-.pav{display:inline-block;border-radius:50%;color:#fff;text-align:center;font-weight:bold;vertical-align:middle}
-.pav i{font-style:normal}
-/* centre the letter by its real cap height: phone fonts (Samsung and others) sit higher on line-height than desktop ones;
-   older browsers (the iPad) keep the line-height centring */
-@supports (text-box:trim-both cap alphabetic){.pav{display:-webkit-inline-flex;display:inline-flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center}
-.pav i{display:block;line-height:1;text-box:trim-both cap alphabetic}}
-#act{display:block;position:relative;-webkit-flex-shrink:0;flex-shrink:0;margin-left:4px;padding:5px;line-height:0;color:#3ea6ff;border-radius:50%}
-#act.off{display:none}
-#act svg{-webkit-animation:spin 1.6s linear infinite;animation:spin 1.6s linear infinite}
-@-webkit-keyframes spin{from{-webkit-transform:rotate(0)}to{-webkit-transform:rotate(360deg)}}
-@keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
-#actn{position:absolute;right:0;top:0;min-width:15px;height:15px;line-height:15px;border-radius:8px;background:#1a73e8;color:#fff;font-size:10px;text-align:center;padding:0 3px}
-#actp{position:fixed;top:52px;right:8px;width:380px;z-index:30;background:#212121;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.6);padding:10px 12px;font-size:14px;max-height:75vh;overflow-y:auto;-webkit-overflow-scrolling:touch;white-space:normal}
-.light #actp{background:#fff;box-shadow:0 6px 24px rgba(0,0,0,.25)}
-#actp h4{margin:0 0 6px;font-size:15px}
-#actp .x{float:right;font-size:22px;line-height:18px;padding:0 4px;color:inherit}
-#actp .ar{display:-webkit-box;display:-webkit-flex;display:flex;padding:8px 0;border-top:1px solid #333}.light #actp .ar{border-color:#e5e5e5}
-#actp .ar img{width:96px;height:54px;object-fit:cover;border-radius:6px;margin-right:10px;background:#333;display:block}
-#actp .ab{-webkit-box-flex:1;-webkit-flex:1;flex:1;min-width:0}
-#actp .ab a{color:inherit;font-weight:600;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#actp small{display:block;color:#aaa;font-size:12px;line-height:1.35}.light #actp small{color:#606060}
-#actp .pb{display:block;height:4px;background:#444;border-radius:2px;margin-top:5px;overflow:hidden}
-#actp .pb i{display:block;height:4px;background:#3ea6ff}
-#actp .pb i.j{background:#f9a825}
-#actp .st{color:#aaa;font-size:20px;padding:0 0 0 8px;line-height:20px}
-@media (max-width:420px){#actp{left:6px;right:6px;width:auto}}
-#who{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px;line-height:0}
-.whos{text-align:center;padding:30px 10px}
-.whos a.pf{display:inline-block;vertical-align:top;width:120px;margin:12px;color:inherit}
-.whos a.pf b{display:block;margin-top:8px;font-weight:normal;font-size:16px}
-.whos .pf.on .pav{box-shadow:0 0 0 3px #fff}.light .whos .pf.on .pav{box-shadow:0 0 0 3px #0f0f0f}
-.pform{max-width:520px;margin:0 auto;text-align:left}
-.pform .row{padding:10px 0;border-bottom:1px solid #272727}.light .pform .row{border-color:#e5e5e5}
-.pform input[type=text]{width:55%}
-#nav a.on{background:#272727}.light #nav a.on{background:#eee}
-#nav a i{font-style:normal;display:inline-block;vertical-align:middle;margin-right:4px;line-height:0}
-#nav a span{vertical-align:middle}
-@media (max-width:760px){#nav a span{display:none}#nav a{padding:6px 7px}#nav a i{margin-right:0}}
-@media (max-width:480px){#hd .logo span{display:none}#hd{padding:6px 10px 6px 6px}#nav{margin-left:4px}#nav a{padding:6px 5px}#hd .logo{padding-right:6px}#who{margin-left:8px}}
-@media (max-width:360px){#hd .logo{display:none}#nav a{padding:6px 3px}}
-h2{font-size:18px;margin:16px 12px 8px}
-h2 a.all{float:right;font-size:14px;font-weight:normal;color:#3ea6ff}
-.grid{padding:0 6px;font-size:0}
-.card{display:inline-block;vertical-align:top;width:25%;padding:6px;font-size:14px;position:relative}
-@media (max-width:1100px){.card{width:33.33%}}
-@media (max-width:760px){.card{width:50%}}
-@media (max-width:420px){.card{width:100%}}
-.card .th{display:block;position:relative;padding-top:56.25%;background:#222;border-radius:10px;overflow:hidden}
-.light .card .th{background:#ddd}
-.card .th img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
-.card.short .th{padding-top:56.25%}
-.card .t{display:block;font-weight:600;margin:6px 0 2px;max-height:2.7em;overflow:hidden;line-height:1.35em}
-.card small{display:block;font-size:12.5px;line-height:1.4}
-.card .c:hover{text-decoration:underline}
-.dur,.pl{position:absolute;right:5px;bottom:5px;background:rgba(0,0,0,.8);color:#fff;font-size:12px;padding:1px 4px;border-radius:4px;font-weight:600}
-.dur.live{background:#c00}
-.mks{position:absolute;left:5px;top:5px;line-height:0}
-.mk{display:inline-block;width:22px;height:22px;border-radius:50%;margin-right:3px;color:#fff;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.5)}
-.mk svg{margin-top:4px}
-.mk.sv{background:#2e9d4f}
-.mk.ca{background:#1a73e8}
-.plbox .card.row .mks{left:3px;top:3px}
-.plbox .card.row .mk{width:16px;height:16px;margin-right:2px}
-.plbox .card.row .mk svg{width:10px;height:10px;margin-top:3px}
-.pg{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.35)}
-.pg i{display:block;height:4px;background:#f00}
-.card.ch{text-align:center}
-.card.ch .av{display:block;width:60%;max-width:140px;margin:6px auto;border-radius:50%;overflow:hidden;background:#222}
-.card.ch .av img{display:block;width:100%}
-.card.ch b{display:block}
-.card .rm{position:absolute;top:10px;right:10px;background:rgba(0,0,0,.75);color:#fff;border:0;border-radius:50%;width:28px;height:28px;font-size:16px;line-height:28px;padding:0;text-align:center}
-.hrow{white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:0 6px;font-size:0}
-.hrow .card{width:260px;white-space:normal}
-.more{display:block;margin:8px auto 16px;width:200px;text-align:center;padding:9px;border-radius:18px;background:#272727;font-size:14px}
-.light .more{background:#eee}
-.btn{display:inline-block;padding:8px 14px;border-radius:18px;background:#272727;border:0;color:inherit;font-size:14px;font-family:inherit;margin:3px 4px 3px 0;vertical-align:middle;cursor:pointer}
-.light .btn{background:#f0f0f0}
-.light .plbox h3 .plsv{background:#e0e0e0}
-.btn.red{background:#f1f1f1;color:#0f0f0f}.light .btn.red{background:#0f0f0f;color:#fff}
-.btn.on{background:#3a3a3a;color:#aaa}.light .btn.on{background:#e5e5e5;color:#606060}
-select.btn{-webkit-appearance:none;padding-right:14px}
-.chips{padding:8px 12px;white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
-.chips a{display:inline-block;padding:6px 12px;margin:0 6px 6px 0;border-radius:8px;background:#272727;font-size:14px}
-.light .chips a{background:#f0f0f0}
-.chips a.on{background:#f1f1f1;color:#0f0f0f}.light .chips a.on{background:#0f0f0f;color:#fff}
-/* channel */
-.banner{height:0;padding-top:16%;background-size:cover;background-position:center}
-.chead{padding:12px;overflow:hidden}
-.chead img{float:left;width:88px;height:88px;border-radius:50%;margin-right:14px}
-.chead h1{font-size:22px;margin:4px 0}
-.chead .d{clear:both;padding-top:10px;white-space:pre-wrap;word-wrap:break-word}
-/* watch */
-#wt{overflow:hidden}
-#main{float:left;width:66%;padding:12px}
-#side{float:left;width:34%;padding:12px 12px 12px 0}
-@media (max-width:900px),(orientation:portrait){#main,#side{float:none;width:auto;padding:0}#side{padding:0 6px}}
-#pw{position:relative;background:#000;width:100%}
-#pw video{display:block;width:100%;max-height:78vh;background:#000}
-@media (max-width:900px),(orientation:portrait){#pw video{max-height:62vh}}
-#pwait{display:none;position:absolute;left:50%;top:38%;width:300px;margin-left:-150px;text-align:center;color:#fff;padding:10px 12px;background:rgba(0,0,0,.75);border-radius:10px;font-size:14px;pointer-events:none}
-#pwait b{display:block;font-size:16px;margin-bottom:2px}
-#pmsg{display:none;position:absolute;left:50%;top:40%;width:260px;margin-left:-130px;text-align:center;color:#fff;padding:10px;background:rgba(0,0,0,.7);border-radius:10px}
-#info{padding:0 12px}
-@media (min-width:901px) and (orientation:landscape){#info{padding:0}}
-#info h1{font-size:19px;margin:10px 0 4px}
-.ctl{margin:8px 0}
-.chrow{overflow:hidden;margin:8px 0}
-.chrow img{float:left;width:40px;height:40px;border-radius:50%;margin-right:10px}
-.chrow .n{display:inline-block;vertical-align:middle;margin-right:10px}
-.chrow .n small{display:block}
-.box{background:#272727;border-radius:12px;padding:10px 12px;margin:10px 0;word-wrap:break-word}
-.light .box{background:#f2f2f2}
-.box .d{white-space:pre-wrap;max-height:5.6em;overflow:hidden}
-.box.open .d{max-height:none}
-.box a,.cm a{color:#3ea6ff}
-.chap a{display:block;padding:5px 0;color:inherit}
-.chap a b{color:#3ea6ff;font-weight:normal;display:inline-block;min-width:64px}
-#side .card,#info .card.row{width:100%;padding:4px 0}
-.card.row{overflow:hidden}
-.card.row .th{float:left;width:42%;padding-top:23.6%;margin-right:8px}
-.card.row .t{margin-top:0}
-#side h3,#info h3{font-size:16px;margin:12px 0 6px}
-.qsel .card.row{background:none}
-.qsel .cur{background:#272727;border-radius:10px}.light .qsel .cur{background:#eee}
-.cm{overflow:hidden;margin:12px 0}
-.cm img{float:left;width:36px;height:36px;border-radius:50%;margin-right:10px}
-.cm .b{overflow:hidden}
-.cm .x{white-space:pre-wrap;word-wrap:break-word;margin:2px 0}
-.cm .r{margin-left:46px}
-.cm .rb{color:#3ea6ff;font-size:13px}
-.pin{font-size:12px;color:#aaa}
-form.set{padding:4px 12px}
-form.set label{display:block;margin:12px 0 4px;font-weight:600}
-textarea{width:100%;height:140px;font:13px monospace;background:#121212;color:inherit;border:1px solid #333;border-radius:8px;padding:8px}
-.light textarea{background:#fff;border-color:#ccc}
-input[type=text]{font-size:16px;padding:7px 10px;border-radius:8px;border:1px solid #444;background:#121212;color:inherit}
-.light input[type=text]{background:#fff;border-color:#ccc}
-.lrow{display:block;padding:10px 12px;border-bottom:1px solid #272727}
-.light .lrow{border-color:#eee}
-.lrow small{float:right}
-'''
-
-JS = r'''
-(function(){
-var D=window.D||{};
-function $(id){return document.getElementById(id)}
-function xhr(m,u,data,cb){var x=new XMLHttpRequest();x.open(m,u,true);
- if(data)x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
- x.onreadystatechange=function(){if(x.readyState==4&&cb)cb(x.status,x.responseText)};x.send(data||null);return x}
-function enc(o){var a=[];for(var k in o)a.push(k+'='+encodeURIComponent(o[k]));return a.join('&')}
-function closest(el,cls){while(el&&el!==document){if((' '+el.className+' ').indexOf(' '+cls+' ')>=0)return el;el=el.parentNode}return null}
-window.T$={xhr:xhr,enc:enc};
-/* standalone (home screen) mode: keep navigation inside the app */
-if(window.navigator.standalone){document.documentElement.className+=' sa';
- document.addEventListener('click',function(e){var a=e.target;while(a&&a.nodeName!='A')a=a.parentNode;
-  if(a&&a.href&&!a.getAttribute('target')&&a.getAttribute('href').charAt(0)!='#'&&!a.getAttribute('data-u')&&a.className.indexOf('ts')<0&&!e.defaultPrevented){e.preventDefault();location.href=a.href}},false)}
-/* load more */
-document.addEventListener('click',function(e){var a=e.target;
- if(a.className=='more'&&a.getAttribute('data-u')){e.preventDefault();var u=a.getAttribute('data-u');a.innerHTML='…';
-  xhr('GET',u,null,function(st,t){if(st!=200){a.innerHTML='!';return}var d=document.createElement('div');d.innerHTML=t;
-   var p=a.parentNode;while(d.firstChild)p.insertBefore(d.firstChild,a);p.removeChild(a)})}
- /* toggles: subscribe, lists */
- var b=closest(e.target,'tg');if(b){e.preventDefault();var on=b.className.indexOf(' on')<0;
-  var data=JSON.parse(b.getAttribute('data-p'));data.on=on?1:0;
-  xhr('POST',D.P+'api/'+b.getAttribute('data-a'),enc(data),function(st){if(st==200){
-   if(on){b.className+=' on'}else{b.className=b.className.replace(' on','')}
-   var l=b.getAttribute(on?'data-on':'data-off');if(l)b.innerHTML=l;
-   if(b.getAttribute('data-gone')&&!on){var c=closest(b,'card');if(c)c.parentNode.removeChild(c)}}})}
- var r=closest(e.target,'rm');if(r){e.preventDefault();xhr('POST',D.P+'api/'+r.getAttribute('data-a'),r.getAttribute('data-p'),function(st){
-   if(st==200){var c=closest(r,'card')||closest(r,'lrow');if(c)c.parentNode.removeChild(c)}})}
-},false);
-/* search suggestions */
-var q=$('q'),sg=$('sg'),st;
-if(q&&sg){q.addEventListener('input',function(){clearTimeout(st);var v=q.value;
- if(!v){sg.style.display='none';return}
- st=setTimeout(function(){xhr('GET',D.P+'api/sugg?q='+encodeURIComponent(v),null,function(s,t){
-  var a=[];try{a=JSON.parse(t)}catch(e){}var h='';
-  for(var i=0;i<a.length;i++)h+='<a href="'+D.P+'search?q='+encodeURIComponent(a[i])+'">'+a[i].replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</a>';
-  sg.innerHTML=h;sg.style.display=h?'block':'none'})},250)},false);
- q.addEventListener('blur',function(){setTimeout(function(){sg.style.display='none'},300)},false)}
-/* background activity indicator and panel */
-var act=$('act'),actp=null,actT=null;
-function actPoll(){clearTimeout(actT);
- if(document.hidden){actT=setTimeout(actPoll,5000);return}
- xhr('GET',D.P+'api/activity',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
-  if(r){act.className=r.n?'':'off';$('actn').innerHTML=r.n||'';if(actp)actp.innerHTML=r.html}
-  actT=setTimeout(actPoll,actp?2000:(r&&r.n?4000:20000))})}
-if(act){act.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
-  if(actp){actp.parentNode.removeChild(actp);actp=null;return}
-  actp=document.createElement('div');actp.id='actp';actp.innerHTML='…';document.body.appendChild(actp);actPoll()},false);
- document.addEventListener('click',function(e){if(!actp)return;var n=e.target;
-  if(n.className=='x'){e.preventDefault();actp.parentNode.removeChild(actp);actp=null;return}
-  var st=closest(n,'st');if(st){e.preventDefault();if(confirm(st.getAttribute('title')+'?'))
-   xhr('POST',D.P+'api/stopjob',st.getAttribute('data-p'),function(){actPoll()});return}
-  while(n&&n!=actp)n=n.parentNode;if(!n){actp.parentNode.removeChild(actp);actp=null}},false);
- actT=setTimeout(actPoll,act.className=='off'?20000:4000)}
-/* description expand */
-document.addEventListener('click',function(e){var b=closest(e.target,'box');
- if(b&&b.className.indexOf('open')<0&&e.target.nodeName!='A'){b.className+=' open'}},false);
-})();
-'''
-
-YTPL_JS = r'''
-(function(){var X=window.T$.xhr;X('GET',D.P+'api/ytpl?v='+D.id,null,function(s,t){var a=[];try{a=JSON.parse(t)}catch(e){}
- var sel=document.getElementById('addl'),nw=sel&&sel.querySelector('option[value=_new]');
- for(var i=0;i<a.length;i++){var p=a[i];
-  if(p.id=='WL'){var b=document.querySelector('.tg[data-p*="\\"wl\\""]');if(b&&p.on&&b.className.indexOf(' on')<0){b.className+=' on';b.innerHTML=b.getAttribute('data-on')}continue}
-  if(!sel)continue;var o=document.createElement('option');o.value='yt:'+p.id;o.text=(p.on?'\u2713 ':'')+p.title;o.setAttribute('data-on',p.on?'1':'0');sel.insertBefore(o,nw)}})})();
-'''
-
-PLAYER_JS = r'''
-(function(){
-var D=window.D,v=document.getElementById('v'),msg=document.getElementById('pmsg');
-if(!v)return;
-var X=window.T$.xhr,E=window.T$.enc,want=D.pos>5?D.pos:0,applied=false,lastSave=0,errs=0,wantPlay=false,gen=0;
-var IOS=/iP(ad|hone|od)/.test(navigator.userAgent);
-/* Browsers without native HLS (Firefox) play through hls.js (Media Source Extensions), loaded only when needed. */
-var NOHLS=!IOS&&!v.canPlayType('application/vnd.apple.mpegurl')&&!!(window.MediaSource||window.ManagedMediaSource),hls=null,hlsQ=null;
-function useHls(cb){if(window.Hls)return cb();if(hlsQ){hlsQ.push(cb);return}hlsQ=[cb];
- var sc=document.createElement('script');sc.src=D.P+'hls.min.js';sc.onload=function(){var q=hlsQ;hlsQ=[];for(var i=0;i<q.length;i++)q[i]()};
- sc.onerror=function(){hlsQ=null;msg.innerHTML=D.t.err;msg.style.display='block'};document.head.appendChild(sc)}
-function detach(){if(hls){try{hls.destroy()}catch(e){}hls=null}}
-function attach(src,play){detach();
- if(!NOHLS||!/\.m3u8/.test(src)){v.src=src;v.load();if(play){var p=v.play();if(p&&p.catch)p.catch(function(){})}return}
- var g=gen;useHls(function(){if(g!=gen||!window.Hls||!Hls.isSupported()){if(g==gen){v.src=src;v.load()}return}
-  /* the server may hold a segment request for up to 100 s while it downloads that part */
-  var pol={default:{maxTimeToFirstByteMs:110000,maxLoadTimeMs:180000,timeoutRetry:{maxNumRetry:2,retryDelayMs:1000,maxRetryDelayMs:4000},
-   errorRetry:{maxNumRetry:6,retryDelayMs:1000,maxRetryDelayMs:8000}}};
-  var h=hls=new Hls({startPosition:want>0?want:-1,enableCEA708Captions:false,renderTextTracksNatively:true,maxBufferLength:30,
-   fragLoadPolicy:pol,playlistLoadPolicy:pol,manifestLoadPolicy:pol});
-  h.on(Hls.Events.ERROR,function(ev,d){if(!d.fatal||h!=hls)return;
-   if(d.type==Hls.ErrorTypes.MEDIA_ERROR&&!h._rec){h._rec=1;h.recoverMediaError();return}
-   onErr()});
-  h.loadSource(src);h.attachMedia(v);
-  if(play){var p=v.play();if(p&&p.catch)p.catch(function(){})}})}
-/* Set the stream. iOS: right away (Safari waits for the playlist, and play() must run inside the tap).
-   Other browsers give up on a slow playlist after ~3 s, so wait until the server says it is ready. */
-function setSrc(src,t,play){want=t||0;applied=false;errs=0;v.setAttribute('data-src',src);
- if(IOS){v.src=src;v.load();if(play)v.play();return}
- if(D.live){++gen;attach(src,play);return}
- var g=++gen;detach();v.removeAttribute('src');try{v.load()}catch(e){}msg.innerHTML=D.t.prep;msg.style.display='block';wantPlay=wantPlay||play;
- X('GET',D.P+'api/ready?'+E({v:D.id,q:D.q}),null,function(s,txt){if(g!=gen)return;var j={};try{j=JSON.parse(txt)}catch(e){}
-  if(!j.ok){msg.innerHTML=D.t.err+'<br><small>'+(j.err||'').replace(/</g,'&lt;')+'</small>';return}
-  msg.style.display='none';attach(src,wantPlay)})}
-msg.onclick=function(){wantPlay=true};
-/* waiting indicator: seeking into a part the server has not downloaded yet can take a while */
-var pw=document.getElementById('pwait'),wT=null,pT=null,target=0,busy=false;
-function fmt(t){t=Math.floor(t);var h=Math.floor(t/3600),m=Math.floor(t/60)%60,s=t%60;return (h?h+':'+(m<10?'0':''):'')+m+':'+(s<10?'0':'')+s}
-function poll(){clearTimeout(pT);if(!busy)return;
- X('GET',D.P+'api/status?'+E({v:D.id,q:D.q}),null,function(st,t){if(!busy)return;var j={};try{j=JSON.parse(t)}catch(e){}
-  if(j.jump_from!=null&&target>=j.jump_from-1)
-   pw.innerHTML='<b>'+(target>j.jump_t+1?D.t.jump:D.t.loading)+'</b>';
-  else if(j.state=='running'&&j.dur&&target>j.ready_t+1)
-   pw.innerHTML='<b>'+D.t.dlsrv+'</b>'+fmt(j.ready_t)+' / '+fmt(j.dur)+' &middot; '+D.t.dlto+' '+fmt(target)+' ('+Math.floor(100*j.ready_t/j.dur)+'%)';
-  else pw.innerHTML='<b>'+D.t.loading+'</b>';
-  pT=setTimeout(poll,1500)})}
-function waitOn(){if(D.live)return;target=v.currentTime||target;if(busy)return;busy=true;clearTimeout(wT);
- wT=setTimeout(function(){if(busy){pw.innerHTML='<b>'+D.t.loading+'</b>';pw.style.display='block';poll()}},700)}
-function waitOff(){busy=false;clearTimeout(wT);clearTimeout(pT);pw.style.display='none'}
-v.addEventListener('seeking',function(){target=v.currentTime;waitOn()},false);
-v.addEventListener('waiting',waitOn,false);
-['playing','seeked','pause','error','ended','canplay'].forEach(function(n){v.addEventListener(n,function(){if((n=='seeked'||n=='canplay')&&(v.readyState<3||v.seeking))return;waitOff()},false)});
-v.addEventListener('timeupdate',function(){if(busy&&!v.seeking&&v.readyState>=3)waitOff()},false);
-function seekable(){try{var s=v.seekable;return s&&s.length?s.end(s.length-1):0}catch(e){return 0}}
-function apply(){if(applied)return;var end=seekable();
- if(want<=0){if(end>0&&v.currentTime>8&&!D.live){try{v.currentTime=0}catch(e){}}applied=end>0;return}
- if(end>=want+1||v.duration&&isFinite(v.duration)&&v.duration>=want){try{v.currentTime=want;applied=true}catch(e){}}}
-['loadedmetadata','durationchange','progress','playing','timeupdate','canplay'].forEach(function(n){v.addEventListener(n,apply,false)});
-function save(force){var t=v.currentTime||0,now=+new Date;if(!force&&now-lastSave<10000)return;lastSave=now;
- if(t<1||D.live)return;var dur=isFinite(v.duration)?v.duration:(D.len||0);
- X('POST',D.P+'api/pos',E({v:D.id,pos:Math.floor(t),len:Math.floor(D.len||dur||0),title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||'',f:force?1:0}))}
-v.addEventListener('timeupdate',function(){save(false)},false);
-v.addEventListener('pause',function(){save(true)},false);
-window.addEventListener('pagehide',function(){save(true)},false);
-v.addEventListener('playing',function(){msg.style.display='none'},false);
-v.addEventListener('waiting',function(){},false);
-v.addEventListener('ratechange',function(){},false);
-v.addEventListener('loadedmetadata',function(){if(D.sp&&D.sp!=1){try{v.playbackRate=+D.sp}catch(e){}}},false);
-function onErr(){if(++errs>2)return;
- X('GET',D.P+'api/status?'+E({v:D.id,q:D.q}),null,function(s,t){var j={};try{j=JSON.parse(t)}catch(e){}
-  if(j.state=='running'||j.state=='starting'){setTimeout(function(){reload(v.currentTime||want)},2000);return}
-  msg.innerHTML=D.t.err+'<br><small>'+(j.err||'').replace(/</g,'&lt;')+'</small><br><a class="btn" href="#" id="rt">'+D.t.retry+'</a>';msg.style.display='block';
-  document.getElementById('rt').onclick=function(e){e.preventDefault();msg.style.display='none';errs=0;reload(want)}})}
-v.addEventListener('error',function(){if(!hls)onErr()},false);
-function reload(t){setSrc(v.getAttribute('data-src').replace(/[?&]r=\d+$/,''),t,true)}
-/* Desktop browsers: read the stream before play, so the resume position and its frame show right away
-   (hls.js does this anyway). iOS keeps preload="none": the old iPad saves traffic and play() must come from the tap. */
-if(!IOS)v.preload='auto';
-if(!v.getAttribute('src'))setSrc(v.getAttribute('data-src'),want,false);
-else if(NOHLS){var s0=v.getAttribute('src');v.removeAttribute('src');++gen;attach(s0,false)}   /* ready already: saved, cached, live */
-else if(!IOS)v.load();
-/* captions list arrives once the server has the stream info */
-var cw=document.getElementById('cwrap');
-if(cw)X('GET',D.P+'api/subs?v='+D.id,null,function(s,t){var a=[];try{a=JSON.parse(t)}catch(e){}if(!a.length)return;
- var h='<select class="btn" id="csel"><option value="">'+D.t.cc+'</option>';
- for(var i=0;i<a.length;i++)h+='<option value="'+a[i].l+'">'+a[i].name.replace(/</g,'&lt;')+(a[i].auto?' (auto)':'')+'</option>';
- cw.innerHTML=h+'</select>';cs=document.getElementById('csel');cs.onchange=ccs});
-/* quality / speed / captions */
-var qs=document.getElementById('qsel');if(qs)qs.onchange=function(){D.q=qs.value;
- X('POST',D.P+'api/set',E({q:qs.value}));var src=D.P+'hls/'+D.id+'/'+qs.value+'/index.m3u8';setSrc(src,v.currentTime||want,true)};
-var ss=document.getElementById('ssel');if(ss)ss.onchange=function(){try{v.playbackRate=+ss.value}catch(e){}D.sp=ss.value;X('POST',D.P+'api/set',E({sp:ss.value}))};
-var cs=document.getElementById('csel');function ccs(){var tr=v.textTracks||[];
- for(var i=0;i<tr.length;i++)tr[i].mode=(tr[i].language==cs.value)?'showing':'disabled';
- if(cs.value&&!document.getElementById('tr-'+cs.value)){var t=document.createElement('track');t.kind='subtitles';t.srclang=cs.value;t.id='tr-'+cs.value;
-  t.src=D.P+'subs/'+D.id+'/'+cs.value+'.vtt';t.label=cs.options[cs.selectedIndex].text;v.appendChild(t);
-  setTimeout(function(){var tr=v.textTracks;for(var i=0;i<tr.length;i++)tr[i].mode=(tr[i].language==cs.value)?'showing':'disabled'},300)}}
-if(cs)cs.onchange=ccs;
-/* timestamps and chapters */
-document.addEventListener('click',function(e){var a=e.target;while(a&&a.nodeName!='A')a=a.parentNode;
- if(a&&a.getAttribute('data-t')!==null){e.preventDefault();var t=+a.getAttribute('data-t');
-  try{v.currentTime=t}catch(x){want=t;applied=false}v.play();window.scrollTo(0,0)}},false);
-/* autoplay: next video in the same <video> element (iOS allows play() after the first user tap) */
-var ap=document.getElementById('ap');if(ap)ap.onchange=function(){D.ap=ap.checked?'1':'0';X('POST',D.P+'api/set',E({ap:D.ap}))};
-v.addEventListener('ended',function(){save(true);X('POST',D.P+'api/pos',E({v:D.id,pos:Math.floor(D.len||v.duration||0),len:Math.floor(D.len||v.duration||0),title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||'',f:1}));
- if(D.ap!='1'||!D.next)return;
- X('GET',D.next,null,function(s,t){if(s!=200){location.href=D.next;return}
-  var d=document.createElement('div');d.innerHTML=t.replace(/^[\s\S]*?<body[^>]*>/,'').replace(/<\/body>[\s\S]*$/,'');
-  var nd=d.querySelector('#pd');if(!nd){location.href=D.next;return}
-  var nD=JSON.parse(nd.textContent||nd.innerHTML);
-  ['info','side'].forEach(function(id){var a=document.getElementById(id),b=d.querySelector('#'+id);if(a&&b)a.innerHTML=b.innerHTML});
-  var url=D.next;for(var k in nD)D[k]=nD[k];document.title=D.title;
-  try{history.replaceState(null,'',url)}catch(x){}
-  v.poster=D.poster;while(v.firstChild)v.removeChild(v.firstChild);
-  setSrc(D.src,D.pos>5?D.pos:0,true);window.scrollTo(0,0);if(window.loadInpl)loadInpl();
-  var q2=document.getElementById('qsel'),s2=document.getElementById('ssel'),c2=document.getElementById('csel'),a2=document.getElementById('ap');
-  if(q2)q2.onchange=qs.onchange,qs=q2;if(s2)s2.onchange=ss.onchange,ss=s2;if(c2&&cs)c2.onchange=cs.onchange,cs=c2;if(a2&&ap)a2.onchange=ap.onchange,ap=a2;
-  })},false);
-})();
-'''
-
-
-def page(s, title, body, active='', extra_head='', data=None, scripts=''):
+def page(s, title, tpl, active='', data=None, **kw):
+    """A whole page: templates/<tpl> (extends base.html) with the header's values and the page data (window.D)."""
     d = {'P': P}
     if data:
         d.update(data)
@@ -863,29 +515,19 @@ def page(s, title, body, active='', extra_head='', data=None, scripts=''):
         back = P
     href = {k: P + ('' if k == 'home' else k) for k in ('home', 'subs', 'library')}
     href['settings'] = P + 'settings?back=' + urllib.parse.quote(back, safe='')
-    nact = len(stream.activity())
-    nav = ''.join('<a href="%s" class="%s"><i>%s</i><span>%s</span></a>' % (
-        esc(href[k]), 'on' if k == active else '', ICON[k], T(s, k))
-        for k in ('home', 'subs', 'library', 'settings'))
-    return ('<!DOCTYPE html><html lang="%s"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<meta name="apple-mobile-web-app-capable" content="yes">'
-            '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
-            '<meta name="apple-mobile-web-app-title" content="Tube">'
-            '<link rel="apple-touch-icon" href="%sicon.png"><link rel="icon" href="%sfavicon.png">'
-            '<title>%s</title><style>%s</style>%s</head><body class="%s">'
-            '<div id="hd">%s<a class="logo" href="%s"><b>&#9654;</b><span>Tube</span></a>'
-            '<form id="sf" action="%ssearch" autocomplete="off"><input id="q" name="q" type="search" placeholder="%s" value="%s">'
-            '<button>' + SVG_SEARCH + '</button><div id="sg"></div></form><span id="nav">%s</span>'
-            '<a id="act" href="#" class="%s" title="%s">' + SVG_ACT + '<b id="actn">%s</b></a>'
-            '<a id="who" href="%swho" title="%s">%s</a></div>'
-            '%s<script>window.D=%s;</script><script>%s</script>%s</body></html>') % (
-        s['lg'], P, P, esc(title), CSS, extra_head, 'light' if s['th'] == 'light' else 'dark',
-        '' if active == 'home' else '<a id="bk" href="%s" onclick="if(history.length>1){history.back();return false}">%s</a>' % (P, SVG_BACK),
-        P, P,
-        T(s, 'search'), esc(data.get('sq', '') if data else ''), nav, '' if nact else 'off', T(s, 'act'), nact or '',
-        P, esc(uname(s, REQ.uid)), avatar(s, REQ.uid, 30), body, json.dumps(d, ensure_ascii=False).replace('</', '<\\/'),
-        JS, scripts)
+    nav = [{'href': href[k], 'on': k == active, 'icon': ICON[k], 'label': T(s, k)} for k in ('home', 'subs', 'library', 'settings')]
+    return render(tpl, s=s, lg=s['lg'], title=title, light=s['th'] == 'light', back=active != 'home',
+                  sq=(data or {}).get('sq', ''), nav=nav, nact=len(stream.activity()), me=av(REQ.uid, 30),
+                  who_title=uname(s, REQ.uid), data_json=json.dumps(d, ensure_ascii=False).replace('</', '<\\/'), **kw)
+
+
+def links(t):
+    """Text with its http(s) links, for the linkify macro (parts/common.html): [{'t': text} or {'u': url}]."""
+    out, pos = [], 0
+    for m in re.finditer(r'https?://[^\s<>"]+', t or ''):
+        out += [{'t': t[pos:m.start()]}, {'u': m.group(0)}]
+        pos = m.end()
+    return out + [{'t': (t or '')[pos:]}]
 
 
 # ================================================================ pages
@@ -989,57 +631,42 @@ def p_ytfeed(h, s, qs, bid):
             v['list'] = bid[2:]
     more = '%syt/%s?c=%s' % (P, bid, urllib.parse.quote(cont)) if cont else None
     if qs.get('frag') or qs.get('c'):
-        return frag(''.join(card(s, v) for v in its) + (more_btn(s, more) if more else ''))
-    extra = ''
-    if bid in ('VLWL', 'VLLL') and its:
-        extra = '<div class="pad"><a class="btn red" href="%swatch?v=%s&amp;list=%s">&#9654; %s</a></div>' % (
-            P, its[0]['id'], bid[2:], T(s, 'playall'))
-    return page(s, T(s, YT_FEEDS[bid]), '<h2>%s</h2>%s%s' % (T(s, YT_FEEDS[bid]), extra, grid(s, its, more)),
-                'subs' if bid == 'FEsubscriptions' else ('home' if bid == 'FEwhat_to_watch' else 'library'))
+        return frag(its, more)
+    playall = {'v': its[0]['id'], 'list': bid[2:]} if bid in ('VLWL', 'VLLL') and its else None
+    return page(s, T(s, YT_FEEDS[bid]), 'home/feed.html',
+                'subs' if bid == 'FEsubscriptions' else ('home' if bid == 'FEwhat_to_watch' else 'library'),
+                heading=T(s, YT_FEEDS[bid]), playall=playall, items=cards(its), next=more)
 
 
 def yt_section(s, bid, title_key, limit=12, row=False):
+    """A YouTube feed's first cards for the cd.section macro, or None when it is empty."""
     its, cont = _safe(lambda: yt.feed(bid, None, *hlg(s)), ([], None))
     if bid in ('VLWL', 'VLLL'):
         for v in its:
             v['list'] = bid[2:]
     if not its:
-        return ''
-    head = '<h2>%s <a class="all" href="%syt/%s">%s</a></h2>' % (T(s, title_key), P, bid, T(s, 'all'))
-    if row:
-        return head + '<div class="hrow">%s</div>' % ''.join(card(s, v) for v in its[:limit])
-    return head + grid(s, its[:limit])
+        return None
+    return {'title': T(s, title_key), 'href': '%syt/%s' % (P, bid), 'items': cards(its[:limit]), 'row': row}
 
 
 def p_home(h, s, qs):
-    body = []
     hist = sorted(U()['hist'].values(), key=lambda e: -e.get('ts', 0))
     cont = [dict(e, type='video') for e in hist if e.get('len') and 20 < e.get('pos', 0) < e['len'] - 30][:12]
-    if cont:
-        body.append('<h2>%s</h2><div class="hrow">%s</div>' % (T(s, 'cont'), ''.join(card(s, v) for v in cont)))
-    ytrec = []
+    ytrec, ytmore, sec, feed = [], None, None, None
     chans = my_channels(s)
-    if chans:
-        body.append('<h2>%s <a class="all" href="%schannels">%s</a></h2>%s' % (T(s, 'subs'), P, T(s, 'allch'), ch_strip(s, chans, 30)))
     if acc():
         ytrec, rc = _safe(lambda: yt.feed('FEwhat_to_watch', None, *hlg(s)), ([], None))
         ytrec = [x for x in ytrec if x['type'] != 'channel']
         sec = yt_section(s, 'FEsubscriptions', 'newsubs', 12)
-        if sec:
-            body.append(sec)
         if ytrec:
-            more = '%syt/FEwhat_to_watch?c=%s' % (P, urllib.parse.quote(rc)) if rc else None
-            body.append('<h2>%s</h2>%s' % (T(s, 'rec'), grid(s, ytrec, more)))
+            ytmore = '%syt/FEwhat_to_watch?c=%s' % (P, urllib.parse.quote(rc)) if rc else None
     elif U()['subs']:
-        fv, _ = sub_feed(s, 12)
-        body.append('<h2>%s <a class="all" href="%sfeed">%s</a></h2>%s' % (T(s, 'newsubs'), P, T(s, 'all'), grid(s, fv)))
+        feed, _ = sub_feed(s, 12)
     rec = recommended(s) if hist and not ytrec else []
-    if rec:
-        body.append('<h2>%s</h2>%s' % (T(s, 'rec'), grid(s, rec)))
-    chips = ''.join('<a href="%ssearch?q=%s">%s</a>' % (P, urllib.parse.quote(c), esc(c)) for c in T(s, 'chips').split('|'))
-    if not body:
-        body.append('<p class="pad muted">%s</p>' % T(s, 'welcome'))
-    return page(s, 'Tube', '<div class="chips">%s</div>' % chips + ''.join(body), 'home')
+    chips = [{'q': urllib.parse.quote(c), 'label': c} for c in T(s, 'chips').split('|')]
+    return page(s, 'Tube', 'home/index.html', 'home', chips=chips, cont=cards(cont), chans=strip(chans, 30), sec=sec,
+                ytrec=cards(ytrec), ytrec_more=ytmore, feed=None if feed is None else cards(feed), rec=cards(rec),
+                welcome=not (cont or chans or sec or ytrec or feed is not None or rec))
 
 
 def p_search(h, s, qs):
@@ -1062,23 +689,17 @@ def p_search(h, s, qs):
     base = '%ssearch?%s' % (P, urllib.parse.urlencode({'q': q, 'type': typ, 'sort': sort}))
     more = base + '&c=' + urllib.parse.quote(cont) if cont else None
     if qs.get('frag'):
-        return frag(''.join(card(s, v) for v in its) + (more_btn(s, more) if more else ''))
-    chips = []
-    for t, k in (('', 'all'), ('video', 'videos'), ('channel', 'channels'), ('playlist', 'playlists')):
-        chips.append('<a class="%s" href="%ssearch?%s">%s</a>' % ('on' if typ == t else '', P,
-                     esc(urllib.parse.urlencode({'q': q, 'type': t, 'sort': sort})), T(s, k)))
-    chips.append(' ')
-    for t, k in (('', 'relevance'), ('date', 'date'), ('views', 'views')):
-        chips.append('<a class="%s" href="%ssearch?%s">%s</a>' % ('on' if sort == t else '', P,
-                     esc(urllib.parse.urlencode({'q': q, 'type': typ, 'sort': t})), T(s, k)))
-    sg = ('<p class="pad muted">%s: <a href="%ssearch?q=%s" style="color:#3ea6ff">%s</a></p>' % (
-        T(s, 'did_you_mean'), P, urllib.parse.quote(sugg), esc(sugg))) if sugg else ''
-    body = '<div class="chips">%s</div>%s%s' % (''.join(chips), sg,
-                                               grid(s, its, more) if its else '<p class="pad muted">%s</p>' % T(s, 'nores'))
-    return page(s, q + ' — Tube', body, '', data={'sq': q})
+        return frag(its, more)
+    types = [{'on': typ == t, 'key': k, 'qs': urllib.parse.urlencode({'q': q, 'type': t, 'sort': sort})}
+             for t, k in (('', 'all'), ('video', 'videos'), ('channel', 'channels'), ('playlist', 'playlists'))]
+    sorts = [{'on': sort == t, 'key': k, 'qs': urllib.parse.urlencode({'q': q, 'type': typ, 'sort': t})}
+             for t, k in (('', 'relevance'), ('date', 'date'), ('views', 'views'))]
+    return page(s, q + ' — Tube', 'search/index.html', '', data={'sq': q}, types=types, sorts=sorts, sugg=sugg,
+                sugg_q=urllib.parse.quote(sugg or ''), items=cards(its), next=more)
 
 
-def sub_btn(s, cid, title, thumb, state=None):
+def sub_state(s, cid, title, thumb, state=None):
+    """The subscribe button's state for the cd.sub_btn macro: {on, p (its data for api/sub)}."""
     if state is not None:
         on = bool(state)
     elif acc():
@@ -1086,9 +707,7 @@ def sub_btn(s, cid, title, thumb, state=None):
         on = cid in _subc['ids']
     else:
         on = cid in U()['subs']
-    return '<a href="#" class="btn red tg%s" data-a="sub" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
-        ' on' if on else '', esc(json.dumps({'cid': cid, 'title': title, 'thumb': thumb})),
-        esc(T(s, 'subscribed')), esc(T(s, 'subscribe')), T(s, 'subscribed' if on else 'subscribe'))
+    return {'on': on, 'p': json.dumps({'cid': cid, 'title': title, 'thumb': thumb})}
 
 
 def p_channel(h, s, qs, cid):
@@ -1107,7 +726,7 @@ def p_channel(h, s, qs, cid):
         for v in its:
             v.setdefault('cid', cid)
         more = base + '&c=' + urllib.parse.quote(cont) if cont else None
-        return frag(''.join(card(s, v) for v in its) + (more_btn(s, more) if more else ''))
+        return frag(its, more)
     head, its, cont = yt.channel(cid, 'videos' if tab == 'about' else tab, None, *hlg(s))
     for v in its:
         if v['type'] == 'video':
@@ -1118,25 +737,12 @@ def p_channel(h, s, qs, cid):
         U()['subs'][cid]['thumb'] = head['thumb']
         db.save()
     more = base + '&c=' + urllib.parse.quote(cont) if cont else None
-    tabs = ''.join('<a class="%s" href="%schannel/%s?tab=%s">%s</a>' % ('on' if tab == t else '', P, cid, t, T(s, t if t != 'about' else 'about'))
-                   for t in ('videos', 'shorts', 'streams', 'playlists', 'about'))
-    banner = '<div class="banner" style="background-image:url(%s)"></div>' % esc(img(head['banner'])) if head.get('banner') else ''
-    meta = ' · '.join(x for x in (head.get('handle'), head.get('subs'), head.get('videos')) if x)
-    hd = ('%s<div class="chead"><img src="%s" alt=""><h1>%s</h1><div class="muted">%s</div><div style="margin-top:6px">%s</div>%s</div>') % (
-        banner, esc(img(head['thumb'])), esc(head['title']), esc(meta), sub_btn(s, cid, head['title'], head.get('thumb', '')),
-        '<div class="d">%s</div>' % linkify(head.get('desc', '')) if tab == 'about' else '')
-    content = '' if tab == 'about' else grid(s, its, more)
-    return page(s, head['title'] + ' — Tube', hd + '<div class="chips">%s</div>' % tabs + content, '')
-
-
-def linkify(t):
-    out, pos = [], 0
-    for m in re.finditer(r'https?://[^\s<>"]+', t):
-        out.append(esc(t[pos:m.start()]))
-        out.append('<a href="%s" target="_blank" rel="noreferrer" style="color:#3ea6ff">%s</a>' % (esc(m.group(0)), esc(m.group(0))))
-        pos = m.end()
-    out.append(esc(t[pos:]))
-    return ''.join(out)
+    return page(s, head['title'] + ' — Tube', 'channels/channel.html', '', head=head, cid=cid, tab=tab,
+                tabs=('videos', 'shorts', 'streams', 'playlists', 'about'),
+                banner=img(head['banner']) if head.get('banner') else '', thumb=img(head['thumb']),
+                meta=' · '.join(x for x in (head.get('handle'), head.get('subs'), head.get('videos')) if x),
+                sub=sub_state(s, cid, head['title'], head.get('thumb', '')), desc=links(head.get('desc', '')),
+                items=cards(its), next=more)
 
 
 def p_playlist(h, s, qs):
@@ -1150,21 +756,17 @@ def p_playlist(h, s, qs):
         for v in its:
             v['list'] = pid
         more = base + '&c=' + urllib.parse.quote(cont) if cont else None
-        return frag(''.join(card(s, v) for v in its) + (more_btn(s, more) if more else ''))
+        return frag(its, more)
     head, its, cont = yt.playlist(pid, None, *hlg(s))
     for v in its:
         v['list'] = pid
     more = base + '&c=' + urllib.parse.quote(cont) if cont else None
-    saved = pid in U()['saved']
     first = its[0]['id'] if its else ''
-    sv = '<a href="#" class="btn tg%s" data-a="savepl" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
-        ' on' if saved else '', esc(json.dumps({'id': pid, 'title': head['title'], 'first': first, 'count': ' · '.join(head.get('meta') or [])})),
-        esc(T(s, 'savedp')), esc(T(s, 'save')), T(s, 'savedp' if saved else 'save'))
-    hd = '<div class="pad"><h1 style="font-size:22px;margin:4px 0">%s</h1><div class="muted">%s</div>%s<div style="margin-top:8px">%s%s</div></div>' % (
-        esc(head['title']), esc(' · '.join(head.get('meta') or [])),
-        '<div class="box" style="margin:8px 0"><div class="d">%s</div></div>' % linkify(head['desc']) if head.get('desc') else '',
-        '<a class="btn red" href="%swatch?v=%s&amp;list=%s">&#9654; %s</a>' % (P, first, pid, T(s, 'playall')) if first else '', sv)
-    return page(s, head['title'] + ' — Tube', hd + grid(s, its, more), '')
+    meta = ' · '.join(head.get('meta') or [])
+    return page(s, head['title'] + ' — Tube', 'playlist/index.html', '', head=head, pid=pid, meta=meta, first=first,
+                desc=links(head['desc']) if head.get('desc') else None, saved=pid in U()['saved'],
+                save_p=json.dumps({'id': pid, 'title': head['title'], 'first': first, 'count': meta}),
+                items=cards(its), next=more)
 
 
 def p_watch(h, s, qs):
@@ -1222,98 +824,41 @@ def p_watch(h, s, qs):
     jb = stream.jobs.get((vid, q))
     src_now = bool(saved) or v['live'] or bool(re.search(r'iP(ad|hone|od)', ua)) or bool(stream.cached(vid, q)) or \
         bool(jb and (jb.planned or jb.state == 'done') and jb.state != 'error')
-    # info block
-    likes = U()['lists']['likes']['items']
-    wl = U()['lists']['wl']['items']
+    # the info block: likes / watch later toggles, own lists, quality / speed / captions
     meta = vmeta({'id': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid']})
-    in_l = lambda items: any(x['id'] == vid for x in items)
 
-    def tgl(key, label, on_label=None):
-        on = in_l(U()['lists'][key]['items'])
+    def tgl(key):
+        on = any(x['id'] == vid for x in U()['lists'][key]['items'])
         if key == 'likes' and acc() and v.get('liked') is not None:
             on = v['liked']
-        return '<a href="#" class="btn tg%s" data-a="list" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
-            ' on' if on else '', esc(json.dumps(dict(meta, key=key))), esc(on_label or label), esc(label), on_label if on and on_label else label)
-    my = [(k, L) for k, L in U()['lists'].items() if k not in ('wl', 'likes')]
-    addsel = '<select class="btn" id="addl" onchange="var o=this,n=\'\',op=o.options[o.selectedIndex],on=op.getAttribute(\'data-on\')==\'1\'?0:1;if(!o.value)return;if(o.value==\'_new\'){n=prompt(\'%s\');if(!n){o.value=\'\';return}}T$.xhr(\'POST\',D.P+\'api/list\',T$.enc({key:o.value,name:n,on:on,id:D.id,title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||\'\'}),function(st){if(st==200&&o.value!=\'_new\'){op.setAttribute(\'data-on\',on?\'1\':\'0\');op.text=(on?\'&#10003; \':\'\')+op.text.replace(/^\\u2713 /,\'\')}o.value=\'\'})"><option value="">%s</option>%s<option value="_new">+ %s</option></select>' % (
-        T(s, 'name'), T(s, 'addto'), ''.join('<option value="%s">%s</option>' % (esc(k), esc(L['name'])) for k, L in my), T(s, 'newl'))
+        return {'on': on, 'p': json.dumps(dict(meta, key=key))}
     try:
         info = yt._info_cache.get(vid)
     except Exception:
         info = None
-    qopts = ''.join('<option value="%s"%s>%sp</option>' % (x, ' selected' if int(x) == q else '', x) for x in SPEC['q'][1])
-    sopts = ''.join('<option value="%s"%s>%s×</option>' % (x, ' selected' if x == s['sp'] else '', x) for x in SPEC['sp'][1])
-    copts = ''
-    if info:
-        for t in yt.subtitle_tracks(info, s['lg']):
-            copts += '<option value="%s">%s%s</option>' % (esc(t['l']), esc(t['name']), ' (auto)' if t['auto'] else '')
-    ctl = ('<div class="ctl"><select class="btn" id="qsel" title="%s">%s</select> <select class="btn" id="ssel" title="%s">%s</select> '
-           '%s <label class="btn"><input type="checkbox" id="ap"%s> %s</label></div>') % (
-        T(s, 'quality'), qopts, T(s, 'speed'), sopts,
-        '<select class="btn" id="csel"><option value="">%s: %s</option>%s</select>' % (T(s, 'captions'), T(s, 'off'), copts) if copts else
-        '<span id="cwrap"></span>', ' checked' if s['ap'] == '1' else '', T(s, 'autoplay'))
-    stats = ' · '.join(x for x in (v['views'], v['date'] or v['ago']) if x)
-    chap = ''
-    if v['chapters']:
-        chap = '<div class="box chap open"><b>%s</b>%s</div>' % (T(s, 'chapters'), ''.join(
-            '<a href="#" class="ts" data-t="%d"><b>%s</b>%s</a>' % (c['t'], esc(c['time']), esc(c['title'])) for c in v['chapters']))
-    comments = ''
-    if v['ctoken']:
-        cu = '%scomments?c=%s' % (P, urllib.parse.quote(v['ctoken']))
-        comments = '<h3>%s %s</h3><div id="cms"><a class="more" href="%s" data-u="%s">%s</a></div>' % (
-            T(s, 'comments'), esc(v['ccount']), esc(cu), esc(cu + '&frag=1'), T(s, 'showc'))
-    info_html = ('<h1>%s</h1><div class="muted">%s%s</div>%s'
-                 '<div class="chrow"><a href="%schannel/%s"><img src="%s" alt=""></a><a class="n" href="%schannel/%s"><b>%s</b><small>%s</small></a>%s</div>'
-                 '<div>%s%s%s</div>'
-                 '<div class="box"><div class="d">%s</div></div>%s%s') % (
-        esc(v['title']), esc(stats), (' · &#128077; ' + esc(v['likes'])) if v['likes'] else '', ctl,
-        P, esc(v['cid']), esc(img(v['chthumb'])), P, esc(v['cid']), esc(v['ch']), esc(v['subs']),
-        sub_btn(s, v['cid'], v['ch'], v['chthumb'], v.get('subscribed') if acc() else None),
-        tgl('likes', '&#128077; ' + T(s, 'like')), tgl('wl', '+ ' + T(s, 'wl')), addsel + dl_buttons(s, vid, v, q, saved),
-        v['desc'], chap, comments)
-    side = ''
-    if queue:
-        rows = []
-        for x in queue:
-            c = card(s, x, row=True)
-            if x['id'] == vid:
-                c = c.replace('class="card row', 'class="card row cur', 1)
-            rows.append(c)
-        side += '<h3>%s: %s</h3><div class="qsel" style="max-height:420px;overflow-y:auto;-webkit-overflow-scrolling:touch">%s</div>' % (
-            T(s, 'queue'), esc(qtitle), ''.join(rows))
-    if not queue and v.get('cid') and not v.get('live'):
-        side += '<div id="inpl"></div>'
+    ctl = {'qs': SPEC['q'][1], 'q': q, 'sps': SPEC['sp'][1], 'sp': s['sp'], 'ap': s['ap'] == '1',
+           'subs': yt.subtitle_tracks(info, s['lg']) if info else []}
+    dl = None
+    if not v.get('live'):
+        dl = {'v': vid, 'q': q, 'on': bool(saved) or vid in U()['offline'],
+              'p': urllib.parse.urlencode({'v': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid']}),
+              'confirm': json.dumps(T(s, 'offline_del') + '?')}
+    comments = '%scomments?c=%s' % (P, urllib.parse.quote(v['ctoken'])) if v['ctoken'] else None
+    inpl = not queue and v.get('cid') and not v.get('live')
+    if inpl:
         plpool.submit(bind(lambda: _safe(lambda: channel_playlists_index(v['cid'], *hlg(s)), None)))
-    rel = v['related']
-    rmore = '%srelated?c=%s' % (P, urllib.parse.quote(v['rcont'])) if v.get('rcont') else None
-    side += '<h3>%s</h3>%s%s' % (T(s, 'related'), ''.join(card(s, x, row=True) for x in rel), more_btn(s, rmore) if rmore else '')
     data = {'id': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid'], 'pos': pos, 'len': e.get('len', 0),
             'q': q, 'sp': s['sp'], 'ap': s['ap'], 'next': nxt, 'live': v['live'], 'src': src, 'poster': poster,
             't': {'err': T(s, 'err'), 'retry': T(s, 'retry'), 'prep': T(s, 'prep'), 'loading': T(s, 'loading'), 'dlsrv': T(s, 'dl_server'), 'dlto': T(s, 'dl_to'), 'jump': T(s, 'jump'), 'cc': T(s, 'captions') + ': ' + T(s, 'off')}}
-    body = ('<div id="wt"><div id="main"><div id="pw"><video id="v" controls preload="none" webkit-playsinline playsinline '
-            'poster="%s" data-src="%s"%s></video><div id="pmsg"></div><div id="pwait"></div></div><div id="info">%s</div></div><div id="side">%s</div></div>'
-            '<script type="application/json" id="pd">%s</script>') % (
-        esc(poster), esc(src), (' src="%s"' % esc(src)) if src_now else '', info_html, side, esc(json.dumps(data, ensure_ascii=False)))
-    # page-specific scripts go after the common JS (they use T$ and D)
-    scripts = '<script>%s</script><script>%s</script>' % (PLAYER_JS, INPL_JS)
-    if acc():
-        scripts += '<script>%s</script>' % YTPL_JS
-    return page(s, v['title'] + ' — Tube', body, '', data=data, scripts=scripts)
-
-
-def dl_buttons(s, vid, v, q, saved):
-    if v.get('live'):
-        return ''
-    on = bool(saved) or vid in U()['offline']
-    meta = esc(urllib.parse.urlencode({'v': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid']}))
-    on_html = ('<span class="btn on">&#10003; %s</span><a href="#" class="btn" onclick="return offl(this,0)">&#10005; %s</a>' % (
-        T(s, 'offline_on'), T(s, 'offline_del')))
-    off_html = '<a href="#" class="btn" onclick="return offl(this,1)">%s</a>' % T(s, 'offline')
-    js = ('<script>function offl(b,on){if(!on&&!confirm(%s))return false;var w=document.getElementById("offw");'
-          'T$.xhr("POST",D.P+"api/offline",w.getAttribute("data-p")+"&on="+on,function(st){if(st==200)'
-          'w.innerHTML=w.getAttribute(on?"data-on":"data-off")});return false}</script>') % json.dumps(T(s, 'offline_del') + '?')
-    return (' <a class="btn" href="%sdl/%s/%d.mp4">&#8595; %s</a> <span id="offw" data-p="%s" data-on="%s" data-off="%s">%s</span>%s') % (
-        P, vid, q, T(s, 'download'), meta, esc(on_html), esc(off_html), on_html if on else off_html, js)
+    # page-specific scripts (static/player.js, inpl.js, ytpl.js) come after app.js (they use T$ and D)
+    return page(s, v['title'] + ' — Tube', 'watch/index.html', '', data=data, v=v, poster=poster, src=src, src_now=src_now,
+                stats=' · '.join(x for x in (v['views'], v['date'] or v['ago']) if x), ctl=ctl, chthumb=img(v['chthumb']),
+                sub=sub_state(s, v['cid'], v['ch'], v['chthumb'], v.get('subscribed') if acc() else None),
+                likes=tgl('likes'), wl=tgl('wl'), dl=dl, comments=comments,
+                mylists=[(k, L['name']) for k, L in U()['lists'].items() if k not in ('wl', 'likes')],
+                queue=cards(queue, row=True, cur=vid), qtitle=qtitle, inpl=inpl, related=cards(v['related'], row=True),
+                related_next='%srelated?c=%s' % (P, urllib.parse.quote(v['rcont'])) if v.get('rcont') else None,
+                pd_json=json.dumps(data, ensure_ascii=False).replace('</', '<\\/'), signed_in=acc())
 
 
 def safe_filename(t):
@@ -1333,12 +878,10 @@ def p_download(h, s, qs, vid, q):
         else:
             j.used, j.touched = True, time.time()          # keep the job alive while the page polls
             if j.state == 'error':
-                return R(502, ('<p style="font:16px sans-serif;padding:20px">%s<br><small>%s</small></p>' % (T(s, 'err'), esc(j.err))).encode())
+                return R(502, str(macros('parts/common.html').error(T(s, 'err'), j.err)).encode())
             pct = int(100 * j.segments() / j.planned) if j.planned else 0
-            body = ('<div class="pad" style="text-align:center;margin-top:40px"><h2>%s… %s</h2><p class="muted">%s</p>'
-                    '<p><a class="btn" href="%swatch?v=%s">%s</a></p></div><script>setTimeout(function(){location.reload()},3000)</script>') % (
-                T(s, 'dl_prep'), ('%d%%' % pct) if pct else '', T(s, 'dl_wait'), P, vid, esc(U()['hist'].get(vid, {}).get('title', '')) or '&#8592;')
-            return page(s, T(s, 'dl_prep'), body, '')
+            return page(s, T(s, 'dl_prep'), 'watch/download.html', '', vid=vid, pct=('%d%%' % pct) if pct else '',
+                        vtitle=U()['hist'].get(vid, {}).get('title', ''))
     f = stream.mp4_file(d)
     title = (U()['offline'].get(vid) or U()['hist'].get(vid) or {}).get('title') or vid
     fn = safe_filename(title)
@@ -1349,36 +892,13 @@ def p_download(h, s, qs, vid, q):
 
 def p_who(h, s, qs):
     manage = qs.get('m') == '1'
-    if not manage:
-        items = ''.join('<a class="pf%s" href="%sapi/use?u=%s">%s<b>%s</b></a>' % (
-            ' on' if uid == REQ.uid and getattr(REQ, 'chosen', False) else '', P, esc(uid), avatar(s, uid, 96), esc(uname(s, uid)))
-            for uid in db.d['order'])
-        items += '<a class="pf" href="%swho?m=1">%s<b>%s</b></a>' % (
-            P, '<span class="pav" style="background:#333;width:96px;height:96px;line-height:96px;font-size:48px"><i>+</i></span>', T(s, 'add_profile'))
-        body = '<div class="whos"><h1 style="font-weight:normal">%s</h1>%s<p><a class="btn" href="%swho?m=1">%s</a></p></div>' % (
-            T(s, 'who'), items, P, T(s, 'manage'))
-        return page(s, T(s, 'who'), body, '')
-    rows = ''
-    for uid in db.d['order']:
-        u = db.d['users'][uid]
-        colors = ''.join('<option value="%s"%s style="background:%s">&#9632; %s</option>' % (c, ' selected' if c == u.get('color') else '', c, c)
-                         for c in COLORS)
-        rows += ('<form class="row" method="post" action="%sapi/profile">%s <input type="hidden" name="u" value="%s">'
-                 '<input type="text" name="name" value="%s" placeholder="%s" maxlength="40"> <select class="btn" name="color">%s</select> '
-                 '<button class="btn" name="a" value="save">%s</button>%s</form>') % (
-            P, avatar(s, uid, 36), esc(uid), esc(u.get('name', '')), esc(T(s, 'me')), colors, T(s, 'save'),
-            (' <button class="btn" name="a" value="del" onclick="return confirm(\'%s?\')">&#10005;</button>' % esc(T(s, 'del_profile')))
-            if len(db.d['users']) > 1 else '')
-    body = ('<div class="whos"><h1 style="font-weight:normal">%s</h1><div class="pform">%s'
-            '<form class="row" method="post" action="%sapi/profile"><input type="hidden" name="a" value="add">'
-            '<input type="text" name="name" placeholder="%s" maxlength="40"> <button class="btn red">+ %s</button></form>'
-            '<p class="muted">%s</p><p><a class="btn" href="%swho">%s</a></p></div></div>') % (
-        T(s, 'profiles'), rows, P, T(s, 'name'), T(s, 'add_profile'), T(s, 'profile_help'), P, T(s, 'done'))
-    return page(s, T(s, 'profiles'), body, '')
+    users = [{'id': uid, 'on': uid == REQ.uid and getattr(REQ, 'chosen', False), 'name': uname(s, uid),
+              'raw_name': db.d['users'][uid].get('name', ''), 'color': db.d['users'][uid].get('color'),
+              'av': av(uid, 36 if manage else 96)} for uid in db.d['order']]
+    return page(s, T(s, 'profiles' if manage else 'who'), 'profiles/who.html', '', manage=manage, users=users,
+                colors=COLORS, plus={'size': 96, 'fs': 48, 'color': '#333', 'ini': '+'})
 
 
-# ---- "this video is in the author's playlist": YouTube only tells that when the URL has &list=,
-#      so the server indexes the channel's playlists (first 30, first ~100 videos each), kept for 6 hours.
 plpool = ThreadPoolExecutor(6)
 _plidx = {}            # cid -> {'t', 'vids': {vid: [pid…]}}
 _plc = {}              # pid -> (time, {'title', 'items'})
@@ -1463,56 +983,24 @@ def inpl_html(s, vid, cid):
     pid = min(cand, key=lambda p: len(get_pl(p, hl, gl)['items']))
     pl = get_pl(pid, hl, gl)
     ids = [x['id'] for x in pl['items']]
-    pos = ids.index(vid) + 1
-    rows = []
-    for x in pl['items']:
-        x = dict(x, list=pid)
-        h = card(s, x, row=True)
-        if x['id'] == vid:
-            h = h.replace('class="card row', 'class="card row cur', 1)
-        rows.append(h)
-    saved = pid in U()['saved']
-    sv = '<a href="#" class="btn tg plsv%s" data-a="savepl" data-p="%s" data-on="%s" data-off="%s">%s</a>' % (
-        ' on' if saved else '', esc(json.dumps({'id': pid, 'title': pl['title'], 'first': ids[0] if ids else '',
-                                               'count': ' · '.join(pl.get('meta') or [])})),
-        esc(T(s, 'savedp')), esc('+ ' + T(s, 'save')), T(s, 'savedp') if saved else '+ ' + T(s, 'save'))
-    return ('<div class="plbox"><h3>%s<small class="muted" style="display:block;font-weight:normal">%s</small>'
-            '<a href="%splaylist?list=%s">%s</a> <small class="muted">%d / %d</small></h3>'
-            '<div class="qsel" style="max-height:340px;overflow-y:auto;-webkit-overflow-scrolling:touch">%s</div></div>') % (
-        sv, T(s, 'in_playlist'), P, esc(pid), esc(pl['title']), pos, len(ids), ''.join(rows))
-
-
-INPL_JS = r'''
-window.loadInpl=function(){var b=document.getElementById('inpl');if(!b||!D.cid)return;
- T$.xhr('GET',D.P+'api/inpl?'+T$.enc({v:D.id,c:D.cid}),null,function(s,t){if(s!=200||!t)return;b.innerHTML=t;
-  var q=b.querySelector('.qsel'),c=b.querySelector('.cur');if(q&&c)q.scrollTop=Math.max(0,c.offsetTop-q.offsetTop-60)})};
-loadInpl();
-'''
+    return str(macros('watch/macros.html').inpl({
+        'pid': pid, 'title': pl['title'], 'pos': ids.index(vid) + 1, 'n': len(ids), 'saved': pid in U()['saved'],
+        'rows': cards([dict(x, list=pid) for x in pl['items']], row=True, cur=vid),
+        'save_p': json.dumps({'id': pid, 'title': pl['title'], 'first': ids[0] if ids else '', 'count': ' · '.join(pl.get('meta') or [])})}))
 
 
 def p_related(h, s, qs):
     its, cont = yt.related_more(qs.get('c', ''), *hlg(s))
     more = '%srelated?c=%s' % (P, urllib.parse.quote(cont)) if cont else None
-    return frag(''.join(card(s, x, row=True) for x in its) + (more_btn(s, more) if more else ''))
+    return frag(its, more, row=True)
 
 
 def p_comments(h, s, qs):
     cms, cont = yt.comments(qs.get('c', ''), *hlg(s))
-    out = []
-    for c in cms:
-        rep = ''
-        if c.get('rtok'):
-            u = '%scomments?c=%s&r=1' % (P, urllib.parse.quote(c['rtok']))
-            rep = '<div class="r"><a class="more rb" style="width:auto;margin:4px 0;background:none;text-align:left;padding:2px 0" href="%s" data-u="%s">&#9662; %s %s</a></div>' % (
-                esc(u), esc(u + '&frag=1'), esc(c['replies']), T(s, 'replies'))
-        out.append('<div class="cm%s"><img src="%s" alt="" loading="lazy"><div class="b">%s<b>%s</b> <small style="display:inline">%s</small>'
-                   '<div class="x">%s</div><small>&#128077; %s</small></div>%s</div>' % (
-                       ' r' if qs.get('r') else '', esc(img(c['thumb'])), '<div class="pin">&#128204;</div>' if c.get('pinned') else '',
-                       esc(c['author']), esc(c['when']), linkify(c['text']), esc(c['likes']), rep))
-    if cont:
-        u = '%scomments?c=%s%s' % (P, urllib.parse.quote(cont), '&r=1' if qs.get('r') else '')
-        out.append(more_btn(s, u))
-    return frag(''.join(out))
+    out = [dict(c, thumb=img(c['thumb']), text=links(c['text']),
+                rurl='%scomments?c=%s&r=1' % (P, urllib.parse.quote(c['rtok'])) if c.get('rtok') else None) for c in cms]
+    more = '%scomments?c=%s%s' % (P, urllib.parse.quote(cont), '&r=1' if qs.get('r') else '') if cont else None
+    return frag(html=macros('watch/macros.html').comments(out, more, bool(qs.get('r'))))
 
 
 def p_feed(h, s, qs):
@@ -1522,8 +1010,8 @@ def p_feed(h, s, qs):
     its, more = sub_feed(s, 60, off)
     murl = '%sfeed?o=%d' % (P, off + 60) if more else None
     if qs.get('frag'):
-        return frag(''.join(card(s, v) for v in its) + (more_btn(s, murl) if murl else ''))
-    return page(s, T(s, 'newsubs'), '<h2>%s</h2>%s' % (T(s, 'newsubs'), grid(s, its, murl)), 'subs')
+        return frag(its, murl)
+    return page(s, T(s, 'newsubs'), 'home/feed.html', 'subs', heading=T(s, 'newsubs'), items=cards(its), next=murl)
 
 
 def my_channels(s):
@@ -1536,56 +1024,28 @@ def my_channels(s):
             for cid, x in sorted(U()['subs'].items(), key=lambda kv: kv[1].get('title', '').lower())]
 
 
-def ch_strip(s, chans, limit=40):
-    if not chans:
-        return ''
-    items = ''.join('<a href="%schannel/%s"><img src="%s" alt="" loading="lazy"><span>%s</span></a>' % (
-        P, esc(c['id']), esc(img(c['thumb']) or P + 'chimg/' + c['id']), esc(c['title'])) for c in chans[:limit])
-    return ('<div class="chstrip">%s<a href="%schannels" class="allc"><i>&#8250;</i><span>%s</span></a></div>') % (
-        items, P, T(s, 'allch'))
+def strip(chans, limit=40):
+    """Channels with their picture's URL, for the cd.ch_strip macro and the channel list."""
+    return [dict(c, img=img(c['thumb']) or P + 'chimg/' + c['id']) for c in chans[:limit]]
 
 
 def p_channels(h, s, qs):
-    chans = my_channels(s)
-    rows = ''.join(
-        '<div class="lrow chl" data-n="%s"><a href="%schannel/%s"><img src="%s" alt="" loading="lazy"> <b>%s</b></a>%s</div>' % (
-            esc(c['title'].lower()), P, esc(c['id']), esc(img(c['thumb']) or P + 'chimg/' + c['id']), esc(c['title']),
-            sub_btn(s, c['id'], c['title'], c['thumb'], True))
-        for c in chans)
-    flt = ('<div class="pad"><input type="text" id="chf" placeholder="%s" style="width:100%%" '
-           'oninput="var q=this.value.toLowerCase(),r=document.querySelectorAll(\'.chl\');for(var i=0;i<r.length;i++)'
-           'r[i].style.display=r[i].getAttribute(\'data-n\').indexOf(q)<0?\'none\':\'\'"></div>') % T(s, 'filter_ch')
-    body = '<h2>%s (%d) <a class="all" href="%ssettings#import">%s</a></h2>%s%s' % (
-        T(s, 'channels'), len(chans), P, T(s, 'import'), flt if len(chans) > 8 else '',
-        rows or '<p class="pad muted">%s</p>' % T(s, 'empty'))
-    return page(s, T(s, 'channels'), body, 'subs')
+    chans = [dict(c, sub=sub_state(s, c['id'], c['title'], c['thumb'], True)) for c in strip(my_channels(s), None)]
+    return page(s, T(s, 'channels'), 'channels/list.html', 'subs', chans=chans)
 
 
 def p_subs(h, s, qs):
     if acc():
         chans = yt_subs(s, force=True)
         if chans:
-            body = '<h2>%s (%d) <a class="all" href="%schannels">%s</a></h2>%s' % (
-                T(s, 'channels'), len(chans), P, T(s, 'allch'), ch_strip(s, my_channels(s)))
-            body += yt_section(s, 'FEsubscriptions', 'newsubs', 36)
-            return page(s, T(s, 'subs'), body, 'subs')
+            return page(s, T(s, 'subs'), 'channels/subs.html', 'subs', n=len(chans), strip=strip(my_channels(s)),
+                        sec=yt_section(s, 'FEsubscriptions', 'newsubs', 36), feed=None, local=None)
     subs = sorted(U()['subs'].items(), key=lambda kv: kv[1].get('title', '').lower())
-    chans = ''.join(
-        '<div class="card ch"><a href="%schannel/%s"><span class="av"><img src="%s" alt="" loading="lazy"></span><b>%s</b></a>'
-        '<a href="#" class="btn tg on" style="font-size:12px;margin-top:4px" data-a="sub" data-p="%s" data-on="%s" data-off="%s">%s</a></div>' % (
-            P, esc(cid), esc(img(x.get('thumb')) or P + 'chimg/' + cid), esc(x.get('title')),
-            esc(json.dumps({'cid': cid, 'title': x.get('title', ''), 'thumb': x.get('thumb', '')})),
-            esc(T(s, 'subscribed')), esc(T(s, 'subscribe')), T(s, 'subscribed'))
-        for cid, x in subs)
+    local = [{'id': cid, 'title': x.get('title'), 'img': img(x.get('thumb')) or P + 'chimg/' + cid,
+              'p': json.dumps({'cid': cid, 'title': x.get('title', ''), 'thumb': x.get('thumb', '')})} for cid, x in subs]
     fv, _ = sub_feed(s, 24) if subs else ([], False)
-    body = ''
-    if subs:
-        body += '<h2>%s (%d) <a class="all" href="%schannels">%s</a></h2>%s' % (
-            T(s, 'channels'), len(subs), P, T(s, 'allch'), ch_strip(s, my_channels(s)))
-        body += '<h2>%s <a class="all" href="%sfeed">%s</a></h2>%s' % (T(s, 'newsubs'), P, T(s, 'all'), grid(s, fv))
-    body += '<h2>%s (%d) <a class="all" href="%ssettings#import">%s</a></h2><div class="grid">%s</div>' % (
-        T(s, 'channels'), len(subs), P, T(s, 'import'), chans or '<p class="pad muted">%s</p>' % T(s, 'empty'))
-    return page(s, T(s, 'subs'), body, 'subs')
+    return page(s, T(s, 'subs'), 'channels/subs.html', 'subs', n=len(subs), strip=strip(my_channels(s)) if subs else None,
+                sec=None, feed=cards(fv) if subs else None, local=local)
 
 
 def list_items(key):
@@ -1594,33 +1054,18 @@ def list_items(key):
 
 def p_library(h, s, qs):
     hist = sorted(U()['hist'].values(), key=lambda e: -e.get('ts', 0))[:24]
-    yb = ''
+    yt_secs = []
     if acc():
-        parts = list(pool.map(bind(lambda a: yt_section(s, *a)), (('FEhistory', 'history', 24, True), ('VLWL', 'wl', 24, True),
-                                                           ('VLLL', 'likes', 24, True), ('FEplaylist_aggregation', 'ytpl', 24, False))))
-        yb = ''.join(parts)
-        if yb:
-            yb += '<h2 style="margin-top:28px;border-top:1px solid #333;padding-top:16px">%s</h2>' % T(s, 'local')
-    body = yb + '<h2>%s <a class="all" href="%slist/hist">%s</a></h2><div class="hrow">%s</div>' % (
-        T(s, 'history'), P, T(s, 'all'), ''.join(card(s, dict(e, type='video')) for e in hist) or '<p class="pad muted">%s</p>' % T(s, 'empty'))
-    for key in ('wl', 'likes'):
-        its = list_items(key)[::-1][:24]
-        body += '<h2>%s (%d) <a class="all" href="%slist/%s">%s</a></h2><div class="hrow">%s</div>' % (
-            T(s, key), len(U()['lists'][key]['items']), P, key, T(s, 'all'),
-            ''.join(card(s, v) for v in its) or '<p class="pad muted" style="font-size:14px">%s</p>' % T(s, 'empty'))
-    my = [(k, L) for k, L in U()['lists'].items() if k not in ('wl', 'likes')]
-    body += '<h2>%s</h2>' % T(s, 'myl')
-    body += ''.join('<a class="lrow" href="%slist/%s">%s <small>%d</small></a>' % (P, esc(k), esc(L['name']), len(L['items'])) for k, L in my)
-    body += ('<form class="set" method="post" action="%sapi/newlist"><input type="text" name="name" placeholder="%s"> '
-             '<button class="btn">+ %s</button></form>') % (P, T(s, 'name'), T(s, 'newl'))
-    offl = [dict(x, id=k, type='video', _rm='<a href="#" class="rm" data-a="offline" data-p="%s">&times;</a>' % esc(
-        urllib.parse.urlencode({'v': k, 'on': 0}))) for k, x in sorted(U()['offline'].items(), key=lambda kv: -kv[1].get('ts', 0))]
-    if offl:
-        body += '<h2>%s (%d)</h2><p class="pad muted" style="padding-top:0;margin:0">%s</p>%s' % (
-            T(s, 'offline_list'), len(offl), T(s, 'offline_help'), grid(s, offl))
+        yt_secs = [x for x in pool.map(bind(lambda a: yt_section(s, *a)), (
+            ('FEhistory', 'history', 24, True), ('VLWL', 'wl', 24, True), ('VLLL', 'likes', 24, True),
+            ('FEplaylist_aggregation', 'ytpl', 24, False))) if x]
+    lists = [{'key': key, 'n': len(U()['lists'][key]['items']), 'items': cards(list_items(key)[::-1][:24])} for key in ('wl', 'likes')]
+    mylists = [(k, L['name'], len(L['items'])) for k, L in U()['lists'].items() if k not in ('wl', 'likes')]
+    offl = [dict(x, id=k, type='video', rm={'a': 'offline', 'p': urllib.parse.urlencode({'v': k, 'on': 0})})
+            for k, x in sorted(U()['offline'].items(), key=lambda kv: -kv[1].get('ts', 0))]
     sv = [dict(x, type='playlist', id=k) for k, x in U()['saved'].items()]
-    body += '<h2>%s</h2>%s' % (T(s, 'saved'), grid(s, sv))
     cl = stream.cached_list()
+    its = []
     if cl:
         known = {}
         for u in db.d['users'].values():
@@ -1633,54 +1078,44 @@ def p_library(h, s, qs):
                 e['meta'] = {'title': v['title'], 'ch': v.get('ch', ''), 'cid': v.get('cid', '')}
                 stream.set_meta(e['id'], e['meta'])
         list(pool.map(bind(look), miss[:12]))
-        its = []
         for e in cl:
             m, k = e['meta'], known.get(e['id'], {})
             its.append({'type': 'video', 'id': e['id'], 'title': m.get('title') or k.get('title') or e['id'],
                         'ch': m.get('ch') or k.get('ch', ''), 'cid': m.get('cid') or k.get('cid', ''),
                         'dur': fmt_dur(m['len']) if m.get('len') else k.get('dur', ''),
                         'views': '%s · %s' % (human_size(e['size']), ', '.join(q + 'p' for q in sorted(e['q'], key=int))),
-                        '_rm': '<a href="#" class="rm" data-a="cachedel" data-p="v=%s">&times;</a>' % esc(urllib.parse.quote(e['id']))})
-        body += '<h2>%s (%d, %s)</h2><p class="pad muted" style="padding-top:0;margin:0">%s</p>%s' % (
-            T(s, 'cache_list'), len(cl), human_size(sum(e['size'] for e in cl)), T(s, 'cache_help'), grid(s, its))
-    return page(s, T(s, 'library'), body, 'library')
+                        'rm': {'a': 'cachedel', 'p': 'v=' + urllib.parse.quote(e['id'])}})
+    return page(s, T(s, 'library'), 'library/index.html', 'library', yt_secs=yt_secs, hist=cards([dict(e, type='video') for e in hist]),
+                lists=lists, mylists=mylists, offline=cards(offl), saved=cards(sv), cached=cards(its),
+                cache_size=human_size(sum(e['size'] for e in cl)) if cl else '')
 
 
-def activity_html(s, its):
+def activity_rows(s, its):
+    """Background jobs for the activity macro (parts/common.html): title, status lines, progress, the stop button."""
     known = U()['offline']
     rows = []
     for e in its:
         m = e.get('meta') or {}
         k = known.get(e['id']) or U()['hist'].get(e['id']) or {}
-        title = m.get('title') or k.get('title') or e['id']
-        stop = ''
+        r = {'id': e['id'], 'title': m.get('title') or k.get('title') or e['id'], 'jump': None, 'stop': None}
         if e['kind'] == 'mp4':
-            st, pct, pj = T(s, 'act_mp4') + ' · %d%%' % e['pct'], e['pct'], None
+            lines, pct = [T(s, 'act_mp4') + ' · %d%%' % e['pct']], e['pct']
         elif e['state'] == 'starting':
-            st, pct, pj = T(s, 'act_prep') + ' · %dp' % e['q'], 0, None
+            lines, pct = [T(s, 'act_prep') + ' · %dp' % e['q']], 0
         else:
             tot = e['total'] or m.get('len') or 0
             pct = int(e['done'] * 100 / tot) if tot else 0
-            st = '%s · %dp · %s%s' % (T(s, 'act_dl'), e['q'], fmt_dur(e['done']),
-                                      ' / %s (%d%%)' % (fmt_dur(tot), pct) if tot else '')
-            pj = None
+            lines = ['%s · %dp · %s%s' % (T(s, 'act_dl'), e['q'], fmt_dur(e['done']), ' / %s (%d%%)' % (fmt_dur(tot), pct) if tot else '')]
             if 'jump_from' in e:
-                st += '<br>+ %s: %s → %s' % (T(s, 'act_jump'), fmt_dur(e['jump_from']), fmt_dur(e['jump_t']))
-                if tot:
-                    pj = (e['jump_from'] * 100 / tot, max(0.5, (e['jump_t'] - e['jump_from']) * 100 / tot))
-            st += '<br>' + ', '.join(x for x in (T(s, 'act_keep') if e['keep'] else '',
-                                                 T(s, 'act_watch') if e['watching'] else T(s, 'act_bg')) if x)
-            stop = '<a href="#" class="st" title="%s" data-p="%s">&times;</a>' % (
-                T(s, 'act_stop'), esc(urllib.parse.urlencode({'v': e['id'], 'q': e['q']})))
-        bar = '<i style="width:%.1f%%"></i>' % pct
-        if pj:   # the jump download: an orange piece at its place
-            bar = ('<span style="position:relative;display:block;height:4px"><i style="position:absolute;top:0;left:0;width:%.1f%%"></i>'
-                   '<i class="j" style="position:absolute;top:0;left:%.1f%%;width:%.1f%%"></i></span>') % (pct, pj[0], pj[1])
-        rows.append('<div class="ar"><a href="%swatch?v=%s"><img src="%svi/%s/mq" alt=""></a><div class="ab">'
-                    '<a href="%swatch?v=%s">%s</a><small>%s</small><span class="pb">%s</span></div>%s</div>' % (
-                        P, esc(e['id']), P, esc(e['id']), P, esc(e['id']), esc(title), st, bar, stop))
-    return '<a href="#" class="x">&times;</a><h4>%s</h4>%s<small style="margin-top:8px">%s</small>' % (
-        T(s, 'act'), ''.join(rows) or '<p class="muted">%s</p>' % T(s, 'act_none'), T(s, 'act_help'))
+                lines.append('+ %s: %s → %s' % (T(s, 'act_jump'), fmt_dur(e['jump_from']), fmt_dur(e['jump_t'])))
+                if tot:   # the jump download: an orange piece at its place
+                    r['jump'] = ('%.1f' % (e['jump_from'] * 100 / tot), '%.1f' % max(0.5, (e['jump_t'] - e['jump_from']) * 100 / tot))
+            lines.append(', '.join(x for x in (T(s, 'act_keep') if e['keep'] else '',
+                                               T(s, 'act_watch') if e['watching'] else T(s, 'act_bg')) if x))
+            r['stop'] = urllib.parse.urlencode({'v': e['id'], 'q': e['q']})
+        r.update(lines=lines, pct='%.1f' % pct)
+        rows.append(r)
+    return rows
 
 
 def human_size(n):
@@ -1689,29 +1124,19 @@ def human_size(n):
 
 def p_list(h, s, qs, key):
     if key == 'hist':
-        its = [dict(e, type='video', _rm='<a href="#" class="rm" data-a="histrm" data-p="v=%s">&times;</a>' % esc(e['id']))
+        its = [dict(e, type='video', rm={'a': 'histrm', 'p': 'v=' + e['id']})
                for e in sorted(U()['hist'].values(), key=lambda e: -e.get('ts', 0))[:300]]
-        hd = '<h2>%s <a class="all" href="#" onclick="if(confirm(\'%s?\'))T$.xhr(\'POST\',D.P+\'api/histclear\',\'x=1\',function(){location.reload()});return false">%s</a></h2>' % (
-            T(s, 'history'), T(s, 'clear'), T(s, 'clear'))
-        return page(s, T(s, 'history'), hd + grid(s, its), 'library')
+        return page(s, T(s, 'history'), 'library/list.html', 'library', key=key, items=cards(its))
     L = U()['lists'].get(key)
     if not L:
         return notfound()
     name = L['name'] or T(s, key)
     its = []
     for x in L['items'][::-1] if key in ('wl', 'likes') else L['items']:
-        v = dict(x, type='video', list='local:' + key)
-        v['_rm'] = '<a href="#" class="rm" data-a="list" data-p="%s">&times;</a>' % esc(urllib.parse.urlencode({'key': key, 'id': x['id'], 'on': 0}))
-        its.append(v)
-    first = its[0]['id'] if its else ''
-    tools = ''
-    if key not in ('wl', 'likes'):
-        tools = (' <a class="btn" href="#" onclick="var n=prompt(\'%s\',%s);if(n)T$.xhr(\'POST\',D.P+\'api/renlist\',T$.enc({key:\'%s\',name:n}),function(){location.reload()});return false">%s</a>'
-                 '<a class="btn" href="#" onclick="if(confirm(\'%s?\'))T$.xhr(\'POST\',D.P+\'api/dellist\',T$.enc({key:\'%s\'}),function(){location.href=D.P+\'library\'});return false">%s</a>') % (
-            T(s, 'name'), esc(json.dumps(name)), esc(key), T(s, 'rename'), T(s, 'delete'), esc(key), T(s, 'delete'))
-    hd = '<div class="pad"><h1 style="font-size:22px;margin:4px 0">%s</h1><span class="muted">%d</span><div style="margin-top:8px">%s%s</div></div>' % (
-        esc(name), len(its), '<a class="btn red" href="%swatch?v=%s&amp;list=local:%s">&#9654; %s</a>' % (P, first, esc(key), T(s, 'playall')) if first else '', tools)
-    return page(s, name, hd + grid(s, its), 'library')
+        its.append(dict(x, type='video', list='local:' + key,
+                        rm={'a': 'list', 'p': urllib.parse.urlencode({'key': key, 'id': x['id'], 'on': 0})}))
+    return page(s, name, 'library/list.html', 'library', key=key, name=name, name_json=json.dumps(name),
+                own=key not in ('wl', 'likes'), items=cards(its))
 
 
 def p_settings(h, s, qs, msg=''):
@@ -1720,49 +1145,16 @@ def p_settings(h, s, qs, msg=''):
     back = qs.get('back') or (m.group(1) if m and '/tube/settings' not in m.group(1) else P)
     if not back.startswith(P) or '\n' in back or back.startswith(P + 'settings'):
         back = P
-    def sel(k, opts):
-        return '<select class="btn" name="%s">%s</select>' % (k, ''.join(
-            '<option value="%s"%s>%s</option>' % (v, ' selected' if s[k] == v else '', esc(lbl)) for v, lbl in opts))
-    sz = stream.cache_size()
-    ssz = stream.dir_size(stream.SAVED)
     a = yt.account(*hlg(s))
-    if not a:
-        st = '<p class="muted">%s</p>' % T(s, 'acc_none')
-    elif a.get('error'):
-        st = '<p style="color:#f66">%s: %s</p>' % (T(s, 'acc_bad'), esc(a['error']))
-    else:
-        st = '<p>%s<b>%s</b> <span class="muted">%s</span></p>' % (
-            '<img src="%s" style="width:32px;height:32px;border-radius:50%%;vertical-align:middle;margin-right:8px" alt="">' % esc(img(a['thumb'])) if a.get('thumb') else '',
-            esc(T(s, 'acc_in') + ' ' + a['name']), esc(a.get('handle')))
-    accf = ('<form class="set" id="account" method="post" action="%scookies" enctype="multipart/form-data"><input type="hidden" name="back" value="' + esc(back) + '"><label>%s</label>%s%s'
-            '<p class="muted" style="margin:4px 0">%s</p><input type="file" name="file"><p><textarea name="text" placeholder="# Netscape HTTP Cookie File"></textarea></p>'
-            '<button class="btn red">%s</button>%s</form>') % (
-        P, T(s, 'account'), '<p style="color:#3ea6ff">%s</p>' % esc(qs.get('amsg', '')) if qs.get('amsg') else '', st, T(s, 'acc_help'),
-        T(s, 'acc_replace' if yt.logged_in() else 'acc_upload'),
-        (' <button class="btn" formaction="%sapi/cookies_del" onclick="return confirm(\'%s?\')">%s</button>' % (P, T(s, 'acc_remove'), T(s, 'acc_remove')))
-        if os.path.exists(yt.cookies_path()) else '')
-    body = ('<form class="set" method="post" action="%sapi/settings"><input type="hidden" name="back" value="' + esc(back) + '">'
-            '<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s<label>%s</label>%s'
-            '<label>%s</label><input type="text" name="gl" value="%s" size="3" maxlength="2"> <small style="display:inline">UA, US, DE, PL…</small>'
-            '<p><button class="btn red">%s</button></p></form>'
-            '<p class="pad muted" style="padding-bottom:0">' + T(s, 'saved_mb') + ': %.1f GB</p>' % (ssz / 1e9) + '<form class="set" method="post" action="%sapi/clearcache"><input type="hidden" name="back" value="' + esc(back) + '"><label>%s</label>%.1f GB '
-            '<button class="btn">%s</button></form>'
-            '<form class="set" id="import" method="post" action="%simport" enctype="multipart/form-data"><input type="hidden" name="back" value="' + esc(back) + '"><label>%s</label>'
-            '<p class="muted" style="margin:4px 0">%s</p>%s<input type="file" name="file"><p><textarea name="text" placeholder="https://www.youtube.com/@channel"></textarea></p>'
-            '<button class="btn red">%s</button> <a class="btn" href="%sexport.csv">%s</a></form>') % (
-        P, T(s, 'lang'), sel('lg', (('uk', 'Українська'), ('en', 'English'), ('ru', 'Русский'))),
-        T(s, 'theme'), sel('th', (('dark', T(s, 'dark')), ('light', T(s, 'light')))),
-        T(s, 'quality'), sel('q', [(x, x + 'p') for x in SPEC['q'][1]]),
-        T(s, 'autoplay'), sel('ap', (('1', T(s, 'on')), ('0', T(s, 'off')))),
-        T(s, 'feedshorts'), sel('fs', (('1', T(s, 'on')), ('0', T(s, 'off')))),
-        T(s, 'region'), esc(s['gl']), T(s, 'save'),
-        P, T(s, 'cache'), sz / 1e9, T(s, 'clear'),
-        P, T(s, 'import'), T(s, 'import_help'),
-        '<p style="color:#3ea6ff">%s</p>' % esc(msg) if msg else '', T(s, 'import'), P, T(s, 'export'))
-    i = body.index('</form>') + 7
-    body = body[:i] + accf + body[i:]
-    close = '<a class="all" href="%s" style="font-size:26px;line-height:20px;color:inherit">&#10005;</a>' % esc(back)
-    return page(s, T(s, 'settings'), '<h2>%s %s</h2>' % (T(s, 'settings'), close) + body, 'settings', data={'back': back})
+    sels = [(('lg', 'lang'), (('uk', 'Українська'), ('en', 'English'), ('ru', 'Русский'))),
+            (('th', 'theme'), (('dark', T(s, 'dark')), ('light', T(s, 'light')))),
+            (('q', 'quality'), [(x, x + 'p') for x in SPEC['q'][1]]),
+            (('ap', 'autoplay'), (('1', T(s, 'on')), ('0', T(s, 'off')))),
+            (('fs', 'feedshorts'), (('1', T(s, 'on')), ('0', T(s, 'off'))))]
+    return page(s, T(s, 'settings'), 'settings/index.html', 'settings', data={'back': back}, back_to=back, sels=sels,
+                acc=dict(a, thumb=img(a['thumb']) if a.get('thumb') else '') if a else None, amsg=qs.get('amsg', ''),
+                logged_in=yt.logged_in(), has_cookies=os.path.exists(yt.cookies_path()), msg=msg,
+                saved_gb='%.1f' % (stream.dir_size(stream.SAVED) / 1e9), cache_gb='%.1f' % (stream.cache_size() / 1e9))
 
 
 # ================================================================ import / export
@@ -1970,25 +1362,46 @@ def notfound():
     return R(404, b'not found', 'text/plain')
 
 
-def frag(s):
-    return R(200, s.encode())
-
-
-STATIC = {}
+IMAGES = {}
 for _n in ('icon.png', 'favicon.png'):
     try:
-        STATIC[_n] = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), _n), 'rb').read()
+        IMAGES[_n] = open(os.path.join(HERE, _n), 'rb').read()
     except OSError:
         pass
 
 
 # hls.js (Apache-2.0, vendor/) for browsers without native HLS (Firefox); sent gzip-compressed
 try:
-    import gzip
     HLSJS = gzip.compress(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vendor', 'hls.min.js'), 'rb').read(), 9)
 except OSError:
     HLSJS = None
 
+
+
+def clean_vtt(txt):
+    """YouTube's automatic captions as plain cues: they come "rolling" (each cue repeats the previous line, words carry
+    their own <00:00:01.234><c>…</c> timings, 10 ms cues bridge them); a browser would show every line twice."""
+    out, last = ['WEBVTT', ''], ''
+    for block in re.split(r'\n\s*\n', txt.replace('\r\n', '\n')):
+        lines = block.strip().split('\n')
+        k = next((i for i, l in enumerate(lines) if '-->' in l), None)
+        if k is None:
+            continue
+        m = re.match(r'([\d:.]+)\s+-->\s+([\d:.]+)', lines[k])
+        if not m:
+            continue
+        def sec(t):
+            p = [float(x) for x in t.split(':')]
+            return p[0] * 3600 + p[1] * 60 + p[2] if len(p) == 3 else p[0] * 60 + p[1]
+        if sec(m.group(2)) - sec(m.group(1)) < 0.05:
+            continue
+        text = [re.sub(r'<[^>]+>', '', l).strip() for l in lines[k + 1:]]
+        text = [l for l in text if l and l != last]
+        if not text:
+            continue
+        last = text[-1]
+        out += ['%s --> %s' % (m.group(1), m.group(2))] + text + ['']
+    return '\n'.join(out)
 
 class H(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -2023,7 +1436,7 @@ class H(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         path = u.path
         qs = {k: v[-1] for k, v in urllib.parse.parse_qs(u.query, keep_blank_values=True).items()}
-        s = settings(self)
+        s = REQ.s = settings(self)     # REQ.s: the language of t() in the templates
         if yt.logged_in():
             acc()
         try:
@@ -2033,7 +1446,7 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:
             import traceback
             traceback.print_exc()
-            out = R(500, ('<p style="font:16px sans-serif;padding:20px">Error: %s<br><a href="%s">Tube</a></p>' % (esc(e), P)).encode())
+            out = R(500, str(macros('parts/common.html').error('Error: %s' % e, home=True)).encode())
         if out is None:
             return
         if isinstance(out, R):
@@ -2096,8 +1509,15 @@ class H(BaseHTTPRequestHandler):
             if 'gzip' in (self.headers.get('Accept-Encoding') or ''):
                 raise R(200, HLSJS, 'application/javascript', {'Content-Encoding': 'gzip', 'Cache-Control': 'max-age=604800'})
             raise R(200, gzip.decompress(HLSJS), 'application/javascript', {'Cache-Control': 'max-age=604800'})
-        if p in STATIC:
-            raise R(200, STATIC[p], 'image/png', {'Cache-Control': 'max-age=604800'})
+        if p in IMAGES:
+            raise R(200, IMAGES[p], 'image/png', {'Cache-Control': 'max-age=604800'})
+        m = re.match(r'^static/([\w.-]+)$', p)
+        if m and m.group(1) in STATIC:      # styles and scripts: the URL carries their hash, so they are cached for good
+            b, gz, _ = STATIC[m.group(1)]
+            hd = {'Cache-Control': 'public, max-age=31536000', 'Vary': 'Accept-Encoding'}
+            if 'gzip' in (self.headers.get('Accept-Encoding') or ''):
+                b, hd['Content-Encoding'] = gz, 'gzip'
+            raise R(200, b, CTYPE.get(os.path.splitext(m.group(1))[1], 'application/octet-stream'), hd)
         m = re.match(r'^vi/([\w-]{11})/(mq|hq)$', p)
         if m:
             data, ct = fetch_img('https://i.ytimg.com/vi/%s/%sdefault.jpg' % m.groups())
@@ -2188,7 +1608,7 @@ class H(BaseHTTPRequestHandler):
             raise R(200, json.dumps(res).encode(), 'application/json')
         if p == 'api/activity':
             its = stream.activity()
-            raise R(200, json.dumps({'n': len(its), 'html': activity_html(s, its)}).encode(), 'application/json')
+            raise R(200, json.dumps({'n': len(its), 'html': str(macros('parts/common.html').activity(activity_rows(s, its)))}).encode(), 'application/json')
         if p == 'api/status':
             j = stream.jobs.get((qs.get('v', ''), int(qs.get('q', '0') or 0)))
             st = {'state': j.state, 'err': j.err, 'seg': j.segments(), 'ready_t': round(j.ready_time(), 1),
@@ -2293,7 +1713,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(413, 'too large', 'text/plain')
         raw = self.rfile.read(n) if n else b''
         self.begin()
-        s = settings(self)
+        s = REQ.s = settings(self)
         if yt.logged_in():
             acc()
         if p == 'api/profile':

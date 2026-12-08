@@ -1,0 +1,20 @@
+{# Small parts shared by the pages, and the parts sent alone that are not cards. #}
+
+{# text with its http(s) links made clickable: parts = app.links(text) [{t} or {u}]; no whitespace (white-space:pre-wrap) #}
+{% macro linkify(parts) %}{% for x in parts %}{% if x.u %}<a href="{{ x.u }}" target="_blank" rel="noreferrer" style="color:#3ea6ff">{{ x.u }}</a>{% else %}{{ x.t }}{% endif %}{% endfor %}{% endmacro %}
+
+{# a bare error page (500, a download that failed) #}
+{% macro error(msg, detail=none, home=false) -%}
+<p style="font:16px sans-serif;padding:20px">{{ msg }}<br>{% if home %}<a href="{{ P }}">Tube</a>{% else %}<small>{{ detail }}</small>{% endif %}</p>
+{%- endmacro %}
+
+{# the background tasks panel (api/activity): rows = app.activity_rows() [{id, title, lines, pct, jump ((left, width) or none), stop}] #}
+{% macro activity(rows) -%}
+<a href="#" class="x">&times;</a><h4>{{ t('act') }}</h4>
+{%- for r in rows %}<div class="ar"><a href="{{ P }}watch?v={{ r.id }}"><img src="{{ P }}vi/{{ r.id }}/mq" alt=""></a><div class="ab"><a href="{{ P }}watch?v={{ r.id }}">{{ r.title }}</a><small>
+{%- for l in r.lines %}{% if not loop.first %}<br>{% endif %}{{ l }}{% endfor %}</small><span class="pb">
+{%- if r.jump %}<span style="position:relative;display:block;height:4px"><i style="position:absolute;top:0;left:0;width:{{ r.pct }}%"></i><i class="j" style="position:absolute;top:0;left:{{ r.jump[0] }}%;width:{{ r.jump[1] }}%"></i></span>
+{%- else %}<i style="width:{{ r.pct }}%"></i>{% endif %}</span></div>
+{%- if r.stop %}<a href="#" class="st" title="{{ t('act_stop') }}" data-p="{{ r.stop }}">&times;</a>{% endif %}</div>
+{%- else %}<p class="muted">{{ t('act_none') }}</p>{% endfor %}<small style="margin-top:8px">{{ t('act_help') }}</small>
+{%- endmacro %}

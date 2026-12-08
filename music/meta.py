@@ -1,5 +1,7 @@
 """What the files lack, from free services without keys:
-- artist photos and missing album covers: Deezer (api.deezer.com), checked by the name;
+- albums without a cover, a year or a genre: MusicBrainz release group (title + artist, aliases count), its year and
+  genres, the cover from the Cover Art Archive;
+- artist photos and the covers still missing: Deezer (api.deezer.com), checked by the name;
 - artist biographies: MusicBrainz -> Wikidata -> Wikipedia summary in the interface language (else English);
 - lyrics: an .lrc file next to the track, else LRCLIB (lrclib.net, synced when it has them).
 A background thread works through what is missing, slowly; failures are retried after a while."""
@@ -60,6 +62,74 @@ def album_cover(al):
             except Exception:
                 return False
     return False
+
+
+# ---------------------------------------------------------------- MusicBrainz releases + Cover Art Archive
+def _bare(t):
+    """An album title without edition notes in brackets, for comparing."""
+    t = re.sub(r'\s*[\[(][^\])]*[\])]', '', t or '')
+    return re.sub(r'[^\w]+', '', lib.norm(t))
+
+
+def find_release_group(al):
+    """The MusicBrainz release group of an album: searched by title and artist, accepted only when the title (without
+    edition notes) and an artist name or alias match. None: the service did not answer; '' : not found."""
+    title = re.sub(r'\s*[\[(][^\])]*[\])]\s*$', '', al['title']).strip() or al['title']
+    q = 'releasegroup:"%s" AND artist:"%s"' % (title.replace('"', ''), al['artist'].replace('"', ''))
+    try:
+        d = jget('https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=10&query=' + urllib.parse.quote(q), mb=True)
+    except Exception:
+        return None
+    want = _bare(al['title'])
+    for g in d.get('release-groups') or []:
+        if int(g.get('score', 0)) < 80 or _bare(g.get('title')) != want:
+            continue
+        names = []
+        for c in g.get('artist-credit') or []:
+            a = c.get('artist') or {}
+            names += [c.get('name', ''), a.get('name', '')] + [x.get('name', '') for x in a.get('aliases') or []]
+        if any(same(n, al['artist']) for n in names if n):
+            return g
+    return ''
+
+
+def release_genres(rgid):
+    """The release group's genres (MusicBrainz votes), most voted first, as "A / B"."""
+    try:
+        d = jget('https://musicbrainz.org/ws/2/release-group/%s?fmt=json&inc=genres' % rgid, mb=True)
+    except Exception:
+        return ''
+    gs = sorted(d.get('genres') or [], key=lambda g: -int(g.get('count', 0)))
+    return ' / '.join(g['name'].title() for g in gs[:2])
+
+
+def caa_cover(rgid, al_id):
+    """The front cover of a release group from the Cover Art Archive (the 500 px thumbnail)."""
+    try:
+        return lib.save_image(get('https://coverartarchive.org/release-group/%s/front-500' % rgid, timeout=30),
+                              lib.art_path('al', al_id))
+    except Exception:
+        return False
+
+
+def album_mb(al):
+    """Look the album up in MusicBrainz once: its id, the year and genre when the tags lack them, the cover when the
+    files and the folder have none (Cover Art Archive)."""
+    g = find_release_group(al)
+    if g is None:
+        return False                          # try again later
+    upd = {'mb_try': time.time()}
+    if g:
+        upd['mbid'] = g['id']
+        y = (g.get('first-release-date') or '')[:4]
+        if y.isdigit():
+            upd['mb_year'] = int(y)
+        if not al['genre']:
+            upd['mb_genre'] = release_genres(g['id'])
+        if not al['cover'] and caa_cover(g['id'], al['id']):
+            upd.update(cover=1, cover_src='caa')
+    lib.ex('UPDATE albums SET %s WHERE id=?' % ', '.join(k + '=?' for k in upd), list(upd.values()) + [al['id']])
+    return True
 
 
 # ---------------------------------------------------------------- biographies
@@ -183,6 +253,11 @@ def worker():
 
 def work():
     old = time.time() - RETRY
+    # MusicBrainz first for albums lacking a cover, a year or a genre (Deezer stays the fallback for covers)
+    for al in lib.q("SELECT id, title, artist, genre, cover FROM albums WHERE (cover=0 OR year=0 OR genre='') AND mb_try<? "
+                    "AND artist!='' AND artist!='Various Artists' ORDER BY cover, year", (old,)):
+        album_mb(al)
+    lib.fill_from_mb()
     for al in lib.q('SELECT id, title, artist FROM albums WHERE cover=0 AND cover_try<? AND artist!=\'\' '
                     'AND artist!=\'Various Artists\'', (old,)):
         ok = album_cover(al)

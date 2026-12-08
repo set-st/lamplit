@@ -1,0 +1,9 @@
+{# All subscribed channels, with a filter when there are many. #}
+{% extends 'base.html' %}
+{% import 'parts/cards.html' as cd %}
+{% block body %}
+{{ cd.h2(t('channels') ~ ' (' ~ chans|length ~ ')', P ~ 'settings#import', t('import')) }}
+{% if chans|length > 8 %}<div class="pad"><input type="text" id="chf" placeholder="{{ t('filter_ch') }}" style="width:100%" oninput="var q=this.value.toLowerCase(),r=document.querySelectorAll('.chl');for(var i=0;i<r.length;i++)r[i].style.display=r[i].getAttribute('data-n').indexOf(q)<0?'none':''"></div>{% endif %}
+{% for c in chans %}<div class="lrow chl" data-n="{{ c.title|lower }}"><a href="{{ P }}channel/{{ c.id }}"><img src="{{ c.img }}" alt="" loading="lazy"> <b>{{ c.title }}</b></a>{{ cd.sub_btn(c.sub) }}</div>
+{%- else %}{{ cd.empty() }}{% endfor %}
+{% endblock %}

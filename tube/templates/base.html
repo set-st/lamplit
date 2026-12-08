@@ -1,0 +1,22 @@
+{# Every page: the header (back, logo, search with suggestions, navigation, background tasks, profile), the page's body,
+   the page data (window.D) and the scripts. Page templates extend it and fill the blocks body and (their own scripts)
+   scripts. #}
+{% import 'shared/ui.html' as ui %}
+<!DOCTYPE html><html lang="{{ lg }}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tube">
+<link rel="apple-touch-icon" href="{{ P }}icon.png"><link rel="icon" href="{{ P }}favicon.png">
+<title>{{ title }}</title>
+<link rel="stylesheet" href="{{ static('base.css') }}"><link rel="stylesheet" href="{{ static('app.css') }}">
+</head><body class="{{ 'light' if light else 'dark' }}">
+{#- the header is shared with Movies and Music (shared/ui.html); the suggestions box and the background tasks button are Tube's own #}
+{% call ui.header(P, '<b>&#9654;</b>', 'Tube', t('search'), sq, nav, me, back=back, input_id='q', sf_extra='<div id="sg"></div>', who_title=who_title) -%}
+<a id="act" href="#" class="{{ '' if nact else 'off' }}" title="{{ t('act') }}">{{ icon.act|safe }}<b id="actn">{{ nact or '' }}</b></a>
+{%- endcall %}
+{% block body %}{% endblock %}
+<script>window.D={{ data_json|safe }};</script>
+<script src="{{ static('app.js') }}"></script>
+{% block scripts %}{% endblock %}{# a page's own scripts #}
+</body></html>

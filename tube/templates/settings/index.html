@@ -1,0 +1,22 @@
+{# Settings (kept in the "ts" cookie), the YouTube account (cookies), saved videos and the cache, import / export of
+   subscriptions. Every form carries "back": the page the settings were opened from (the close button goes there too). #}
+{% extends 'base.html' %}
+{% macro sel(k, opts) %}<select class="btn" name="{{ k }}">{% for v, label in opts %}<option value="{{ v }}"{% if s[k] == v %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% endmacro %}
+{% block body %}
+<h2>{{ t('settings') }} <a class="all" href="{{ back_to }}" style="font-size:26px;line-height:20px;color:inherit">&#10005;</a></h2>
+<form class="set" method="post" action="{{ P }}api/settings"><input type="hidden" name="back" value="{{ back_to }}">
+{%- for k, opts in sels %}<label>{{ t(k[1]) }}</label>{{ sel(k[0], opts) }}{% endfor -%}
+<label>{{ t('region') }}</label><input type="text" name="gl" value="{{ s.gl }}" size="3" maxlength="2"> <small style="display:inline">UA, US, DE, PL…</small><p><button class="btn red">{{ t('save') }}</button></p></form>
+<form class="set" id="account" method="post" action="{{ P }}cookies" enctype="multipart/form-data"><input type="hidden" name="back" value="{{ back_to }}"><label>{{ t('account') }}</label>
+{%- if amsg %}<p style="color:#3ea6ff">{{ amsg }}</p>{% endif %}
+{%- if not acc %}<p class="muted">{{ t('acc_none') }}</p>
+{%- elif acc.error %}<p style="color:#f66">{{ t('acc_bad') }}: {{ acc.error }}</p>
+{%- else %}<p>{% if acc.thumb %}<img src="{{ acc.thumb }}" style="width:32px;height:32px;border-radius:50%;vertical-align:middle;margin-right:8px" alt="">{% endif %}<b>{{ t('acc_in') ~ ' ' ~ acc.name }}</b> <span class="muted">{{ acc.handle or '' }}</span></p>{% endif -%}
+<p class="muted" style="margin:4px 0">{{ t('acc_help') }}</p><input type="file" name="file"><p><textarea name="text" placeholder="# Netscape HTTP Cookie File"></textarea></p><button class="btn red">{{ t('acc_replace' if logged_in else 'acc_upload') }}</button>
+{%- if has_cookies %} <button class="btn" formaction="{{ P }}api/cookies_del" onclick="return confirm('{{ t('acc_remove') }}?')">{{ t('acc_remove') }}</button>{% endif %}</form>
+<p class="pad muted" style="padding-bottom:0">{{ t('saved_mb') }}: {{ saved_gb }} GB</p>
+<form class="set" method="post" action="{{ P }}api/clearcache"><input type="hidden" name="back" value="{{ back_to }}"><label>{{ t('cache') }}</label>{{ cache_gb }} GB <button class="btn">{{ t('clear') }}</button></form>
+<form class="set" id="import" method="post" action="{{ P }}import" enctype="multipart/form-data"><input type="hidden" name="back" value="{{ back_to }}"><label>{{ t('import') }}</label><p class="muted" style="margin:4px 0">{{ t('import_help') }}</p>
+{%- if msg %}<p style="color:#3ea6ff">{{ msg }}</p>{% endif -%}
+<input type="file" name="file"><p><textarea name="text" placeholder="https://www.youtube.com/@channel"></textarea></p><button class="btn red">{{ t('import') }}</button> <a class="btn" href="{{ P }}export.csv">{{ t('export') }}</a></form>
+{% endblock %}

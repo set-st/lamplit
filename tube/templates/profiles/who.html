@@ -1,0 +1,17 @@
+{# "Who is watching?" (the profiles, a tap chooses one for this device) and, with ?m=1, managing them. #}
+{% extends 'base.html' %}
+{% import 'shared/ui.html' as ui %}
+{% block body %}
+{% if not manage %}
+<div class="whos"><h1 style="font-weight:normal">{{ t('who') }}</h1>
+{%- for u in users %}<a class="pf{{ ' on' if u.on }}" href="{{ P }}api/use?u={{ u.id }}">{{ ui.avatar(u.av) }}<b>{{ u.name }}</b></a>{% endfor -%}
+<a class="pf" href="{{ P }}who?m=1">{{ ui.avatar(plus) }}<b>{{ t('add_profile') }}</b></a><p><a class="btn" href="{{ P }}who?m=1">{{ t('manage') }}</a></p></div>
+{% else %}
+<div class="whos"><h1 style="font-weight:normal">{{ t('profiles') }}</h1><div class="pform">
+{%- for u in users %}<form class="row" method="post" action="{{ P }}api/profile">{{ ui.avatar(u.av) }} <input type="hidden" name="u" value="{{ u.id }}"><input type="text" name="name" value="{{ u.raw_name }}" placeholder="{{ t('me') }}" maxlength="40"> <select class="btn" name="color">
+{%- for c in colors %}<option value="{{ c }}"{% if c == u.color %} selected{% endif %} style="background:{{ c }}">&#9632; {{ c }}</option>{% endfor -%}
+</select> <button class="btn" name="a" value="save">{{ t('save') }}</button>{% if users|length > 1 %} <button class="btn" name="a" value="del" onclick="return confirm('{{ t('del_profile') }}?')">&#10005;</button>{% endif %}</form>
+{%- endfor -%}
+<form class="row" method="post" action="{{ P }}api/profile"><input type="hidden" name="a" value="add"><input type="text" name="name" placeholder="{{ t('name') }}" maxlength="40"> <button class="btn red">+ {{ t('add_profile') }}</button></form><p class="muted">{{ t('profile_help') }}</p><p><a class="btn" href="{{ P }}who">{{ t('done') }}</a></p></div></div>
+{% endif %}
+{% endblock %}

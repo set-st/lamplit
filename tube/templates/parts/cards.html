@@ -1,0 +1,65 @@
+{# Cards and the lists made of them, shared by the pages and by the parts sent alone (the next cards of a grid).
+   A card is a dict made by app.cards(): a video ({id, title, href, ch, cid, dur, live, short, pr (watched %),
+   saved, cached, meta (views · when), row, cur, rm ({a, p}: the remove button)}), a channel or a playlist.
+   No whitespace between cards: they are inline blocks. #}
+
+{% macro card(c) -%}
+{% if c.type == 'channel' -%}
+<a class="card ch" href="{{ P }}channel/{{ c.id }}"><span class="av"><img src="{{ c.img }}" alt=""></span><b>{{ c.title }}</b><small>{{ c.handle or '' }}<br>{{ c.subs or '' }}</small></a>
+{%- elif c.type == 'playlist' -%}
+<div class="card"><a class="th" href="{{ c.href }}"><img src="{{ c.th }}" alt="" loading="lazy"><span class="pl">&#8801; {{ c.count or '' }}</span></a><a class="t" href="{{ c.href }}">{{ c.title }}</a><small>{{ c.ch or '' }}</small></div>
+{%- else -%}
+<div class="card{{ ' row' if c.row }}{{ ' cur' if c.cur }}{{ ' short' if c.short }}"><a class="th" href="{{ c.href }}"><img src="{{ P }}vi/{{ c.id }}/mq" alt="" loading="lazy">
+{%- if c.live %}<span class="dur live">{{ t('live') }}</span>{% elif c.dur %}<span class="dur">{{ c.dur }}</span>{% endif %}
+{%- if c.saved or c.cached %}<span class="mks">
+{%- if c.saved %}<i class="mk sv" title="{{ t('offline_on') }}">{{ icon.saved|safe }}</i>{% endif %}
+{%- if c.cached %}<i class="mk ca" title="{{ t('b_cached') }}">{{ icon.cached|safe }}</i>{% endif %}</span>{% endif %}
+{%- if c.pr %}<i class="pg"><i style="width:{{ c.pr }}%"></i></i>{% endif %}</a><a class="t" href="{{ c.href }}">{{ c.title }}</a><small>
+{%- if c.cid and c.ch %}<a class="c" href="{{ P }}channel/{{ c.cid }}">{{ c.ch }}</a>{% elif c.ch %}<span class="c">{{ c.ch }}</span>{% endif %}
+{%- if c.ch and c.meta %}<br>{% endif %}{{ c.meta }}</small>
+{%- if c.rm %}<a href="#" class="rm" data-a="{{ c.rm.a }}" data-p="{{ c.rm.p }}">&times;</a>{% endif %}</div>
+{%- endif %}
+{%- endmacro %}
+
+{% macro cards(cs) %}{% for c in cs %}{{ card(c) }}{% endfor %}{% endmacro %}
+
+{# the "More" button: loads the next cards in place (app.js) #}
+{% macro more(url) -%}
+<a class="more" href="{{ url }}" data-u="{{ url ~ ('&' if '?' in url else '?') ~ 'frag=1' }}">{{ t('more') }}</a>
+{%- endmacro %}
+
+{# cards and the next "More": sent alone (frag=1) #}
+{% macro frag(cs, next=none) %}{{ cards(cs) }}{% if next %}{{ more(next) }}{% endif %}{% endmacro %}
+
+{% macro empty(style=none) -%}
+<p class="pad muted"{% if style %} style="{{ style }}"{% endif %}>{{ t('empty') }}</p>
+{%- endmacro %}
+
+{% macro grid(cs, next=none) -%}
+{% if not cs and not next %}<p class="muted pad">{{ t('empty') }}</p>
+{%- else %}<div class="grid">{{ frag(cs, next) }}</div>{% endif %}
+{%- endmacro %}
+
+{# a section title with an optional link on the right #}
+{% macro h2(title, href=none, label=none, style=none, onclick=none) -%}
+<h2{% if style %} style="{{ style }}"{% endif %}>{{ title }}{% if href %} <a class="all" href="{{ href }}"{% if onclick %} onclick="{{ onclick }}"{% endif %}>{{ label }}</a>{% endif %}</h2>
+{%- endmacro %}
+
+{# a section of a YouTube feed (app.yt_section): {title, href, items, row} #}
+{% macro section(sec) -%}
+{% if sec %}{{ h2(sec.title, sec.href, t('all')) }}{% if sec.row %}<div class="hrow">{{ cards(sec['items']) }}</div>{% else %}{{ grid(sec['items']) }}{% endif %}{% endif %}
+{%- endmacro %}
+
+{# the round channel pictures in a row, and "All channels" at the end #}
+{% macro ch_strip(chans) -%}
+{% if chans %}<div class="chstrip">{% for c in chans %}<a href="{{ P }}channel/{{ c.id }}"><img src="{{ c.img }}" alt="" loading="lazy"><span>{{ c.title }}</span></a>{% endfor %}<a href="{{ P }}channels" class="allc"><i>&#8250;</i><span>{{ t('allch') }}</span></a></div>{% endif %}
+{%- endmacro %}
+
+{# a toggle button (app.js posts api/<a> with data-p and on=1/0, then shows data-on / data-off);
+   on_label / off_label are HTML (Markup when they hold entities) #}
+{% macro tg(cls, a, p, on, on_label, off_label, extra=none, style=none) -%}
+<a href="#" class="{{ cls }} tg{{ ' ' ~ extra if extra }}{{ ' on' if on }}"{% if style %} style="{{ style }}"{% endif %} data-a="{{ a }}" data-p="{{ p }}" data-on="{{ on_label|forceescape }}" data-off="{{ off_label|forceescape }}">{{ on_label if on else off_label }}</a>
+{%- endmacro %}
+
+{# subscribe / subscribed: b = app.sub_state() {on, p} #}
+{% macro sub_btn(b) %}{{ tg('btn red', 'sub', b.p, b.on, t('subscribed'), t('subscribe')) }}{% endmacro %}

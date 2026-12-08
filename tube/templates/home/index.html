@@ -1,0 +1,13 @@
+{# The home page: topic chips, continue watching, subscribed channels, new from subscriptions, recommended. #}
+{% extends 'base.html' %}
+{% import 'parts/cards.html' as cd %}
+{% block body %}
+<div class="chips">{% for c in chips %}<a href="{{ P }}search?q={{ c.q }}">{{ c.label }}</a>{% endfor %}</div>
+{% if cont %}{{ cd.h2(t('cont')) }}<div class="hrow">{{ cd.cards(cont) }}</div>{% endif %}
+{% if chans %}{{ cd.h2(t('subs'), P ~ 'channels', t('allch')) }}{{ cd.ch_strip(chans) }}{% endif %}
+{{ cd.section(sec) }}
+{% if ytrec %}{{ cd.h2(t('rec')) }}{{ cd.grid(ytrec, ytrec_more) }}{% endif %}
+{% if feed is not none %}{{ cd.h2(t('newsubs'), P ~ 'feed', t('all')) }}{{ cd.grid(feed) }}{% endif %}
+{% if rec %}{{ cd.h2(t('rec')) }}{{ cd.grid(rec) }}{% endif %}
+{% if welcome %}<p class="pad muted">{{ t('welcome') }}</p>{% endif %}
+{% endblock %}

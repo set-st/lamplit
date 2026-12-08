@@ -1,0 +1,22 @@
+{# The video page: the player (static/player.js), the info block, the side column (queue, "in the author's playlist",
+   related). Autoplay swaps #info and #side for the next video's, so what they need stays inside them. #}
+{% extends 'base.html' %}
+{% import 'parts/cards.html' as cd %}
+{% import 'watch/macros.html' as w %}
+{% block body %}
+<div id="wt"><div id="main"><div id="pw"><video id="v" controls preload="none" webkit-playsinline playsinline poster="{{ poster }}" data-src="{{ src }}"{% if src_now %} src="{{ src }}"{% endif %}></video><div id="pmsg"></div><div id="pwait"></div></div>
+<div id="info"><h1>{{ v.title }}</h1><div class="muted">{{ stats }}{% if v.likes %} · &#128077; {{ v.likes }}{% endif %}</div>{{ w.controls(ctl) }}
+<div class="chrow"><a href="{{ P }}channel/{{ v.cid }}"><img src="{{ chthumb }}" alt=""></a><a class="n" href="{{ P }}channel/{{ v.cid }}"><b>{{ v.ch }}</b><small>{{ v.subs }}</small></a>{{ cd.sub_btn(sub) }}</div>
+<div>{{ cd.tg('btn', 'list', likes.p, likes.on, '&#128077; '|safe ~ t('like'), '&#128077; '|safe ~ t('like')) }}{{ cd.tg('btn', 'list', wl.p, wl.on, '+ ' ~ t('wl'), '+ ' ~ t('wl')) }}{{ w.addsel(mylists) }}{% if dl %}{{ w.dl_buttons(dl) }}{% endif %}</div>
+<div class="box"><div class="d">{{ v.desc|safe }}</div></div>{# v.desc: HTML made by yt.video_page() (escaped text, links, timestamps) #}
+{%- if v.chapters %}<div class="box chap open"><b>{{ t('chapters') }}</b>{% for c in v.chapters %}<a href="#" class="ts" data-t="{{ c.t }}"><b>{{ c.time }}</b>{{ c.title }}</a>{% endfor %}</div>{% endif %}
+{%- if comments %}<h3>{{ t('comments') }} {{ v.ccount }}</h3><div id="cms"><a class="more" href="{{ comments }}" data-u="{{ comments ~ '&frag=1' }}">{{ t('showc') }}</a></div>{% endif %}</div></div>
+<div id="side">
+{%- if queue %}<h3>{{ t('queue') }}: {{ qtitle }}</h3><div class="qsel" style="max-height:420px;overflow-y:auto;-webkit-overflow-scrolling:touch">{{ cd.cards(queue) }}</div>{% endif %}
+{%- if inpl %}<div id="inpl"></div>{% endif %}<h3>{{ t('related') }}</h3>{{ cd.frag(related, related_next) }}</div></div>
+<script type="application/json" id="pd">{{ pd_json|safe }}</script>{# JSON as it is (escaped HTML would break JSON.parse); "</" is escaped in Python #}
+{% endblock %}
+{% block scripts %}
+<script src="{{ static('player.js') }}"></script><script src="{{ static('inpl.js') }}"></script>
+{%- if signed_in %}<script src="{{ static('ytpl.js') }}"></script>{% endif %}
+{% endblock %}

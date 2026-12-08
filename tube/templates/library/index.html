@@ -1,0 +1,15 @@
+{# The library: the YouTube account's lists (when signed in), then the local ones: history, watch later, liked, own
+   lists, saved on the server, saved playlists, the server's video cache. #}
+{% extends 'base.html' %}
+{% import 'parts/cards.html' as cd %}
+{% block body %}
+{% if yt_secs %}{% for sec in yt_secs %}{{ cd.section(sec) }}{% endfor %}{{ cd.h2(t('local'), style='margin-top:28px;border-top:1px solid #333;padding-top:16px') }}{% endif %}
+{{ cd.h2(t('history'), P ~ 'list/hist', t('all')) }}<div class="hrow">{% if hist %}{{ cd.cards(hist) }}{% else %}{{ cd.empty() }}{% endif %}</div>
+{% for l in lists %}{{ cd.h2(t(l.key) ~ ' (' ~ l.n ~ ')', P ~ 'list/' ~ l.key, t('all')) }}<div class="hrow">{% if l['items'] %}{{ cd.cards(l['items']) }}{% else %}{{ cd.empty('font-size:14px') }}{% endif %}</div>{% endfor %}
+{{ cd.h2(t('myl')) }}
+{% for k, name, n in mylists %}<a class="lrow" href="{{ P }}list/{{ k }}">{{ name }} <small>{{ n }}</small></a>{% endfor %}
+<form class="set" method="post" action="{{ P }}api/newlist"><input type="text" name="name" placeholder="{{ t('name') }}"> <button class="btn">+ {{ t('newl') }}</button></form>
+{% if offline %}{{ cd.h2(t('offline_list') ~ ' (' ~ offline|length ~ ')') }}<p class="pad muted" style="padding-top:0;margin:0">{{ t('offline_help') }}</p>{{ cd.grid(offline) }}{% endif %}
+{{ cd.h2(t('saved')) }}{{ cd.grid(saved) }}
+{% if cached %}{{ cd.h2(t('cache_list') ~ ' (' ~ cached|length ~ ', ' ~ cache_size ~ ')') }}<p class="pad muted" style="padding-top:0;margin:0">{{ t('cache_help') }}</p>{{ cd.grid(cached) }}{% endif %}
+{% endblock %}

@@ -83,11 +83,13 @@ load is negligible.
 
 | File | Role |
 |---|---|
-| `tube/app.py` | HTTP server (Python stdlib `ThreadingHTTPServer`): routing, HTML pages, CSS, JavaScript, user data, settings, account UI, media endpoints |
+| `tube/app.py` | HTTP server (Python stdlib `ThreadingHTTPServer`): routing, the data for the pages, user data, settings, account, media endpoints |
+| `tube/templates/` | Jinja2 templates of the pages: `base.html` (the frame: header, page data, scripts), one folder per area (`home/`, `search/`, `channels/`, `playlist/`, `watch/`, `library/`, `settings/`, `profiles/`), `parts/` (cards, grids, the activity panel). The header and the avatar come from `shared/templates/shared/ui.html`, the same as in Movies and Music |
+| `tube/static/` | `app.css` (after the shared `base.css`), `app.js`, and the video page's `player.js`, `inpl.js`, `ytpl.js`; served as `static/<name>?v=<hash>`, gzipped, cached for a year |
 | `tube/yt.py` | YouTube data: InnerTube client and response parsers, RSS, search suggestions, yt-dlp stream info, format selection, captions, account requests |
 | `tube/stream.py` | Download jobs: chunked downloads, ffmpeg remux to HLS, keyframe index, segment readiness, cache limits and cleanup |
 | `tube/start.sh` | Container entry point: updates yt-dlp, then starts the app as uid 1000 |
-| `tube/Dockerfile` | `python:3.12-slim` + FFmpeg + Deno (JavaScript runtime that yt-dlp needs for YouTube) + yt-dlp |
+| `tube/Dockerfile` | `python:3.12-slim` + FFmpeg + Deno (JavaScript runtime that yt-dlp needs for YouTube) + yt-dlp + Jinja2 |
 
 The code directory is mounted read-only into the container (`./tube:/app:ro`), so after editing code
 `docker compose restart tube` is enough. The image only needs rebuilding when the Dockerfile changes.
@@ -223,7 +225,7 @@ A seek to two hours into a three-hour video that was opened seconds earlier resu
 
 ## The player in the browser
 
-The watch page contains a native `<video controls>` element and a small script (`PLAYER_JS` in `app.py`).
+The watch page contains a native `<video controls>` element and a small script (`tube/static/player.js`).
 
 | Feature | How |
 |---|---|

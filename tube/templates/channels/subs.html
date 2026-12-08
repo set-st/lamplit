@@ -1,0 +1,11 @@
+{# Subscriptions: the channels in a row, new videos from them, then (local subscriptions) every channel as a card. #}
+{% extends 'base.html' %}
+{% import 'parts/cards.html' as cd %}
+{% block body %}
+{% if strip %}{{ cd.h2(t('channels') ~ ' (' ~ n ~ ')', P ~ 'channels', t('allch')) }}{{ cd.ch_strip(strip) }}{% endif %}
+{% if sec %}{{ cd.section(sec) }}{% endif %}
+{% if feed is not none %}{{ cd.h2(t('newsubs'), P ~ 'feed', t('all')) }}{{ cd.grid(feed) }}{% endif %}
+{% if local is not none %}{{ cd.h2(t('channels') ~ ' (' ~ local|length ~ ')', P ~ 'settings#import', t('import')) }}<div class="grid">
+{%- for c in local %}<div class="card ch"><a href="{{ P }}channel/{{ c.id }}"><span class="av"><img src="{{ c.img }}" alt="" loading="lazy"></span><b>{{ c.title }}</b></a>{{ cd.tg('btn', 'sub', c.p, true, t('subscribed'), t('subscribe'), style='font-size:12px;margin-top:4px') }}</div>
+{%- else %}{{ cd.empty() }}{% endfor %}</div>{% endif %}
+{% endblock %}

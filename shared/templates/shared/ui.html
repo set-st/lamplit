@@ -2,7 +2,9 @@
    avatar, so that they are the same everywhere. Styles: shared/static/base.css.
    header(): back (show the back arrow), logo (its SVG, trusted markup), title, ph (the search hint), q (the search
    text), nav ([{href, on, icon (SVG), label, title}]), me (avatar data or none), input_attrs ({name: value} for the
-   search field); what the caller block gives goes between the navigation and the avatar (Movies' activity button). #}
+   search field); what the caller block gives goes between the navigation and the avatar (Movies' and Tube's activity
+   button). Optional, for Tube: input_id (the search field's id), sf_extra (trusted markup inside the search form after
+   its button: Tube's suggestions box), who_title (the avatar link's tooltip). #}
 {% set SEARCH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>' %}
 {% set BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M15 4l-8 8 8 8"/></svg>' %}
 
@@ -11,14 +13,15 @@
 {%- if a.bd %}<b class="hat" style="border-width:0 {{ a.hat[0] }}px {{ a.hat[1] }}px;top:-{{ a.hat[2] }}px;left:{{ a.hat[3] }}px"></b>{% endif %}</span>
 {%- endmacro %}
 
-{% macro header(P, logo, title, ph, q='', nav=(), me=none, back=false, back_href=none, input_attrs={}, search='search') -%}
+{% macro header(P, logo, title, ph, q='', nav=(), me=none, back=false, back_href=none, input_attrs={}, search='search',
+                 input_id=none, sf_extra=none, who_title=none) -%}
 <div id="hd">
 {% if back %}<a id="bk" href="{{ back_href or P }}" onclick="if(history.length>1){history.back();return false}">{{ BACK|safe }}</a>{% endif %}
 <a class="logo" href="{{ P }}">{{ logo|safe }}<span>{{ title }}</span></a>
-<form id="sf" action="{{ P }}{{ search }}" autocomplete="off"><input name="q" type="search" placeholder="{{ ph }}" value="{{ q or '' }}"
-{%- for k, v in input_attrs.items() %} {{ k }}="{{ v }}"{% endfor %}><button>{{ SEARCH|safe }}</button></form>
+<form id="sf" action="{{ P }}{{ search }}" autocomplete="off"><input{% if input_id %} id="{{ input_id }}"{% endif %} name="q" type="search" placeholder="{{ ph }}" value="{{ q or '' }}"
+{%- for k, v in input_attrs.items() %} {{ k }}="{{ v }}"{% endfor %}><button>{{ SEARCH|safe }}</button>{% if sf_extra %}{{ sf_extra|safe }}{% endif %}</form>
 <span id="nav">{% for n in nav %}<a href="{{ n.href }}" class="{{ 'on' if n.on else '' }}"{% if n.title %} title="{{ n.title }}"{% endif %}{% if n.id %} id="{{ n.id }}"{% endif %}><i>{{ n.icon|safe }}</i>{% if n.label %}<span>{{ n.label }}</span>{% endif %}</a>{% endfor %}</span>
 {%- if caller %}{{ caller() }}{% endif %}
-{% if me %}<a id="who" href="{{ P }}who">{{ avatar(me) }}</a>{% endif %}
+{% if me %}<a id="who" href="{{ P }}who"{% if who_title %} title="{{ who_title }}"{% endif %}>{{ avatar(me) }}</a>{% endif %}
 </div>
 {%- endmacro %}

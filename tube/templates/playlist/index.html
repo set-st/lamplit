@@ -1,0 +1,11 @@
+{# A YouTube playlist: title, description, "Play all", save, the grid. #}
+{% extends 'base.html' %}
+{% import 'parts/cards.html' as cd %}
+{% import 'parts/common.html' as common %}
+{% block body %}
+<div class="pad"><h1 style="font-size:22px;margin:4px 0">{{ head.title }}</h1><div class="muted">{{ meta }}</div>
+{%- if desc %}<div class="box" style="margin:8px 0"><div class="d">{{ common.linkify(desc) }}</div></div>{% endif %}<div style="margin-top:8px">
+{%- if first %}<a class="btn red" href="{{ P }}watch?v={{ first }}&amp;list={{ pid }}">&#9654; {{ t('playall') }}</a>{% endif %}
+{{- cd.tg('btn', 'savepl', save_p, saved, t('savedp'), t('save')) }}</div></div>
+{{ cd.grid(items, next) }}
+{% endblock %}

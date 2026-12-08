@@ -31,14 +31,21 @@ browser down to iOS 8 Safari, and a tab of the [Android app](android.md).
 1. **The files**: tags read by [mutagen](https://mutagen.readthedocs.io/) (ID3, MP4, Vorbis comments, APE): title,
    artist, album, album artist, track and disc numbers, year, genre, length; embedded cover pictures. Files without
    tags get artist / album / title from the folder and file names (`Artist/2004 - Album/01 - Title.mp3`).
-2. **Album covers**: the picture inside the files, else a picture in the album folder (`cover`, `folder`, `front`
-   first, else the biggest; `CD1`, `Covers`, `Scans` subfolders too), else **Deezer** (search by artist and album,
-   accepted only when the artist name matches).
-3. **Artist photos**: **Deezer** (by name, exact match); without one the artist shows a cover of their album.
-4. **Biographies**: **MusicBrainz** (artist by exact name, then its Wikidata link) → **Wikidata** (the Wikipedia
+2. **Albums without a cover, a year or a genre**: **MusicBrainz** release group (search by title and artist; accepted
+   only when the title without edition notes and the artist name or one of its aliases match, so "Аркона" is found
+   though Deezer knows only "Arkona"): its first release year and its genres fill what the tags lack (the tags win).
+3. **Album covers**: the picture inside the files, else a picture in the album folder (`cover`, `folder`, `front`
+   first, else the biggest; `CD1`, `Covers`, `Scans` subfolders too), else the **Cover Art Archive** front cover of the
+   MusicBrainz release group, else **Deezer** (search by artist and album, accepted only when the artist name matches).
+4. **Artist photos**: **Deezer** (by name, exact match); without one the artist shows a cover of their album.
+5. **Biographies**: **MusicBrainz** (artist by exact name, then its Wikidata link) → **Wikidata** (the Wikipedia
    article in each language) → the **Wikipedia** summary in the interface language, else English, with a link.
-5. **Lyrics**: an `.lrc` (or `.txt`) file next to the track, else **LRCLIB** (by artist, title, album and length,
+6. **Lyrics**: an `.lrc` (or `.txt`) file next to the track, else **LRCLIB** (by artist, title, album and length,
    then a search by artist and title with the length within 4 s); synced lyrics when it has them.
+
+Not used: acoustic fingerprints (AcoustID / Chromaprint). The library has no untagged files ("Track01.mp3"), and
+fingerprinting reads two minutes of audio per file over the slow network share; worth adding only for files whose
+tags and names say nothing.
 
 None of them needs a key. A background worker goes through the missing covers, photos and Wikidata links slowly
 (MusicBrainz at most one request a second) and retries failures after a week; biographies and lyrics are fetched

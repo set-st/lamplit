@@ -1,0 +1,11 @@
+{# Search results: type and sort chips, "did you mean", the grid. #}
+{% extends 'base.html' %}
+{% import 'parts/cards.html' as cd %}
+{% block body %}
+<div class="chips">
+{%- for c in types %}<a class="{{ 'on' if c.on }}" href="{{ P }}search?{{ c.qs }}">{{ t(c.key) }}</a>{% endfor %}{{ ' ' }}{# a space between the two groups #}
+{%- for c in sorts %}<a class="{{ 'on' if c.on }}" href="{{ P }}search?{{ c.qs }}">{{ t(c.key) }}</a>{% endfor -%}
+</div>
+{% if sugg %}<p class="pad muted">{{ t('did_you_mean') }}: <a href="{{ P }}search?q={{ sugg_q }}" style="color:#3ea6ff">{{ sugg }}</a></p>{% endif %}
+{% if items %}{{ cd.grid(items, next) }}{% else %}<p class="pad muted">{{ t('nores') }}</p>{% endif %}
+{% endblock %}

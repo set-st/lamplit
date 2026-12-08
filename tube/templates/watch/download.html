@@ -1,0 +1,5 @@
+{# Preparing the MP4 for download: the page reloads itself until the file is ready. #}
+{% extends 'base.html' %}
+{% block body %}
+<div class="pad" style="text-align:center;margin-top:40px"><h2>{{ t('dl_prep') }}… {{ pct }}</h2><p class="muted">{{ t('dl_wait') }}</p><p><a class="btn" href="{{ P }}watch?v={{ vid }}">{% if vtitle %}{{ vtitle }}{% else %}&#8592;{% endif %}</a></p></div><script>setTimeout(function(){location.reload()},3000)</script>
+{% endblock %}

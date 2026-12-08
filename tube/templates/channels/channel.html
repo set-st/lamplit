@@ -1,0 +1,11 @@
+{# A channel: banner, picture, name, subscribe, tabs (videos, shorts, live, playlists, about), the grid or the description. #}
+{% extends 'base.html' %}
+{% import 'parts/cards.html' as cd %}
+{% import 'parts/common.html' as common %}
+{% block body %}
+{% if banner %}<div class="banner" style="background-image:url({{ banner }})"></div>{% endif %}
+<div class="chead"><img src="{{ thumb }}" alt=""><h1>{{ head.title }}</h1><div class="muted">{{ meta }}</div><div style="margin-top:6px">{{ cd.sub_btn(sub) }}</div>
+{%- if tab == 'about' %}<div class="d">{{ common.linkify(desc) }}</div>{% endif %}</div>
+<div class="chips">{% for x in tabs %}<a class="{{ 'on' if x == tab }}" href="{{ P }}channel/{{ cid }}?tab={{ x }}">{{ t(x) }}</a>{% endfor %}</div>
+{% if tab != 'about' %}{{ cd.grid(items, next) }}{% endif %}
+{% endblock %}

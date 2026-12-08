@@ -82,11 +82,13 @@ Tube — клієнт YouTube у складі цього проєкту. Він 
 
 | Файл | Призначення |
 |---|---|
-| `tube/app.py` | HTTP-сервер (`ThreadingHTTPServer` зі стандартної бібліотеки Python): маршрути, HTML-сторінки, CSS, JavaScript, дані користувача, налаштування, екран облікового запису, медіа |
+| `tube/app.py` | HTTP-сервер (`ThreadingHTTPServer` зі стандартної бібліотеки Python): маршрути, дані для сторінок, дані користувача, налаштування, обліковий запис, медіа |
+| `tube/templates/` | Шаблони сторінок Jinja2: `base.html` (рамка: шапка, дані сторінки, скрипти), по теці на розділ (`home/`, `search/`, `channels/`, `playlist/`, `watch/`, `library/`, `settings/`, `profiles/`), `parts/` (картки, сітки, панель фонових завдань). Шапка й аватар — з `shared/templates/shared/ui.html`, ті самі, що в «Фільмах» і «Музиці» |
+| `tube/static/` | `app.css` (після спільного `base.css`), `app.js` і скрипти сторінки відео `player.js`, `inpl.js`, `ytpl.js`; віддаються як `static/<назва>?v=<хеш>`, стиснені gzip, кешуються на рік |
 | `tube/yt.py` | Дані YouTube: клієнт InnerTube і розбір відповідей, RSS, підказки пошуку, інформація про потоки з yt-dlp, вибір форматів, субтитри, запити від імені акаунта |
 | `tube/stream.py` | Завантаження: запити частинами, перепакування ffmpeg у HLS, індекс ключових кадрів, готовність сегментів, обмеження й очищення кешу |
 | `tube/start.sh` | Точка входу контейнера: оновлює yt-dlp і запускає застосунок від uid 1000 |
-| `tube/Dockerfile` | `python:3.12-slim` + FFmpeg + Deno (середовище JavaScript, потрібне yt-dlp для YouTube) + yt-dlp |
+| `tube/Dockerfile` | `python:3.12-slim` + FFmpeg + Deno (середовище JavaScript, потрібне yt-dlp для YouTube) + yt-dlp + Jinja2 |
 
 Тека з кодом змонтована в контейнер лише для читання (`./tube:/app:ro`), тож після змін у коді досить
 `docker compose restart tube`. Перезбирати образ треба лише після змін у Dockerfile.
@@ -222,7 +224,7 @@ ffmpeg -i v.fifo -i a.fifo -map 0:v:0 -map 1:a:0 -c copy \
 
 ## Плеєр у браузері
 
-На сторінці відео — звичайний елемент `<video controls>` і невеликий скрипт (`PLAYER_JS` в `app.py`).
+На сторінці відео — звичайний елемент `<video controls>` і невеликий скрипт (`tube/static/player.js`).
 
 | Можливість | Як працює |
 |---|---|

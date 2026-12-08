@@ -67,6 +67,12 @@ def init():
     CREATE INDEX IF NOT EXISTS p_cid ON plays(cid, ts);
     CREATE INDEX IF NOT EXISTS p_track ON plays(track_id);
     ''')
+    # MusicBrainz per album (meta.py): release group id, its year and genres (used where the tags have none)
+    for col in ('mbid TEXT DEFAULT \'\'', 'mb_try REAL DEFAULT 0', 'mb_year INTEGER DEFAULT 0', 'mb_genre TEXT DEFAULT \'\''):
+        try:
+            c.execute('ALTER TABLE albums ADD COLUMN ' + col)
+        except sqlite3.OperationalError:
+            pass                              # already there
     c.commit()
 
 
@@ -505,13 +511,15 @@ def group():
         cnt[tid] = cnt.get(tid, 0) + 1
     with LOCK:
         c = con()
-        keep_al = {r['id']: r for r in c.execute('SELECT id, cover, cover_src, cover_try FROM albums').fetchall()}
+        keep_al = {r['id']: r for r in c.execute('SELECT id, cover, cover_src, cover_try, mbid, mb_try, mb_year, mb_genre FROM albums').fetchall()}
         keep_ar = {r['id']: r for r in c.execute('SELECT id, pic, pic_try, mbid, qid, meta_try FROM artists').fetchall()}
         c.execute('DELETE FROM albums')
         for r in al_rows:
             o = keep_al.get(r[0])
-            c.execute('INSERT INTO albums(id, title, artist, artist_id, year, genre, dir, n, dur, added, cover, cover_src, cover_try) '
-                      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', r + ((o['cover'], o['cover_src'], o['cover_try']) if o else (0, '', 0)))
+            c.execute('INSERT INTO albums(id, title, artist, artist_id, year, genre, dir, n, dur, added, cover, cover_src, cover_try, '
+                      'mbid, mb_try, mb_year, mb_genre) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                      r + ((o['cover'], o['cover_src'], o['cover_try'], o['mbid'], o['mb_try'], o['mb_year'], o['mb_genre'])
+                           if o else (0, '', 0, '', 0, 0, '')))
         c.execute('DELETE FROM artists')
         for key, a in artists.items():
             name = max(a['names'], key=a['names'].get)
@@ -520,7 +528,14 @@ def group():
                       (a['id'], name, a['albums'], cnt.get(a['id'], 0)) + ((o['pic'], o['pic_try'], o['mbid'], o['qid'], o['meta_try']) if o else (0, 0, '', '', 0)))
         c.executemany('UPDATE tracks SET album_id=?, artist_id=? WHERE id=?', tr_upd)
         c.commit()
+    fill_from_mb()
     covers()
+
+
+def fill_from_mb():
+    """Year and genre found in MusicBrainz, for the albums whose tags have none (the tags win)."""
+    ex("UPDATE albums SET year=mb_year WHERE year=0 AND mb_year>0")
+    ex("UPDATE albums SET genre=mb_genre WHERE genre='' AND mb_genre!=''")
 
 
 def covers():

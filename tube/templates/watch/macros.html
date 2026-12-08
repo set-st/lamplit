@@ -1,0 +1,35 @@
+{# Parts of the video page, and the parts it loads later (api/inpl, comments, related). #}
+{% import 'parts/cards.html' as cd %}
+{% import 'parts/common.html' as common %}
+
+{# quality, speed, captions (or the place they arrive in, filled by player.js), autoplay #}
+{% macro controls(c) -%}
+<div class="ctl"><select class="btn" id="qsel" title="{{ t('quality') }}">{% for x in c.qs %}<option value="{{ x }}"{% if x|int == c.q %} selected{% endif %}>{{ x }}p</option>{% endfor %}</select> <select class="btn" id="ssel" title="{{ t('speed') }}">{% for x in c.sps %}<option value="{{ x }}"{% if x == c.sp %} selected{% endif %}>{{ x }}×</option>{% endfor %}</select> {% if c.subs %}<select class="btn" id="csel"><option value="">{{ t('captions') }}: {{ t('off') }}</option>{% for x in c.subs %}<option value="{{ x.l }}">{{ x.name }}{% if x.auto %} (auto){% endif %}</option>{% endfor %}</select>{% else %}<span id="cwrap"></span>{% endif %} <label class="btn"><input type="checkbox" id="ap"{% if c.ap %} checked{% endif %}> {{ t('autoplay') }}</label></div>
+{%- endmacro %}
+
+{# "Add to playlist…": the profile's own lists (YouTube's are added by ytpl.js when signed in) #}
+{% macro addsel(lists) -%}
+<select class="btn" id="addl" onchange="var o=this,n='',op=o.options[o.selectedIndex],on=op.getAttribute('data-on')=='1'?0:1;if(!o.value)return;if(o.value=='_new'){n=prompt('{{ t('name') }}');if(!n){o.value='';return}}T$.xhr('POST',D.P+'api/list',T$.enc({key:o.value,name:n,on:on,id:D.id,title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||''}),function(st){if(st==200&&o.value!='_new'){op.setAttribute('data-on',on?'1':'0');op.text=(on?'&#10003; ':'')+op.text.replace(/^\u2713 /,'')}o.value=''})"><option value="">{{ t('addto') }}</option>{% for k, name in lists %}<option value="{{ k }}">{{ name }}</option>{% endfor %}<option value="_new">+ {{ t('newl') }}</option></select>
+{%- endmacro %}
+
+{% macro offl_on() %}<span class="btn on">&#10003; {{ t('offline_on') }}</span><a href="#" class="btn" onclick="return offl(this,0)">&#10005; {{ t('offline_del') }}</a>{% endmacro %}
+{% macro offl_off() %}<a href="#" class="btn" onclick="return offl(this,1)">{{ t('offline') }}</a>{% endmacro %}
+
+{# download as MP4, save on the server / delete from it: d = {v, q, on, p (the video's data for api/offline), confirm (JSON)} #}
+{% macro dl_buttons(d) -%}
+{{ ' ' }}<a class="btn" href="{{ P }}dl/{{ d.v }}/{{ d.q }}.mp4">&#8595; {{ t('download') }}</a> <span id="offw" data-p="{{ d.p }}" data-on="{{ offl_on()|forceescape }}" data-off="{{ offl_off()|forceescape }}">{{ offl_on() if d.on else offl_off() }}</span>
+{#- offl() stays inline: autoplay brings the next video's #info, and this text with it #}
+<script>function offl(b,on){if(!on&&!confirm({{ d.confirm|safe }}))return false;var w=document.getElementById("offw");T$.xhr("POST",D.P+"api/offline",w.getAttribute("data-p")+"&on="+on,function(st){if(st==200)w.innerHTML=w.getAttribute(on?"data-on":"data-off")});return false}</script>
+{%- endmacro %}
+
+{# "this video is in the author's / a saved playlist" (api/inpl): p = {pid, title, pos, n, rows, save_p, saved} #}
+{% macro inpl(p) -%}
+<div class="plbox"><h3>{{ cd.tg('btn', 'savepl', p.save_p, p.saved, t('savedp'), '+ ' ~ t('save'), extra='plsv') }}<small class="muted" style="display:block;font-weight:normal">{{ t('in_playlist') }}</small><a href="{{ P }}playlist?list={{ p.pid }}">{{ p.title }}</a> <small class="muted">{{ p.pos }} / {{ p.n }}</small></h3><div class="qsel" style="max-height:340px;overflow-y:auto;-webkit-overflow-scrolling:touch">{{ cd.cards(p.rows) }}</div></div>
+{%- endmacro %}
+
+{# comments (and replies, reply=true) with the next page's "More": cms = [{thumb, pinned, author, when, text (app.links), likes, replies, rurl}] #}
+{% macro comments(cms, next, reply) -%}
+{% for c in cms %}<div class="cm{{ ' r' if reply }}"><img src="{{ c.thumb }}" alt="" loading="lazy"><div class="b">{% if c.pinned %}<div class="pin">&#128204;</div>{% endif %}<b>{{ c.author }}</b> <small style="display:inline">{{ c.when }}</small><div class="x">{{ common.linkify(c.text) }}</div><small>&#128077; {{ c.likes }}</small></div>
+{%- if c.rurl %}<div class="r"><a class="more rb" style="width:auto;margin:4px 0;background:none;text-align:left;padding:2px 0" href="{{ c.rurl }}" data-u="{{ c.rurl ~ '&frag=1' }}">&#9662; {{ c.replies }} {{ t('replies') }}</a></div>{% endif %}</div>
+{%- endfor %}{% if next %}{{ cd.more(next) }}{% endif %}
+{%- endmacro %}

@@ -1,0 +1,8 @@
+{# A feed: new from subscriptions (YouTube's or the local one), a YouTube list (yt/<id>): a title, "Play all", the grid. #}
+{% extends 'base.html' %}
+{% import 'parts/cards.html' as cd %}
+{% block body %}
+{{ cd.h2(heading) }}
+{% if playall %}<div class="pad"><a class="btn red" href="{{ P }}watch?v={{ playall.v }}&amp;list={{ playall.list }}">&#9654; {{ t('playall') }}</a></div>{% endif %}
+{{ cd.grid(items, next) }}
+{% endblock %}
