@@ -293,6 +293,23 @@ TEXT = {
     'coll_tmdb_nomv': ('У TMDB цей фільм не входить до жодної франшизи.', 'On TMDB this movie is not part of a franchise.',
                        'В TMDB этот фильм не входит ни в одну франшизу.'),
     'coll_added': ('Додано до «%s»', 'Added to “%s”', 'Добавлено в «%s»'),
+    'sg_h': ('Франшизи з TMDB', 'Franchises from TMDB', 'Франшизы из TMDB'),
+    'sg_help': ('Для описаних фільмів з TMDB id перевіряється, до якої колекції TMDB вони входять. Знайдене треба підтвердити: створити колекцію або відхилити.',
+                'For described movies with a TMDB id, TMDB is asked which collection each belongs to. What is found waits for you: create the collection or dismiss it.',
+                'Для описанных фильмов с TMDB id проверяется, в какую коллекцию TMDB они входят. Найденное нужно подтвердить: создать коллекцию или отклонить.'),
+    'sg_scan': ('Знайти франшизи', 'Find franchises', 'Найти франшизы'),
+    'sg_again': ('Перевірити всі фільми заново', 'Check all movies again', 'Проверить все фильмы заново'),
+    'sg_run': ('Перевіряю фільми в TMDB: %d з %d…', 'Checking movies on TMDB: %d of %d…', 'Проверяю фильмы в TMDB: %d из %d…'),
+    'sg_none': ('Нових франшиз не знайдено.', 'No new franchises found.', 'Новых франшиз не найдено.'),
+    'sg_new': ('у бібліотеці фільмів: %d', 'movies in the library: %d', 'фильмов в библиотеке: %d'),
+    'sg_more': ('доповнити «%s»: ще %d', 'complete “%s”: %d more', 'дополнить «%s»: ещё %d'),
+    'sg_ok': ('Створити', 'Create', 'Создать'),
+    'sg_add': ('Додати', 'Add', 'Добавить'),
+    'sg_no': ('Відхилити', 'Dismiss', 'Отклонить'),
+    'sg_all': ('Прийняти всі (%d)', 'Accept all (%d)', 'Принять все (%d)'),
+    'sg_back': ('Повернути відхилені (%d)', 'Bring back dismissed (%d)', 'Вернуть отклонённые (%d)'),
+    'sg_done': ('Колекцій створено або доповнено: %d', 'Collections created or completed: %d', 'Коллекций создано или дополнено: %d'),
+    'sg_checked': ('перевірено фільмів: %d', 'movies checked: %d', 'проверено фильмов: %d'),
     'coll_n': ('назв: %d', 'titles: %d', 'названий: %d'),
     'nm_h': ('Без опису', 'Without a description', 'Без описания'),
     'nm_help': ('Фільми й серіали без опису (назва, рік, TMDB) у вибраних папках, разом із вкладеними. Серії одного серіалу — одним рядком: '
@@ -740,6 +757,10 @@ form.flt{padding:6px 12px 2px}
 .clist .cr>.btn,.clist .cr form{-webkit-flex-shrink:0;flex-shrink:0}
 @media (max-width:480px){.clist .cr img{max-width:84px;height:auto;max-height:66px}}
 .clist form,.ctl form{display:inline;margin:0 0 0 8px}
+.sg{padding:10px 0;border-bottom:1px solid #262626;font-size:15px}
+.sgp{margin:6px 0 4px;white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.sgp img{height:72px;width:auto;border-radius:5px;margin-right:5px;background:#222;vertical-align:top}
+.sg small{display:block;font-size:12.5px;margin-bottom:6px}
 .crumbs span.muted{display:block;font-size:13px;margin-top:2px}
 form.flt select,form.flt input[type=text]{margin:3px 4px 3px 0;vertical-align:middle}
 form.flt input[type=text]{width:220px;max-width:100%;padding:8px 12px;border-radius:18px}
@@ -1733,7 +1754,47 @@ def p_colls(h, s, qs):
             body += '<h2>%s</h2>%s' % (T(s, 'colls_' + k), grid(s, cards))
     if not any_:
         body += '<p class="pad muted">%s</p>' % T(s, 'coll_none')
+    if meta.key():
+        body += suggest_block(s)
     return page(s, T(s, 'colls'), body, 'catalog')
+
+
+def suggest_block(s):
+    """Franchises found on TMDB among the described movies, each waiting to be created (or completed) or dismissed."""
+    def btn(a, label, tid=0, cls='btn', extra=''):
+        return ('<form method="post" action="%sapi/coll" style="display:inline"><input type="hidden" name="a" value="%s">'
+                '<input type="hidden" name="t" value="%d">%s<button class="%s">%s</button></form> ') % (P, a, tid, extra, cls, label)
+    sc = colls.SCAN
+    out = '<div id="sugg"><h2>%s</h2><p class="pad muted" style="margin:0;font-size:13px">%s</p>' % (T(s, 'sg_h'), T(s, 'sg_help'))
+    if sc['running']:
+        out += ('<p class="pad" style="color:#3ea6ff">%s</p><script>setTimeout(function(){location.reload()},2500)</script>'
+                % (T(s, 'sg_run') % (sc['done'], sc['total'])))
+        return out + '</div>'
+    nd = lib.q1('SELECT count(*) c FROM coll_dismiss')['c']
+    nc = lib.q1('SELECT count(*) c FROM tmdb_bc')['c']
+    out += '<div class="tools pad ctl" style="margin:0">%s%s%s%s</div>' % (
+        btn('scan', T(s, 'sg_scan'), cls='btn red'), btn('scan', T(s, 'sg_again'), extra='<input type="hidden" name="again" value="1">') if nc else '',
+        btn('sg_back', T(s, 'sg_back') % nd) if nd else '', ('<span class="muted" style="font-size:13px">%s</span>' % (T(s, 'sg_checked') % nc)) if nc else '')
+    if sc['err']:
+        out += '<p class="pad" style="color:#f66">%s</p>' % esc(sc['err'])
+    if not nc:
+        return out + '</div>'
+    sg = colls.suggestions()
+    if not sg:
+        return out + '<p class="pad muted">%s</p></div>' % T(s, 'sg_none')
+    names = {c['id']: c['name'] for c in colls.all_()}
+    out += '<div class="clist">'
+    for x in sg:
+        posters = ''.join('<img src="%s" alt="" loading="lazy" title="%s">' % (art_url('poster', (meta.get(it['fids'][0]) or {}).get('poster')) or '%sth/%s.jpg' % (P, it['fids'][0]), esc(it['title']))
+                          for it in x['items'][:10])
+        sub = T(s, 'sg_more') % (names.get(x['cid'], ''), len(x['keys'])) if x['cid'] else T(s, 'sg_new') % x['n']
+        out += ('<div class="sg"><b>%s</b> <span class="muted">· %s</span><div class="sgp">%s</div><small class="muted">%s</small><div>%s%s</div></div>') % (
+            esc(x['name']), esc(sub), posters, esc(', '.join('%s%s' % (it['title'], (' (%d)' % it['year']) if it['year'] else '') for it in x['items'])),
+            btn('sg_ok', T(s, 'sg_add') if x['cid'] else T(s, 'sg_ok'), x['tid'], 'btn red'), btn('sg_no', T(s, 'sg_no'), x['tid']))
+    out += '</div>'
+    if len(sg) > 1:
+        out += '<div class="tools pad">%s</div>' % btn('sg_all', T(s, 'sg_all') % len(sg))
+    return out + '</div>'
 
 
 def coll_row(s, it, btn):
@@ -2836,7 +2897,7 @@ def coll_post(self, s, f):
                     go(T(s, 'coll_tmdb_nomv'))
                 c = next((x for x in colls.all_() if x['tmdb'] == tc[0]), None)
                 if not c:
-                    nm = re.sub(r'\s*[(\[](колекція|коллекция|collection)[)\]]\s*$|\s+(collection|колекція|коллекция)$', '', tc[1], flags=re.I).strip(' |-–—:') or tc[1]
+                    nm = colls.clean_name(tc[1])
                     c = colls.get(colls.create(nm, 'franchise', tc[0]))
                 note = fill(c, tc[0])
             except meta.TmdbError as e:
@@ -2849,6 +2910,22 @@ def coll_post(self, s, f):
             go()
         colls.add(c['id'], key)
         go(T(s, 'coll_added') % c['name'])
+    tid = int(f['t']) if (f.get('t') or '').isdigit() else 0
+    if a == 'scan':
+        colls.scan_start(s['lg'], f.get('again') == '1')
+        go(to=P + 'colls#sugg')
+    if a in ('sg_ok', 'sg_all'):
+        n = 0
+        for t in ([tid] if a == 'sg_ok' else [x['tid'] for x in colls.suggestions()]):
+            c2, k = colls.accept(t)
+            n += 1 if c2 and k else 0
+        go(T(s, 'sg_done') % n, P + 'colls')
+    if a == 'sg_no' and tid:
+        colls.dismiss(tid)
+        go(to=P + 'colls#sugg')
+    if a == 'sg_back':
+        colls.undismiss()
+        go(to=P + 'colls#sugg')
     if not c:
         go()
     if a == 'rm':

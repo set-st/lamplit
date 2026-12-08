@@ -114,3 +114,93 @@ def on_scan(moves, added):
 
 
 lib.ON_SCAN.append(on_scan)
+
+
+# ---------------------------------------------------------------- finding franchises among described movies
+lib._db.executescript('''
+CREATE TABLE IF NOT EXISTS tmdb_bc(tmdb INTEGER PRIMARY KEY, tid INTEGER DEFAULT 0, tname TEXT DEFAULT '', checked REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS coll_dismiss(tid INTEGER PRIMARY KEY);
+''')
+SCAN = {'running': False, 'done': 0, 'total': 0, 'err': '', 'finished': 0}
+
+
+def _scan(lang, again):
+    """Ask TMDB which collection each described movie belongs to (once per movie; again=True asks anew)."""
+    try:
+        have = {r['tmdb'] for r in lib.q('SELECT tmdb FROM tmdb_bc')}
+        ids = sorted({meta.get(it['fids'][0])['tmdb'] for it in meta.items()
+                      if it['kind'] == 'movie' and (meta.get(it['fids'][0]) or {}).get('tmdb')})
+        todo = [t for t in ids if again or t not in have]
+        SCAN.update(total=len(todo), done=0, err='')
+        for t in todo:
+            try:
+                c = meta._get('movie/%d' % t, lang).get('belongs_to_collection')
+            except meta.TmdbError as e:
+                if 'no key' in str(e) or '401' in str(e):
+                    raise
+                c = None                      # a movie TMDB no longer has: just not part of anything
+            with _lock, lib._db_lock:
+                lib.ex('INSERT OR REPLACE INTO tmdb_bc(tmdb, tid, tname, checked) VALUES(?,?,?,?)',
+                       (t, (c or {}).get('id') or 0, (c or {}).get('name') or '', time.time()))
+            SCAN['done'] += 1
+    except Exception as e:
+        SCAN['err'] = str(e)
+    finally:
+        SCAN.update(running=False, finished=time.time())
+
+
+def scan_start(lang, again=False):
+    with _lock:
+        if SCAN['running']:
+            return
+        SCAN.update(running=True, done=0, total=0, err='')
+    threading.Thread(target=_scan, args=(lang, again), daemon=True).start()
+
+
+def clean_name(n):
+    import re
+    return re.sub(r'\s*[(\[](колекція|коллекция|collection)[)\]]\s*$|\s+(collection|колекція|коллекция)$', '', n, flags=re.I).strip(' |-–—:') or n
+
+
+def suggestions():
+    """TMDB collections with library movies that are not (fully) in a collection here, not dismissed:
+    [{tid, name, keys (missing here), titles, cid (an existing collection made from it, else 0), n (library movies)}]."""
+    bc = {r['tmdb']: (r['tid'], r['tname']) for r in lib.q('SELECT * FROM tmdb_bc WHERE tid>0')}
+    gone = {r['tid'] for r in lib.q('SELECT tid FROM coll_dismiss')}
+    mine = {c['tmdb']: c for c in all_() if c['tmdb']}
+    groups = {}
+    for it in meta.items():
+        m = meta.get(it['fids'][0]) if it['kind'] == 'movie' else None
+        if m and m['tmdb'] in bc and bc[m['tmdb']][0] not in gone:
+            tid, name = bc[m['tmdb']]
+            groups.setdefault(tid, {'tid': tid, 'name': clean_name(name), 'items': []})['items'].append(it)
+    out = []
+    for tid, g in groups.items():
+        c = mine.get(tid)
+        have = set(keys(c['id'])) if c else set()
+        miss = sorted((x for x in g['items'] if x['key'] not in have), key=lambda x: (x['year'] or 9999, lib.natkey(x['title'])))
+        if not miss or (not c and len(g['items']) < 2):    # one movie of a franchise is no collection yet
+            continue
+        out.append({'tid': tid, 'name': g['name'], 'keys': [x['key'] for x in miss], 'items': miss, 'cid': c['id'] if c else 0, 'n': len(g['items'])})
+    return sorted(out, key=lambda x: (x['cid'] == 0, lib.natkey(x['name'])))
+
+
+def accept(tid):
+    """Make (or complete) the collection of TMDB collection tid from the suggestion; returns (collection, added)."""
+    s = next((x for x in suggestions() if x['tid'] == tid), None)
+    if not s:
+        return None, 0
+    cid = s['cid'] or create(s['name'], 'franchise', tid)
+    for k in s['keys']:
+        add(cid, k)
+    return get(cid), len(s['keys'])
+
+
+def dismiss(tid):
+    with _lock, lib._db_lock:
+        lib.ex('INSERT OR IGNORE INTO coll_dismiss(tid) VALUES(?)', (tid,))
+
+
+def undismiss():
+    with _lock, lib._db_lock:
+        lib.ex('DELETE FROM coll_dismiss')

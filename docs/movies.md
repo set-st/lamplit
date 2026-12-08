@@ -209,6 +209,12 @@ Hand-made groups of catalogue entries, a tab of the catalogue (`colls`) and a ro
   "Find the parts on TMDB" in a franchise's editor looks up the TMDB collection by its name. Parts that are not
   described with their TMDB id are not found; they can be added by hand.
 - The watch page and the series page list the collections an entry is in.
+- **Finding franchises** (the bottom of the Collections tab, with a TMDB key): "Find franchises" asks TMDB, in the
+  background, which collection each described movie with a TMDB id belongs to (once per movie, kept in `media.db`;
+  "Check all movies again" asks anew). The TMDB collections with two and more library movies that are not a collection
+  here yet, and collections made from TMDB that miss some of their library movies, are listed with their posters:
+  "Create" / "Add", "Dismiss" (not shown again until "Bring back dismissed"), "Accept all". Nothing is created without
+  a press.
 
 ## Playback: original or transcoded
 
@@ -346,7 +352,7 @@ All under `/movies/`.
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, optional `t`),
-`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
+`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back`, `t`, `again`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
 
 ## Configuration
 

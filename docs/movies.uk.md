@@ -205,6 +205,11 @@
   створює її тут (або бере вже створену з неї) і додає всі частини, що є в бібліотеці; «Знайти частини в TMDB» у
   редакторі франшизи шукає колекцію TMDB за назвою. Частини без TMDB id в описі не знаходяться; їх можна додати вручну.
 - Сторінка перегляду й сторінка серіалу показують колекції, до яких входить запис.
+- **Пошук франшиз** (унизу вкладки «Колекції», з ключем TMDB): «Знайти франшизи» у фоні питає TMDB, до якої колекції
+  входить кожен описаний фільм із TMDB id (раз на фільм, зберігається в `media.db`; «Перевірити всі фільми заново» —
+  питає знову). Колекції TMDB із двома й більше фільмами бібліотеки, яких тут ще немає, і створені з TMDB колекції, де
+  бракує якихось фільмів бібліотеки, показуються з постерами: «Створити» / «Додати», «Відхилити» (не показується, доки
+  не «Повернути відхилені»), «Прийняти всі». Без натискання нічого не створюється.
 
 ## Відтворення: оригінал або перекодування
 
@@ -343,7 +348,7 @@ E-AC3, DTS, TrueHD): MX Player і плеєр Samsung не відтворюють
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, необов'язково `t`),
-`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
+`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back`, `t`, `again`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
 
 ## Налаштування
 
