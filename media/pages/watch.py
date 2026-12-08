@@ -134,6 +134,7 @@ def meta_block_data(s, f, episode=True):
     ep = episodes.ensure(m, s['lg']) if episode and m['kind'] == 'tv' and m['episode'] else None     # the episode's own title and summary
     return {'fid': f['id'], 'ln': ln, 'overview': m['overview'],
             'ep': {'name': ep['name'] or m['ep_title'], 'overview': ep['overview'], 'code': 'S%02dE%02d' % (m['season'], m['episode']),
+                   'orig': ep['name_en'] if ep['name_en'] and ep['name_en'] != (ep['name'] or m['ep_title']) else '',   # the English title next to a translated one
                    'mt': 'tr' in (ep['name_src'], ep['ov_src'])} if ep and (ep['name'] or ep['overview']) else None, 'pst': art_url('poster', m.get('poster')), 'bdr': art_url('backdrop', m.get('backdrop')),
             'dirs': [c for c in cr if c['job'] == 'director'], 'dirs_t': 'creators' if m['kind'] == 'tv' else 'directors',
             'parts': pts if len(pts) > 1 else [],

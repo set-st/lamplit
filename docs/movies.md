@@ -220,7 +220,7 @@ its page, and the season). Other folders keep their names.
 ## Episode titles and summaries
 
 A series' episodes show their own title and summary in the interface language: the watch page of an episode has the
-episode's title and summary, the series description folds under "About the series"; folder pages and titles use the
+episode's title (a translated one with the English original in brackets) and summary, the series description folds under "About the series"; folder pages and titles use the
 translated episode titles too. TMDB gives them per season (`episodes.py`): what it has only in English (a placeholder
 title like "Episode 21", an empty summary) is translated once — DeepL with a hint what the texts are, Google if
 that fails — one request per season, and kept (`ep_text`); a failed translation is tried again after 6 hours. The
