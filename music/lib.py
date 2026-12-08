@@ -162,10 +162,22 @@ def tag(tags, field):
     return ''
 
 
+def open_small(fp):
+    """A file for reading a few kilobytes here and there (tags): unbuffered and without read-ahead. On a network share
+    the kernel otherwise fetches megabytes around every read: tags of a 4 MB song cost 6 MB of traffic instead of 40 KB."""
+    fh = open(fp, 'rb', buffering=0)
+    try:
+        os.posix_fadvise(fh.fileno(), 0, 0, os.POSIX_FADV_RANDOM)
+    except (AttributeError, OSError):
+        pass
+    return fh
+
+
 def read_tags(fp, rel):
     """Tags of an audio file, opened once (on a network share every opening costs a lot)."""
     try:
-        m = mutagen.File(fp)
+        with open_small(fp) as fh:
+            m = mutagen.File(fh)
     except Exception:
         m = None
     tags = getattr(m, 'tags', None) or {}
@@ -202,7 +214,8 @@ def read_tags(fp, rel):
 def embedded_picture(fp):
     """Bytes of the picture inside an audio file (front cover first), or None."""
     try:
-        m = mutagen.File(fp)
+        with open_small(fp) as fh:
+            m = mutagen.File(fh)
     except Exception:
         return None
     if m is None:
