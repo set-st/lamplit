@@ -289,6 +289,24 @@ TEXT = {
                        'В TMDB этот фильм не входит ни в одну франшизу.'),
     'coll_added': ('Додано до «%s»', 'Added to “%s”', 'Добавлено в «%s»'),
     'coll_n': ('назв: %d', 'titles: %d', 'названий: %d'),
+    'nm_h': ('Без опису', 'Without a description', 'Без описания'),
+    'nm_help': ('Фільми й серіали без опису (назва, рік, TMDB) у вибраних папках, разом із вкладеними. Серії одного серіалу — одним рядком: '
+                'достатньо описати одну й поставити «Застосувати до серіалу».',
+                'Movies and series without a description (title, year, TMDB) in the chosen folders and their subfolders. Episodes of a series '
+                'make one line: describe one of them and tick “Apply to the series”.',
+                'Фильмы и сериалы без описания (название, год, TMDB) в выбранных папках, вместе с вложенными. Серии одного сериала — одной строкой: '
+                'достаточно описать одну и отметить «Применить к сериалу».'),
+    'nm_dirs': ('Шукати в папках', 'Look in folders', 'Искать в папках'),
+    'nm_pick': ('— вибрати папку —', '— pick a folder —', '— выбрать папку —'),
+    'nm_none_dirs': ('Папок ще не вибрано.', 'No folders chosen yet.', 'Папки ещё не выбраны.'),
+    'nm_all': ('Усе описано.', 'Everything is described.', 'Всё описано.'),
+    'nm_found': ('Без опису: фільмів %d, серіалів %d', 'Without a description: %d movies, %d series', 'Без описания: фильмов %d, сериалов %d'),
+    'nm_eps': ('серій без опису: %d з %d', 'episodes without one: %d of %d', 'серий без описания: %d из %d'),
+    'nm_files': ('файлів без опису: %d з %d', 'files without one: %d of %d', 'файлов без описания: %d из %d'),
+    'nm_folder': ('Папка', 'Folder', 'Папка'),
+    'nm_parts': ('Частини', 'Parts', 'Части'),
+    'nm_do': ('Описати', 'Describe', 'Описать'),
+    'nm_more': ('…і ще %d', '…and %d more', '…и ещё %d'),
     'ago': ('тому', 'ago', 'назад'),
 }
 LANGS = ('uk', 'en', 'ru')
@@ -712,7 +730,9 @@ form.flt{padding:6px 12px 2px}
 .clist .cr{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:6px 0;border-bottom:1px solid #262626}
 .clist .cr img{height:66px;width:auto;max-width:118px;border-radius:6px;margin-right:12px;-webkit-flex-shrink:0;flex-shrink:0;background:#222}
 .clist .cr span{-webkit-flex:1;flex:1;min-width:0;font-size:15px}
-.clist .cr small{display:block;color:#aaa;font-size:12.5px;margin-top:2px}
+.clist .cr small{display:block;color:#aaa;font-size:12.5px;margin-top:2px;word-wrap:break-word;overflow-wrap:anywhere}
+.clist .cr>.btn,.clist .cr form{-webkit-flex-shrink:0;flex-shrink:0}
+@media (max-width:480px){.clist .cr img{max-width:84px;height:auto;max-height:66px}}
 .clist form,.ctl form{display:inline;margin:0 0 0 8px}
 .crumbs span.muted{display:block;font-size:13px;margin-top:2px}
 form.flt select,form.flt input[type=text]{margin:3px 4px 3px 0;vertical-align:middle}
@@ -1785,7 +1805,7 @@ def p_edit(h, s, i, qs):
         T(s, 'tmdb_h'), esc(g['title']), g['year'] or '', T(s, 'f_year'), T(s, 'tmdb_find')) if meta.key() else \
         '<p class="tbox muted">%s <a href="%ssettings">%s</a></p>' % (T(s, 'tmdb_nokey'), P, T(s, 'settings'))
     body = ('<div class="crumbs"><a href="%swatch/%s">%s</a> / <b>%s</b></div>'
-            '<form class="ed" method="post" action="%sapi/meta_save"><input type="hidden" name="id" value="%s">'
+            '<form class="ed" method="post" action="%sapi/meta_save"><input type="hidden" name="id" value="%s">%s'
             '<input type="hidden" name="tmdb" id="m_tmdb" value="%s"><input type="hidden" name="people" id="m_people" value="%s">'
             '<input type="hidden" name="poster" id="m_poster" value="%s"><input type="hidden" name="backdrop" id="m_backdrop" value="%s">'
             '<p class="muted" style="margin:0">%s</p>%s'
@@ -1804,7 +1824,7 @@ def p_edit(h, s, i, qs):
             '<label>%s</label><textarea name="cast" id="m_cast" rows="8">%s</textarea>'
             '<label id="sall"%s><input type="checkbox" name="series" value="1"%s> %s</label>'
             '<p style="margin-top:14px"><button class="btn red">%s</button> <a class="btn" href="%swatch/%s">%s</a></p></form>') % (
-        P, i, esc(meta.display_title(f)), T(s, 'edit_meta'), P, i, d['tmdb'] or '', esc(json.dumps(people, ensure_ascii=False)),
+        P, i, esc(meta.display_title(f)), T(s, 'edit_meta'), P, i, '<input type="hidden" name="nm" value="1">' if qs.get('nm') == '1' else '', d['tmdb'] or '', esc(json.dumps(people, ensure_ascii=False)),
         esc(d.get('poster') or ''), esc(d.get('backdrop') or ''), esc(f['path']), srch, T(s, 'art'),
         T(s, 'f_kind'), '' if tv else ' selected', T(s, 'k_movie'), ' selected' if tv else '', T(s, 'k_tv'),
         '' if tv else ' style="display:none"', T(s, 'f_show'), v('show'), T(s, 'f_season'), v('season'), T(s, 'f_episode'), v('episode'),
@@ -2010,6 +2030,7 @@ def p_settings(h, s, qs):
              '<p class="muted" style="font-size:13px;margin:6px 0">%s</p><p><button class="btn">%s</button></p>'
              '<p class="muted" style="font-size:12px">%s</p></form>') % (
         P, T(s, 'tmdb_key'), esc(lib.CFG.get('tmdb_key') or ''), T(s, 'tmdb_help'), T(s, 'save'), T(s, 'tmdb_note'))
+    body += nometa_block(s)
     # leftovers of removed files
     t = tails()
     parts = [(len(t['meta']), T(s, 't_meta')), (sum(len(v) for v in t['pos'].values()), T(s, 't_pos')),
@@ -2046,6 +2067,90 @@ def p_settings(h, s, qs):
         P, T(s, 'cache_gb'), lib.CFG.get('cache_gb') or 20, T(s, 'cache_days'), lib.CFG.get('cache_days') or 14, T(s, 'save'),
         P, T(s, 'clear'))
     return page(s, T(s, 'settings'), body, 'settings')
+
+
+NOMETA_MAX = 300
+NUMBERED = re.compile(r'^\s*\d{1,3}[\s._)-]+\S')
+
+
+EPISODE = re.compile(r'(?<![a-z])S[\s._]?(\d{1,2})[\s._]?E[\s._]?(\d{1,3})(?!\d)', re.I)      # also "S.01.E.01"
+
+
+def _letters(name):
+    return re.sub(r'[^a-zа-яіїєґё]+', ' ', lib.title_of(name).casefold()).strip()
+
+
+def nometa_list():
+    """Undescribed videos in the chosen folders (recursively). Grouped, so one description (with "Apply to the series")
+    covers them: episodes (SxxEyy, or three and more numbered files in a folder: "001. Пылесос") by their series folder
+    (the parent of "Season N"); files of one folder that all start alike ("Segun (1980) CD2…CD8") as parts.
+    The rest one by one. Each: kind (tv|parts|movie), title, dir, fid (to describe), n (undescribed), total."""
+    roots = lib.CFG.get('nometa_dirs') or []
+    seen, by_dir = set(), {}
+    for r in roots:
+        for f in lib.q("SELECT id, name, dir FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'", (r, like_prefix(r))):
+            if f['id'] not in seen:
+                seen.add(f['id'])
+                by_dir.setdefault(f['dir'], []).append(f)
+    out, series = [], {}
+    for d, fs in by_dir.items():
+        nnum = sum(1 for f in fs if NUMBERED.match(f['name']))
+        eps = [f for f in fs if lib.episode(f['name']) or EPISODE.search(f['name']) or (nnum >= 3 and NUMBERED.match(f['name']))]
+        for f in eps:
+            g = series.setdefault(meta.series_base(d), [])
+            g.append(f)
+        rest = [f for f in fs if f not in eps]
+        bare = [f for f in rest if not meta.get(f['id'])]
+        if len(rest) >= 2 and bare:
+            pre = os.path.commonprefix([_letters(f['name']) for f in rest]).strip()
+            if len(pre.replace(' ', '')) >= 5:
+                bare.sort(key=lambda f: lib.natkey(f['name']))
+                out.append({'kind': 'parts', 'title': lib.title_of(bare[0]['name']), 'dir': d, 'fid': bare[0]['id'], 'n': len(bare), 'total': len(rest)})
+                continue
+        if len(bare) >= 5 and len(bare) == len(rest) and d not in roots:    # a folder of clips, bonuses, home videos
+            bare.sort(key=lambda f: lib.natkey(f['name']))
+            out.append({'kind': 'folder', 'title': lib.dir_title(d.rsplit('/', 1)[-1]), 'dir': d, 'fid': bare[0]['id'], 'n': len(bare), 'total': len(rest)})
+            continue
+        out += [{'kind': 'movie', 'title': lib.title_of(f['name']), 'dir': d, 'fid': f['id'], 'n': 1, 'total': 1} for f in bare]
+    for d, fs in series.items():
+        bare = sorted((f for f in fs if not meta.get(f['id'])), key=lambda f: lib.natkey(f['dir'] + '/' + f['name']))
+        if bare:
+            out.append({'kind': 'tv', 'title': lib.dir_title(d.rsplit('/', 1)[-1]), 'dir': d, 'fid': bare[0]['id'], 'n': len(bare), 'total': len(fs)})
+    order = {'tv': 0, 'parts': 1, 'folder': 2, 'movie': 3}
+    return sorted(out, key=lambda x: (order[x['kind']], lib.natkey(x['title'])))
+
+
+def nometa_block(s):
+    roots = lib.CFG.get('nometa_dirs') or []
+    dirs = sorted((r['path'] for r in lib.q("SELECT path FROM dirs WHERE path!=''")), key=lib.natkey)
+    def frm(a, path, label, cls='btn'):
+        return ('<form method="post" action="%sapi/nometa" style="display:inline"><input type="hidden" name="a" value="%s"><input type="hidden" name="path" value="%s">'
+                '<button class="%s">%s</button></form>') % (P, a, esc(path), cls, label)
+    out = '<div class="set" id="nometa"><label>%s</label><p class="muted" style="font-size:13px;margin:4px 0">%s</p><p><b>%s</b></p>' % (
+        T(s, 'nm_h'), T(s, 'nm_help'), T(s, 'nm_dirs'))
+    out += ''.join('<div class="srow"><a href="%sd/%s">%s</a>%s</div>' % (P, urllib.parse.quote(r), esc(r), frm('del', r, '&times;'))
+                   for r in roots) or '<p class="muted">%s</p>' % T(s, 'nm_none_dirs')
+    opts = ''.join('<option value="%s">%s%s</option>' % (esc(d), '&nbsp;&nbsp;&nbsp;' * d.count('/'), esc(d.rsplit('/', 1)[-1]))
+                   for d in dirs if d not in roots)
+    out += ('<form method="post" action="%sapi/nometa"><input type="hidden" name="a" value="add"><select class="btn" name="path" style="max-width:100%%">'
+            '<option value="">%s</option>%s</select> <button class="btn">+ %s</button></form>') % (P, T(s, 'nm_pick'), opts, T(s, 'add'))
+    if roots:
+        its = nometa_list()
+        if not its:
+            out += '<p class="muted">%s</p>' % T(s, 'nm_all')
+        else:
+            out += '<p style="margin-top:12px">%s</p><div class="clist" style="padding:0">' % (
+                T(s, 'nm_found') % (sum(1 for x in its if x['kind'] != 'tv'), sum(1 for x in its if x['kind'] == 'tv')))
+            for x in its[:NOMETA_MAX]:
+                sub = esc(x['dir'] if len(roots) > 1 else (x['dir'][len(roots[0]):].lstrip('/') or '.')) + ((' · ' + T(s, 'nm_eps' if x['kind'] == 'tv' else 'nm_files') % (x['n'], x['total'])) if x['kind'] != 'movie' else '')
+                out += ('<div class="cr"><a href="%swatch/%s"><img src="%sth/%s.jpg" alt="" loading="lazy"></a><span>%s%s<small>%s</small></span>'
+                        '<a class="btn" href="%sedit/%s?nm=1">%s</a></div>') % (
+                    P, x['fid'], P, x['fid'], ('<b>%s</b> · ' % T(s, {'tv': 'series', 'parts': 'nm_parts', 'folder': 'nm_folder'}[x['kind']])) if x['kind'] != 'movie' else '', esc(x['title']), sub,
+                    P, x['fid'], T(s, 'nm_do'))
+            out += '</div>'
+            if len(its) > NOMETA_MAX:
+                out += '<p class="muted">%s</p>' % (T(s, 'nm_more') % (len(its) - NOMETA_MAX))
+    return out + '</div>'
 
 
 def inside(path, roots):
@@ -2586,9 +2691,20 @@ class H(BaseHTTPRequestHandler):
             meta.save(i, data)
             n = meta.apply_series(i, data, s['lg']) if data['kind'] == 'tv' and f.get('series') == '1' else -1
             note = T(s, 'meta_saved_n') % n if n >= 0 else T(s, 'saved')
+            if f.get('nm') == '1':       # came from the "without a description" list in Settings: back to it
+                raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(note) + '#nometa'})
             raise R(303, b'', headers={'Location': P + 'watch/' + i + '?msg=' + urllib.parse.quote(note)})
         if p == 'api/coll':
             self.coll_post(s, f)
+        if p == 'api/nometa':
+            path, roots = f.get('path', ''), list(lib.CFG.get('nometa_dirs') or [])
+            if f.get('a') == 'add' and path and path not in roots and lib.q1('SELECT 1 FROM dirs WHERE path=?', (path,)):
+                roots.append(path)
+            elif f.get('a') == 'del':
+                roots = [r for r in roots if r != path]
+            lib.CFG['nometa_dirs'] = roots
+            lib.save_config()
+            raise R(303, b'', headers={'Location': P + 'settings#nometa'})
         if p == 'api/meta_del':
             i = f.get('id', '')
             if re.match(r'^\w{12}$', i):

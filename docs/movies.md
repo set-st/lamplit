@@ -17,6 +17,7 @@ Address: `http://<server>:8080/movies/`.
 - [Preview frames](#preview-frames)
 - [Names without metadata](#names-without-metadata)
 - [Descriptions (TMDB or by hand)](#descriptions-tmdb-or-by-hand)
+- [Without a description](#without-a-description)
 - [Collections](#collections)
 - [Playback: original or transcoded](#playback-original-or-transcoded)
 - [External players](#external-players)
@@ -159,6 +160,21 @@ and TMDB is asked only when you press a button.
   scan notes since when a leftover exists and removes the ones older than `MEDIA_TAIL_DAYS` (30) days, unless a
   source was unavailable during that scan; the button removes them all at once.
 - Descriptions belong to the file id (its path); rescans and the full rebuild keep them.
+
+## Without a description
+
+Settings → "Without a description": the folders to look in (any library folders, each with its subfolders; nothing is
+looked at until one is chosen) and the list of what is not described in them, each line with a "Describe" button
+(the edit form; saving returns to the list). To keep the list short:
+
+- episodes (`SxxEyy`, `S.01.E.01`, or three and more numbered files in a folder: `001. Пылесос`) make one line per
+  series folder (the parent of `Season N`), with how many of its episodes are undescribed: describe one and tick
+  "Apply to the series";
+- files of one folder that all start alike (`Segun (1980) CD2…CD8`) make one line ("Parts");
+- a subfolder of five and more files where nothing is described makes one line ("Folder");
+- the rest, one line per file. At most 300 lines.
+
+The folders are kept in `config.json` (`nometa_dirs`).
 
 ## Collections
 
