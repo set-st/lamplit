@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEXT = {
     'app': ('Фільми', 'Movies', 'Фильмы'),
     'home': ('Головна', 'Home', 'Главная'),
-    'files': ('Файли', 'Files', 'Файлы'),
+    'files_nav': ('Файли', 'Files', 'Файлы'),
     'settings': ('Налаштування', 'Settings', 'Настройки'),
     'search': ('Пошук', 'Search', 'Поиск'),
     'continue': ('Продовжити перегляд', 'Continue watching', 'Продолжить просмотр'),
@@ -1186,7 +1186,7 @@ def page(s, title, body, active='', data=None, scripts=''):
     nact = len(play.activity()) + (1 if lib.busy() else 0)
     # the catalogue is the start page; "Files" is the folder view (what the start page used to be)
     nav = ''.join('<a href="%s" class="%s"><i>%s</i><span>%s</span></a>' % (
-        P + ('' if k == 'catalog' else k), 'on' if k == active or (k == 'catalog' and active == 'home') else '', ICON[k], T(s, k))
+        P + ('' if k == 'catalog' else k), 'on' if k == active or (k == 'catalog' and active == 'home') else '', ICON[k], T(s, 'files_nav' if k == 'files' else k))
         for k in ('catalog', 'files', 'settings'))
     th = theme_of(s)
     ph, night = T(s, 'search'), ''
@@ -1407,7 +1407,7 @@ def p_files(h, s, qs):
     if new:
         body += '<h2>%s</h2><div class="grid">%s%s</div>' % (T(s, 'new'), new_cards(s, new), more_btn(s, NEW_PAGE, len(new)))
     lib.want_thumbs([f['id'] for f in new if f['thumb'] == 0] + collage_ids(roots))
-    return page(s, T(s, 'files'), body, 'files')
+    return page(s, T(s, 'files_nav'), body, 'files')
 
 
 NEW_PAGE = 20
@@ -1493,7 +1493,7 @@ def p_new(h, s, qs):
 
 def crumbs(s, path, last_link=False):
     parts = path.split('/') if path else []
-    out = ['<a href="%sfiles">%s</a>' % (P, T(s, 'files'))]
+    out = ['<a href="%sfiles">%s</a>' % (P, T(s, 'files_nav'))]
     for k in range(len(parts) - 1):
         out.append('<a href="%sd/%s">%s</a>' % (P, urllib.parse.quote('/'.join(parts[:k + 1])), esc(lib.dir_title(parts[k]))))
     if last_link and parts:
@@ -1876,8 +1876,7 @@ def p_catalog_page(h, s, qs, base='catalog'):
     body = p_catalog(h, s, qs, base)
     if qs.get('frag'):
         return body
-    plain = not any(qs.get(k) for k in ('q', 'k', 'g', 'y', 'w', 's', 'p', 'o'))
-    top = (scanning_note(s) + continue_row(s) + shelf(s)) if plain else ''
+    top = scanning_note(s) + continue_row(s) + shelf(s)     # the same page whatever the filters and sorting
     if top:
         tabs = cat_tabs(s, 'catalog')
         body = tabs + top + '<h2>%s</h2>' % T(s, 'catalog') + body[len(tabs):]

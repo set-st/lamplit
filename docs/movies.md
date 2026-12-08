@@ -36,7 +36,7 @@ Address: `http://<server>:8080/movies/`.
 
 - Folder view of one or more library roots with 2×2 collages of the contents; videos as cards with the preview
   frame, duration, resolution, episode code (S05E01), progress bar and a "watched" check mark.
-- Start page: the catalogue, with continue watching (and a holiday shelf in its days) above it. "Files" (`files`):
+- Start page: the catalogue, with continue watching (and a holiday shelf in its days) above it, whatever the filters. "Files" (`files`):
   root folders, what is being transcoded, recently added files. Search by any part of the path.
 - Watch page: the player, quality (original or 1080p/720p/480p/360p, never above the source), audio track,
   subtitles, previous/next file in the folder, autoplay of the next one, mark as watched/unwatched, file details.
