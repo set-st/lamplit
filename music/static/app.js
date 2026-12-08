@@ -57,7 +57,8 @@ function show(){var t=cur();setCls($('pl'),'off',!t);if(!t)return;
 function modes(){setCls($('shuf'),'on',Q.shuf);setCls($('npshuf'),'on',Q.shuf);
  var r=[$('rep'),$('nprep')];for(var i=0;i<2;i++){setCls(r[i],'on',Q.rep==1);setCls(r[i],'one',Q.rep==2)}}
 function marks(){var t=cur(),l=document.querySelectorAll('.tr');for(var i=0;i<l.length;i++)setCls(l[i],'on',!!t&&l[i].getAttribute('data-id')==t.i)}
-function playing(){var on=!au.paused;setCls($('pp'),'playing',on);setCls($('nppp'),'playing',on)}
+function playing(){var on=!au.paused;setCls($('pp'),'playing',on);setCls($('nppp'),'playing',on);
+ try{if(window.MediaApp&&window.MediaApp.playing)window.MediaApp.playing(on)}catch(e){}}  /* the app marks its Music tab */
 au.addEventListener('play',playing);au.addEventListener('pause',function(){playing();save()});
 au.addEventListener('playing',function(){errs=0});
 au.addEventListener('ended',function(){next(true)});

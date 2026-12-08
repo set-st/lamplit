@@ -64,6 +64,7 @@ class MainActivity : AppCompatActivity() {
     private var loadedBase = ""
     private val ui = Handler(Looper.getMainLooper())
     private var imeShown = false
+    private var musicPlaying = false
     private var navBottom = 0           // height of the system navigation bar (the tab bar is drawn over it)
     private var imeBottom = 0
     private val restored = HashMap<String, Bundle>()    // WebView states after the activity was re-created
@@ -226,6 +227,7 @@ class MainActivity : AppCompatActivity() {
         bar.itemPaddingBottom = if (labels) dp(4) else 0
         bar.minimumHeight = dp(if (labels) 56 else 32)
         m.add(0, SETTINGS, tabs.size, R.string.settings).setIcon(R.drawable.ic_settings)
+        badge()
         showBar()
     }
 
@@ -242,6 +244,19 @@ class MainActivity : AppCompatActivity() {
     /** Mark the open tab (without the selection listener, which would open it again). */
     private fun paintBar() {
         bar.menu.findItem(tabs.indexOf(cur) + 1)?.isChecked = true
+    }
+
+    /** Material's badge without a number (a dot) on the Music tab while music plays, in the music page's orange. */
+    private fun badge() {
+        val id = tabs.indexOf(music) + 1
+        if (musicPlaying && music.on) {
+            val b = bar.getOrCreateBadge(id)
+            b.clearNumber()
+            b.backgroundColor = Color.rgb(255, 109, 0)
+            b.isVisible = true
+        } else {
+            bar.removeBadge(id)
+        }
     }
 
     /** Focus the button of the open tab in the bar (for a remote). */
@@ -295,6 +310,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun drop(t: Tab) {
         restored.remove(t.key)
+        if (t === music && musicPlaying) { musicPlaying = false; badge() }
         val w = t.web ?: return
         pages.removeView(w)
         w.destroy()
@@ -396,6 +412,10 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isTv(): Boolean = isTv
+
+        /** The Music page: playback started or stopped (a dot on the Music tab while it plays). */
+        @JavascriptInterface
+        fun playing(on: Boolean) { runOnUiThread { musicPlaying = on; badge() } }
 
         /** TV mode: a text field starts or ends editing (OK / up, down, Back): show or hide the on-screen keyboard. */
         @JavascriptInterface
