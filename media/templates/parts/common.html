@@ -27,7 +27,5 @@
 {% macro scanning_note(on) %}{% if on %}<p class="pad muted">{{ t('scanning') }}</p>{% endif %}{% endmacro %}
 
 {# a profile's round initial (ui.avatar_data); a party hat on the birthday #}
-{% macro avatar(a) %}
-<span class="pav{{ ' bd' if a.bd }}" style="width:{{ a.size }}px;height:{{ a.size }}px;line-height:{{ a.size }}px;font-size:{{ a.fs }}px;background:{{ a.color }}"><i>{{ a.ini }}</i>
-{%- if a.bd %}<b class="hat" style="border-width:0 {{ a.hat[0] }}px {{ a.hat[1] }}px;top:-{{ a.hat[2] }}px;left:{{ a.hat[3] }}px"></b>{% endif %}</span>
-{%- endmacro %}
+{% import 'shared/ui.html' as ui %}
+{% macro avatar(a) %}{{ ui.avatar(a) }}{% endmacro %}{# shared/ui.html: the same avatar in Movies, Music and Tube #}

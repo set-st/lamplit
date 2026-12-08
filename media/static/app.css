@@ -1,30 +1,3 @@
-*{box-sizing:border-box;-webkit-tap-highlight-color:rgba(0,0,0,0)}
-html,body{margin:0;background:#0f0f0f;color:#f1f1f1;font-family:-apple-system,"Helvetica Neue",Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%}
-a{color:inherit;text-decoration:none}
-#hd{position:-webkit-sticky;position:sticky;top:0;z-index:10;background:#0f0f0f;border-bottom:1px solid #272727;padding:6px 8px;white-space:nowrap;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center}
-html.sa #hd{padding-top:26px}
-#bk{display:block;padding:4px 6px 0 0;line-height:0}
-.logo{display:block;font-weight:700;font-size:19px;padding:0 10px 0 2px;line-height:26px}
-.logo svg{vertical-align:middle;margin-right:5px}.logo span{vertical-align:middle}
-#sf{display:block;position:relative;-webkit-box-flex:1;-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0;max-width:560px;margin-right:auto}
-#sf input{width:100%;background:#121212;border:1px solid #303030;color:inherit;border-radius:18px;padding:7px 36px 7px 14px;font-size:15px;-webkit-appearance:none}
-#sf button{position:absolute;right:4px;top:3px;background:none;border:0;color:#aaa;padding:4px 8px}
-#nav{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px}
-#nav a{display:inline-block;padding:6px 8px;font-size:13px;border-radius:16px}
-#nav a.on{background:#272727}
-#nav a i{font-style:normal;display:inline-block;vertical-align:middle;margin-right:4px;line-height:0}
-#nav a span{vertical-align:middle}
-#who{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px;line-height:0}
-.pav{display:inline-block;border-radius:50%;color:#fff;text-align:center;font-weight:bold;vertical-align:middle}
-.pav i{font-style:normal}
-.pav.bd{position:relative}
-#who .pav .hat{top:-5px!important}
-.pav .hat{position:absolute;width:0;height:0;border-style:solid;border-color:transparent transparent #ffd23f;-webkit-transform:rotate(14deg);transform:rotate(14deg)}
-.pav .hat:after{content:"";position:absolute;left:-3px;top:-4px;width:6px;height:6px;border-radius:50%;background:#ff4d6d}
-/* centre the letter by its real cap height: phone fonts (Samsung and others) sit higher on line-height than desktop ones;
-   older browsers (the iPad) keep the line-height centring */
-@supports (text-box:trim-both cap alphabetic){.pav{display:-webkit-inline-flex;display:inline-flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center}
-.pav i{display:block;line-height:1;text-box:trim-both cap alphabetic}}
 #act{display:block;position:relative;-webkit-flex-shrink:0;flex-shrink:0;margin-left:4px;padding:5px;line-height:0;color:#3ea6ff}
 #act.off{display:none}
 #act svg{-webkit-animation:spin 1.6s linear infinite;animation:spin 1.6s linear infinite}
@@ -54,10 +27,6 @@ html.sa #thp .bx{margin-top:46px}
 .pb{display:block;height:4px;background:#444;border-radius:2px;margin-top:5px;overflow:hidden}
 .pb i{display:block;height:4px;background:#3ea6ff}
 @media (max-width:420px){#actp{left:6px;right:6px;width:auto}}
-@media (max-width:760px){#nav a span{display:none}#nav a{padding:6px 7px}#nav a i{margin-right:0}}
-@media (max-width:480px){.logo span{display:none}#hd{padding:6px 10px 6px 6px}#nav{margin-left:4px}#nav a{padding:6px 5px}#who{margin-left:8px}}
-/* phones: the logo's icon stays (which of the apps this is, as in Tube and Music); the narrowest screens leave its room to the search */
-@media (max-width:360px){.logo{display:none}#bk{padding-right:4px}#sf{margin-left:2px}}
 h2{font-size:18px;margin:16px 12px 8px}
 .crumbs{padding:12px 12px 0;font-size:14px;color:#aaa;white-space:normal}
 .crumbs a{color:#3ea6ff}.crumbs b{color:#f1f1f1;font-size:20px;display:block;margin-top:4px}
@@ -111,7 +80,6 @@ form.psrch span{display:block}
 .hrow{white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:0 6px;font-size:0}
 .hrow .card{width:260px;white-space:normal}
 @media (max-width:640px){.hrow .card{width:200px}}
-.btn{display:inline-block;padding:8px 14px;border-radius:18px;background:#272727;border:0;color:inherit;font-size:14px;font-family:inherit;margin:3px 4px 3px 0;vertical-align:middle;cursor:pointer}
 .btn.red{background:#00897b;color:#fff}
 select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 #pw{position:relative;background:#000;width:100%}
@@ -163,11 +131,8 @@ select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 .meta p.ov{margin:8px 0;color:#ddd;max-width:900px}
 .chips{margin:6px 0 2px}
 .chips.pts a{padding:3px 11px;margin:2px 3px 2px 0}.chips.pts a.on{background:#f1f1f1;color:#0f0f0f}
-.chips a{display:inline-block;padding:5px 12px;border-radius:16px;background:#272727;margin:3px 4px 3px 0;font-size:13.5px;line-height:1.35}
 .chips a small{color:#aaa;margin-left:4px}
 .chips.pad{padding:0 12px}
-.tabs{padding:6px 12px 0}.tabs a{display:inline-block;padding:7px 14px;border-radius:18px;margin:0 4px 4px 0;background:#1d1d1d;font-size:14px}
-.tabs a.on{background:#f1f1f1;color:#0f0f0f}
 form.flt{padding:6px 12px 2px}
 .clist{padding:0 12px;max-width:900px}
 .clist .cr{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:6px 0;border-bottom:1px solid #262626}
@@ -215,13 +180,7 @@ form.ed .row{display:-webkit-flex;display:flex}form.ed .row>div{-webkit-flex:1;f
 .nav2{margin-top:6px}
 form.set{padding:8px 12px;max-width:640px}
 form.set label{display:block;margin:14px 0 6px;color:#aaa;font-size:14px}
-input[type=text],input[type=number]{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:15px;-webkit-appearance:none}
-.whos{text-align:center;padding:30px 10px}
 .srow{padding:8px 0;border-bottom:1px solid #272727}.srow small{color:#aaa}.srow form{margin-left:6px}
 .lrow{display:block;padding:9px 4px;border-bottom:1px solid #272727;font-size:15px;word-wrap:break-word}
 textarea{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:14px;font-family:inherit}
 div.set{padding:8px 12px;max-width:640px}div.set label{display:block;margin:14px 0 6px;color:#aaa;font-size:14px}
-button[disabled]{opacity:.4}
-.whos a.pf{display:inline-block;vertical-align:top;width:120px;margin:12px}
-.whos a.pf b{display:block;margin-top:8px;font-weight:normal;font-size:16px}
-.whos .pf.on .pav{box-shadow:0 0 0 3px #fff}

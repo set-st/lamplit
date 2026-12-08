@@ -127,6 +127,7 @@ services:
       - TUBE_AUTOUPDATE=${TUBE_AUTOUPDATE:-1}
     volumes:
       - ./tube:/app:ro
+      - ./shared:/shared:ro          # styles and templates shared by Movies, Music and Tube
       - ./tube-data:/data
 
   # Home music library: http://<server>:8080/music/
@@ -141,6 +142,7 @@ services:
       - MUSIC_RESCAN_HOURS=${MUSIC_RESCAN_HOURS:-6}
     volumes:
       - ./music:/app:ro
+      - ./shared:/shared:ro          # styles and templates shared by Movies, Music and Tube
       - ./music-data:/data
       # the music folder, only read; rslave: a network share mounted later appears too
       - ${MUSIC_DIR:-/media/blackbox_music}:/music:ro,rslave
@@ -168,6 +170,7 @@ services:
       - MEDIA_HWACCEL=${MEDIA_HWACCEL:-auto}
     volumes:
       - ./media:/app:ro
+      - ./shared:/shared:ro          # styles and templates shared by Movies, Music and Tube
       - /etc/localtime:/etc/localtime:ro   # the server's time zone: holiday looks change at local midnight
       - ./tube/vendor:/vendor:ro       # hls.js (shared with tube)
       - ./media-data:/data

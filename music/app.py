@@ -23,9 +23,11 @@ class R(Exception):
 
 
 # ---------------------------------------------------------------- static files by content hash
+SHARED = os.environ.get('SHARED', '/shared')      # styles and macros shared by Movies, Music and Tube
 STATIC = {}
-for _n in ('app.css', 'app.js'):
-    _b = open(os.path.join(HERE, 'static', _n), 'rb').read()
+for _n, _d in (('base.css', os.path.join(SHARED, 'static')), ('app.css', os.path.join(HERE, 'static')),
+               ('app.js', os.path.join(HERE, 'static'))):
+    _b = open(os.path.join(_d, _n), 'rb').read()
     STATIC[_n] = (_b, gzip.compress(_b, 9), hashlib.sha1(_b).hexdigest()[:10])
 ICON = open(os.path.join(HERE, 'icon.png'), 'rb').read()
 
@@ -35,7 +37,7 @@ def static(n):
 
 
 # ---------------------------------------------------------------- templates
-ENV = jinja2.Environment(loader=jinja2.FileSystemLoader(os.path.join(HERE, 'templates')), autoescape=True,
+ENV = jinja2.Environment(loader=jinja2.FileSystemLoader([os.path.join(HERE, 'templates'), os.path.join(SHARED, 'templates')]), autoescape=True,
                          trim_blocks=True, lstrip_blocks=True)
 REQ = threading.local()
 ENV.globals.update(P=P, static=static, t=lambda k: T(REQ.s, k))

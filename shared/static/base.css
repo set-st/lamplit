@@ -1,0 +1,57 @@
+/* Shared by Movies, Music and Tube (shared/, mounted into each container at /shared and served by each app as
+   static/base.css): what must look the same in all of them. An app's own app.css comes after it (its accent colour,
+   its pages). Old browsers first: no CSS variables (iOS 8), flexbox with -webkit- prefixes. */
+*{box-sizing:border-box;-webkit-tap-highlight-color:rgba(0,0,0,0)}
+html,body{margin:0;background:#0f0f0f;color:#f1f1f1;font-family:-apple-system,"Helvetica Neue",Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%}
+a{color:inherit;text-decoration:none}
+
+/* the header: back, logo, search, navigation, (activity), profile */
+#hd{position:-webkit-sticky;position:sticky;top:0;z-index:10;background:#0f0f0f;border-bottom:1px solid #272727;padding:6px 8px;white-space:nowrap;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;font-size:16px;line-height:normal}
+html.sa #hd{padding-top:26px}
+#bk{display:block;padding:4px 6px 0 0;line-height:0}
+#bk svg{width:26px;height:26px}
+.logo{display:block;font-weight:700;font-size:19px;padding:0 10px 0 2px;line-height:26px}
+.logo svg{vertical-align:middle;margin-right:5px;width:26px;height:26px}.logo span{vertical-align:middle}
+#sf{display:block;position:relative;-webkit-box-flex:1;-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0;max-width:560px;margin-right:auto}
+#sf input{width:100%;background:#121212;border:1px solid #303030;color:inherit;border-radius:18px;padding:7px 36px 7px 14px;font-size:15px;-webkit-appearance:none}
+#sf button{position:absolute;right:4px;top:3px;background:none;border:0;color:#aaa;padding:4px 8px}
+#sf button svg{width:18px;height:18px;vertical-align:baseline}
+#nav{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px}
+#nav a{display:inline-block;padding:6px 8px;font-size:13px;border-radius:16px}
+#nav a.on{background:#272727}
+#nav a i{font-style:normal;display:inline-block;vertical-align:middle;margin-right:4px;line-height:0}
+#nav a svg{width:22px;height:22px}
+#nav a span{vertical-align:middle}
+#nav a i:last-child{margin-right:0}   /* an icon without a label */
+#who{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px;line-height:0}
+@media (max-width:760px){#nav a span{display:none}#nav a{padding:6px 7px}#nav a i{margin-right:0}}
+@media (max-width:480px){.logo span{display:none}#hd{padding:6px 10px 6px 6px}#nav{margin-left:4px}#nav a{padding:6px 5px}#who{margin-left:8px}}
+/* phones keep the logo's icon (which of the apps this is); the narrowest screens leave its room to the search */
+@media (max-width:360px){.logo{display:none}#bk{padding-right:4px}#sf{margin-left:2px}}
+
+/* profile avatars: a coloured circle with the first letter */
+.pav{display:inline-block;border-radius:50%;color:#fff;text-align:center;font-weight:bold;vertical-align:middle}
+.pav i{font-style:normal}
+.pav.bd{position:relative}
+#who .pav .hat{top:-5px!important}
+.pav .hat{position:absolute;width:0;height:0;border-style:solid;border-color:transparent transparent #ffd23f;-webkit-transform:rotate(14deg);transform:rotate(14deg)}
+.pav .hat:after{content:"";position:absolute;left:-3px;top:-4px;width:6px;height:6px;border-radius:50%;background:#ff4d6d}
+/* centre the letter by its real cap height: phone fonts (Samsung and others) sit higher on line-height than desktop ones;
+   older browsers (the iPad) keep the line-height centring */
+@supports (text-box:trim-both cap alphabetic){.pav{display:-webkit-inline-flex;display:inline-flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center}
+.pav i{display:block;line-height:1;text-box:trim-both cap alphabetic}}
+
+/* "who is watching / listening" */
+.whos{text-align:center;padding:30px 10px}
+.whos a.pf{display:inline-block;vertical-align:top;width:120px;margin:12px}
+.whos a.pf b{display:block;margin-top:8px;font-weight:normal;font-size:16px}
+.whos .pf.on .pav{box-shadow:0 0 0 3px #fff}
+
+/* section tabs (pills), chips, buttons, fields */
+.tabs{padding:6px 12px 0}
+.tabs a{display:inline-block;padding:7px 14px;border-radius:18px;margin:0 4px 4px 0;background:#1d1d1d;font-size:14px;line-height:normal}
+.tabs a.on{background:#f1f1f1;color:#0f0f0f}
+.chips a{display:inline-block;padding:5px 12px;border-radius:16px;background:#272727;margin:3px 4px 3px 0;font-size:13.5px;line-height:1.35}
+.btn{display:inline-block;padding:8px 14px;border-radius:18px;background:#272727;border:0;color:inherit;font-size:14px;font-family:inherit;margin:3px 4px 3px 0;vertical-align:middle;cursor:pointer}
+button[disabled]{opacity:.4}
+input[type=text],input[type=number]{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:15px;-webkit-appearance:none}

@@ -19,7 +19,8 @@
 } %}
 {% macro ic(n) %}<svg viewBox="0 0 24 24" class="i-{{ n }}"><path d="{{ IC[n] }}"/></svg>{% endmacro %}
 
-{% macro avatar(a) %}<span class="pav" style="width:{{ a.size }}px;height:{{ a.size }}px;line-height:{{ a.size }}px;font-size:{{ a.fs }}px;background:{{ a.color }}"><i>{{ a.ini }}</i></span>{% endmacro %}
+{% import 'shared/ui.html' as ui %}
+{% macro avatar(a) %}{{ ui.avatar(a) }}{% endmacro %}
 
 {% macro cover(al, small=True) -%}
 {% if al.cover %}<img src="{{ P }}art/al/{{ al.id }}{{ '_s' if small else '' }}.jpg" alt="">{% else %}<span class="ph h{{ (al.id[:2]|int(0, 16)) % 6 }}">{{ ic('note') }}</span>{% endif %}

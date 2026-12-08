@@ -135,6 +135,7 @@ do_deploy() {
       media/Dockerfile) plan[media]=rebuild ;;        media/*) plan[media]=${plan[media]:-restart} ;;
       tube/Dockerfile) plan[tube]=rebuild ;;          tube/*) plan[tube]=${plan[tube]:-restart} ;;
       music/Dockerfile) plan[music]=rebuild ;;        music/*) plan[music]=${plan[music]:-restart} ;;
+      shared/*) for s in media music tube; do plan[$s]=${plan[$s]:-restart}; done ;;
       fb2c/Dockerfile) plan[fb2-converter]=rebuild ;; fb2c/*) plan[fb2-converter]=${plan[fb2-converter]:-restart} ;;
       vnc/*) plan[vnc-panel]=rebuild; is_running vnc-browser && plan[vnc-browser]=rebuild ;;
       browservice/*) is_running browservice && plan[browservice]=rebuild ;;
