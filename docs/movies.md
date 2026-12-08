@@ -24,6 +24,7 @@ Address: `http://<server>:8080/movies/`.
 - [Playback: original or transcoded](#playback-original-or-transcoded)
 - [External players](#external-players)
 - [Subtitles and audio tracks](#subtitles-and-audio-tracks)
+- [Seasonal look](#seasonal-look)
 - [Profiles and positions](#profiles-and-positions)
 - [Background work and the slow network share](#background-work-and-the-slow-network-share)
 - [Routes](#routes)
@@ -371,13 +372,41 @@ E-AC3, DTS, TrueHD): MX Player and the Samsung player cannot play that sound and
 - **Audio tracks** are listed with language, title, codec and channels when a file has more than one. Choosing a
   track uses transcoding (browsers cannot switch tracks of the original file).
 
+## Seasonal look
+
+The search field changes with the date (by the server's clock; the container uses the host's time zone,
+`/etc/localtime`): a holiday in its days, otherwise the season (`media/seasons.py`). Pictures are small SVG tiles
+in the CSS, nothing is loaded.
+
+| Look | When |
+|---|---|
+| New Year and Christmas: a garland with running lights, falling snow | Dec 20 – Jan 8 |
+| Valentine's Day: rising hearts | Feb 10–14 |
+| Women's Day: tulips and mimosa | Mar 5–8 |
+| April Fools' Day: confetti, the field tilted, "Search" written backwards | Apr 1 |
+| Easter: painted eggs | 6 days before to 1 day after Easter, Western and Orthodox (both computed every year) |
+| Halloween: bats and pumpkins | Oct 24–31 |
+| Ukrainian state holidays: blue and yellow, wheat | Jun 28, Aug 23–24, Oct 1 |
+| A profile's birthday: balloons, a party hat on the avatar | the date set in "Manage profiles" |
+| Winter, spring, summer, autumn: snow, blossoms, waves and glints, leaves | otherwise |
+
+- The birthday of the current profile comes first, then holidays, then the season.
+- Some holidays change the hint in the empty field ("What shall we watch over the holidays?"); late in the evening
+  (22:00–4:00 by the device's clock) the usual hint becomes "Something before sleep?".
+- Pictures move slowly; while the field has the focus only the tinted background stays. Old iPads (iOS 10 and older)
+  get still pictures (only the garland blinks), so does a device asking for reduced motion.
+- On New Year, Halloween and Valentine's Day the home page shows a shelf ("For the holidays", "Scary for Halloween",
+  "Something romantic"): a collection named for the holiday first, then entries with its TMDB keywords (from "Find
+  franchises and themes"), then its genre (horror, romance).
+- Settings → "Search field look": by season and holidays (default), plain, or one look fixed (also a way to preview).
+
 ## Profiles and positions
 
 `media-data/profiles.json` lists the profiles (name, colour); `media-data/users/<id>.json` holds each profile's
 positions: `{file id: {p: seconds, d: duration, t: time, w: 1 if watched}}`. Writes are atomic and deferred
 (every 30 s and on exit). The first visit creates a profile "Viewer" in the browser's language. The profile is
 selected per device (cookie `mu`); positions belong to the profile, not the device, so two devices playing the same
-video in one profile at once overwrite each other's position (the last save wins); settings (language, default quality, autoplay) are a cookie `ms` per device.
+video in one profile at once overwrite each other's position (the last save wins); settings (language, default quality, autoplay, search field look) are a cookie `ms` per device. A profile may have a birthday (day and month, in `profiles.json`).
 
 ## Background work and the slow network share
 

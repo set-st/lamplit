@@ -152,6 +152,7 @@ services:
       - MEDIA_HWACCEL=${MEDIA_HWACCEL:-auto}
     volumes:
       - ./media:/app:ro
+      - /etc/localtime:/etc/localtime:ro   # the server's time zone: holiday looks change at local midnight
       - ./tube/vendor:/vendor:ro       # hls.js (shared with tube)
       - ./media-data:/data
       # the host folder in which source and cache folders are picked in Settings (/host inside the container);

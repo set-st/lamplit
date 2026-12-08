@@ -2,7 +2,7 @@
 direct play when the browser can, on-demand HLS transcoding otherwise, and "open in an external player"."""
 import gzip, json, os, random, re, shutil, signal, subprocess, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import colls, lib, meta, people, play
+import colls, lib, meta, people, play, seasons
 
 P = '/movies/'
 PORT = int(os.environ.get('PORT', '8096'))
@@ -256,6 +256,25 @@ TEXT = {
     'part_t': ('частина %d', 'part %d', 'часть %d'),
     'lang': ('Мова', 'Language', 'Язык'),
     'defq': ('Якість за замовчуванням', 'Default quality', 'Качество по умолчанию'),
+    'th_l': ('Оформлення поля пошуку', 'Search field look', 'Оформление поля поиска'),
+    'th_auto': ('За порою року й святами (зараз: %s)', 'By season and holidays (now: %s)', 'По времени года и праздникам (сейчас: %s)'),
+    'th_off': ('Без оформлення', 'Plain', 'Без оформления'),
+    'th_newyear': ('Новий рік і Різдво', 'New Year and Christmas', 'Новый год и Рождество'),
+    'th_valentine': ('День закоханих', "Valentine's Day", 'День влюблённых'),
+    'th_women': ('8 березня', "Women's Day", '8 марта'),
+    'th_easter': ('Великдень', 'Easter', 'Пасха'),
+    'th_fools': ('1 квітня', "April Fools' Day", '1 апреля'),
+    'th_halloween': ('Гелловін', 'Halloween', 'Хэллоуин'),
+    'th_ukraine': ('Державні свята України', 'Ukrainian state holidays', 'Государственные праздники Украины'),
+    'th_bday': ('День народження профілю', "The profile's birthday", 'День рождения профиля'),
+    'th_winter': ('Зима', 'Winter', 'Зима'),
+    'bday_l': ('День народження', 'Birthday', 'День рождения'),
+    'shelf_newyear': ('На свята', 'For the holidays', 'На праздники'),
+    'shelf_halloween': ('Страшне на Гелловін', 'Scary for Halloween', 'Страшное на Хэллоуин'),
+    'shelf_valentine': ('Романтичне', 'Something romantic', 'Романтичное'),
+    'th_spring': ('Весна', 'Spring', 'Весна'),
+    'th_summer': ('Літо', 'Summer', 'Лето'),
+    'th_autumn': ('Осінь', 'Autumn', 'Осень'),
     'auto': ('Авто: оригінал, якщо браузер уміє, інакше під екран', 'Auto: original if the browser can, else to fit the screen',
              'Авто: оригинал, если браузер умеет, иначе под экран'),
     'save': ('Зберегти', 'Save', 'Сохранить'),
@@ -419,7 +438,7 @@ def ago(s, ts):
 # ================================================================ settings (cookie) and profiles
 def settings(h):
     c = cookies(h)
-    s = {'lg': 'uk', 'q': 'auto', 'ap': '1'}
+    s = {'lg': 'uk', 'q': 'auto', 'ap': '1', 'th': 'auto'}
     al = (h.headers.get('Accept-Language') or '').lower()
     for lg in LANGS:
         if al.startswith(lg):
@@ -433,11 +452,35 @@ def settings(h):
             s['q'] = v
         elif k == 'ap' and v in ('0', '1'):
             s['ap'] = v
+        elif k == 'th' and v in TH_OPTS:
+            s['th'] = v
     return s
 
 
+TH_OPTS = ('auto', 'off') + seasons.THEMES
+
+
+def theme_of(s):
+    """The search field's look: by the date, none, or one picked in Settings."""
+    th = s.get('th', 'auto')
+    return seasons.current(bday=my_bday()) if th == 'auto' else ('' if th == 'off' else th)
+
+
+def my_bday(uid=None):
+    """The birthday ('MM-DD') of the profile, '' when not set."""
+    try:
+        return (db.idx['users'].get(uid or REQ.uid) or {}).get('bday', '')
+    except AttributeError:
+        return ''
+
+
+def bday_today(uid):
+    b = my_bday(uid)
+    return bool(b) and b == time.strftime('%m-%d')
+
+
 def settings_cookie(s):
-    return 'ms=%s; Path=%s; Max-Age=315360000; SameSite=Lax' % ('.'.join('%s-%s' % (k, s[k]) for k in ('lg', 'q', 'ap')), P)
+    return 'ms=%s; Path=%s; Max-Age=315360000; SameSite=Lax' % ('.'.join('%s-%s' % (k, s[k]) for k in ('lg', 'q', 'ap', 'th')), P)
 
 
 def cookies(h):
@@ -637,6 +680,11 @@ lib.ON_SCAN.append(track_tails)
 
 def avatar(uid, size=30):
     u = db.idx['users'].get(uid, {'name': '?', 'color': '#777'})
+    if bday_today(uid):        # a party hat on the birthday
+        return ('<span class="pav bd" style="width:%dpx;height:%dpx;line-height:%dpx;font-size:%dpx;background:%s"><i>%s</i>'
+                '<b class="hat" style="border-width:0 %dpx %dpx;top:-%dpx;left:%dpx"></b></span>') % (
+            size, size, size, size * 0.5, esc(u['color']), esc((u['name'] or '?')[:1].upper()),
+            int(size * .2), int(size * .42), int(size * .3), int(size * .5 - size * .2))
     return '<span class="pav" style="width:%dpx;height:%dpx;line-height:%dpx;font-size:%dpx;background:%s"><i>%s</i></span>' % (
         size, size, size, size * 0.5, esc(u['color']), esc((u['name'] or '?')[:1].upper()))
 
@@ -674,6 +722,10 @@ html.sa #hd{padding-top:26px}
 #who{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px;line-height:0}
 .pav{display:inline-block;border-radius:50%;color:#fff;text-align:center;font-weight:bold;vertical-align:middle}
 .pav i{font-style:normal}
+.pav.bd{position:relative}
+#who .pav .hat{top:-5px!important}
+.pav .hat{position:absolute;width:0;height:0;border-style:solid;border-color:transparent transparent #ffd23f;-webkit-transform:rotate(14deg);transform:rotate(14deg)}
+.pav .hat:after{content:"";position:absolute;left:-3px;top:-4px;width:6px;height:6px;border-radius:50%;background:#ff4d6d}
 /* centre the letter by its real cap height: phone fonts (Samsung and others) sit higher on line-height than desktop ones;
    older browsers (the iPad) keep the line-height centring */
 @supports (text-box:trim-both cap alphabetic){.pav{display:-webkit-inline-flex;display:inline-flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center}
@@ -1132,6 +1184,14 @@ def page(s, title, body, active='', data=None, scripts=''):
     nact = len(play.activity()) + (1 if lib.busy() else 0)
     nav = ''.join('<a href="%s" class="%s"><i>%s</i><span>%s</span></a>' % (
         P + ('' if k == 'home' else k), 'on' if k == active else '', ICON[k], T(s, k)) for k in ('home', 'catalog', 'settings'))
+    th = theme_of(s)
+    ph, night = T(s, 'search'), ''
+    if th in seasons.PH:
+        ph = seasons.PH[th][LANGS.index(s['lg'])]
+    elif th == 'fools':
+        ph = ph[::-1]
+    elif th:
+        night = seasons.NIGHT[LANGS.index(s['lg'])]
     back = '' if active == 'home' else '<a id="bk" href="%s" onclick="if(history.length>1){history.back();return false}">%s</a>' % (P, ICON['back'])
     return ('<!DOCTYPE html><html lang="%s"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -1139,16 +1199,21 @@ def page(s, title, body, active='', data=None, scripts=''):
             '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
             '<meta name="apple-mobile-web-app-title" content="%s">'
             '<link rel="apple-touch-icon" href="%sicon.png"><link rel="icon" href="%sicon.png">'
-            '<title>%s</title><style>%s</style>'
-            '<script>try{if(/MediaLibApp\\/\\S+ \\(tv\\)/.test(navigator.userAgent)||localStorage.tv=="1")document.documentElement.className+=" tv"}catch(e){}</script>'
+            '<title>%s</title><style>%s%s</style>'
+            '<script>try{if(/MediaLibApp\\/\\S+ \\(tv\\)/.test(navigator.userAgent)||localStorage.tv=="1")document.documentElement.className+=" tv"}catch(e){}'
+            # old iPads (iOS 5-10): the seasonal pictures stay still, constant repainting costs them too much
+            'if(/(iPad|iPhone|iPod).* OS [5-9]_|(iPad|iPhone|iPod).* OS 10_/.test(navigator.userAgent))document.documentElement.className+=" old"</script>'
             '</head><body>'
             '<div id="hd">%s<a class="logo" href="%s">%s<span>%s</span></a>'
-            '<form id="sf" action="%ssearch" autocomplete="off"><input name="q" type="search" placeholder="%s" value="%s">'
-            '<button>%s</button></form><span id="nav">%s</span>'
+            '<form id="sf" action="%ssearch" autocomplete="off"><input name="q" type="search" placeholder="%s" value="%s"%s>'
+            '<button>%s</button></form>%s<span id="nav">%s</span>'
             '<a id="act" href="#" class="%s" title="%s">%s</a><a id="who" href="%swho">%s</a></div>'
             '%s<script>window.D=%s;</script><script>%s</script>%s</body></html>') % (
-        s['lg'], esc(T(s, 'app')), P, P, esc(title), CSS, back, P, ICON['logo'], T(s, 'app'), P, T(s, 'search'),
-        esc(d.get('sq', '')), ICON['search'], nav, '' if nact else 'off', T(s, 'act'), ICON['act'], P, avatar(REQ.uid),
+        s['lg'], esc(T(s, 'app')), P, P, esc(title), CSS, seasons.css(th), back, P, ICON['logo'], T(s, 'app'), P, esc(ph),
+        esc(d.get('sq', '')), (' data-n="%s"' % esc(night)) if night else '', ICON['search'],
+        # late evening by the device's clock: another hint in the empty field
+        '<script>(function(){var i=document.querySelector("#sf input"),h=new Date().getHours();'
+        'if(i&&i.getAttribute("data-n")&&(h>=22||h<4))i.placeholder=i.getAttribute("data-n")})()</script>' if night else '', nav, '' if nact else 'off', T(s, 'act'), ICON['act'], P, avatar(REQ.uid),
         body, json.dumps(d, ensure_ascii=False).replace('</', '<\\/'), JS, scripts)
 
 
@@ -1321,6 +1386,7 @@ def p_home(h, s, qs):
         cards = [file_card(s, fs[k], ago(s, v['t'])) for k, v in cont if k in fs]
         if cards:
             body += '<h2>%s</h2>%s' % (T(s, 'continue'), grid(s, cards, 'hrow'))
+    body += shelf(s)
     roots = sorted(lib.q("SELECT * FROM dirs WHERE parent=''"), key=lambda d: lib.natkey(d['name']))
     body += '<h2>%s</h2>%s' % (T(s, 'folders'), grid(s, [dir_card(s, d) for d in roots]))
     body += genre_chips(s)
@@ -1337,6 +1403,45 @@ def p_home(h, s, qs):
 
 
 NEW_PAGE = 20
+
+# holiday shelves on the home page: collections named like (any part), TMDB keywords (exact), genres (exact, any language)
+SHELF = {
+    'newyear': (('новоріч', 'новогод', 'різдв', 'рождеств', 'christmas', 'new year', 'xmas'),
+                ('christmas', 'christmas eve', 'christmas party', 'christmas spirit', 'christmas tree', 'santa claus', 'new year', "new year's eve"), ()),
+    'halloween': (('гелловін', 'хелловін', 'хэллоуин', 'halloween', 'жахи', 'ужас', 'horror'),
+                  ('halloween', 'haunted house', 'trick or treating', 'zombie', 'vampire', 'supernatural horror', 'slasher'), ('жахи', 'ужасы', 'horror')),
+    'valentine': (('романт', 'кохан', 'любов', 'romance', 'love'),
+                  ('romantic comedy', 'love at first sight', "valentine's day", 'love triangle', 'wedding'),
+                  ('мелодрама', 'romance')),
+}
+
+
+def shelf(s):
+    """In the days of a holiday: a row of what the library has for it (a matching collection first, then the entries with
+    its TMDB keywords, then its genre)."""
+    th = theme_of(s)
+    if th not in SHELF:
+        return ''
+    names, kws, genres = SHELF[th]
+    by = {x['key']: x for x in meta.items()}
+    out, link = [], ''
+    for c in sorted(colls.all_(), key=lambda c: lib.natkey(c['name'])):
+        if any(w in c['name'].casefold() for w in names):
+            its = coll_items(c, by)
+            out += [x for x in its if x not in out]
+            link = link or '%scoll/%d' % (P, c['id'])
+    for e in sorted(colls.kw_index().values(), key=lambda e: -len(e['items'])):
+        if e['name'].casefold() in kws:
+            out += [by[x['key']] for x in sorted(e['items'], key=lambda x: lib.natkey(x['title'])) if x['key'] in by and by[x['key']] not in out]
+    if genres:
+        out += sorted((x for x in by.values() if x not in out and any(g.casefold() in genres for g in x['genres'])), key=lambda x: -x['added'])
+    out = out[:24]
+    if not out:
+        return ''
+    fids = [x['fids'][0] for x in out]
+    files = {r['id']: r for r in lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(fids)), fids)}
+    h = T(s, 'shelf_' + th)
+    return '<h2>%s</h2>%s' % (('<a href="%s">%s</a>' % (link, h)) if link else h, grid(s, [item_card(s, x, files) for x in out], 'hrow'))
 
 
 def trs_block(s):
@@ -2472,10 +2577,12 @@ def p_settings(h, s, qs):
     nt = lib.q1('SELECT count(*) c FROM files WHERE thumb=1')['c']
     st = lib.STATUS
     msg = '<p class="pad" style="color:#3ea6ff">%s</p>' % esc(qs['msg']) if qs.get('msg') else ''
-    body = msg + ('<form class="set" method="post" action="%sapi/settings"><label>%s</label>%s<label>%s</label>%s'
+    body = msg + ('<form class="set" method="post" action="%sapi/settings"><label>%s</label>%s<label>%s</label>%s<label>%s</label>%s'
                   '<p><button class="btn red">%s</button></p></form>') % (
         P, T(s, 'lang'), sel('lg', (('uk', 'Українська'), ('en', 'English'), ('ru', 'Русский'))),
         T(s, 'defq'), sel('q', (('auto', T(s, 'auto')), ('orig', T(s, 'orig')), ('1080', '1080p'), ('720', '720p'), ('480', '480p'), ('360', '360p'))),
+        T(s, 'th_l'), sel('th', [('auto', T(s, 'th_auto') % T(s, 'th_' + seasons.current(bday=my_bday()))), ('off', T(s, 'th_off'))] +
+                         [(k, T(s, 'th_' + k)) for k in seasons.THEMES]),
         T(s, 'save'))
     # the Android app: its own address setting (only inside the app) and the APK to install
     body += '<div class="set" id="appset" style="display:none"><a class="btn red" href="#">%s</a></div>' % T(s, 'app_set')
@@ -2692,6 +2799,11 @@ def p_browse(h, s, qs):
     return page(s, title, '<h2>%s</h2>%s%s<div class="pad">%s</div>' % (title, head, act, lst or '<p class="muted">%s</p>' % T(s, 'empty')), 'settings')
 
 
+def bday_sel(name, cur, n):
+    return '<select class="btn" name="%s"><option value="">—</option>%s</select>' % (name, ''.join(
+        '<option value="%02d"%s>%02d</option>' % (k, ' selected' if cur == '%02d' % k else '', k) for k in range(1, n)))
+
+
 def p_who(h, s, qs):
     m = qs.get('m') == '1'
     cards = ''
@@ -2700,8 +2812,10 @@ def p_who(h, s, qs):
         if m:
             cards += ('<div class="pf" style="display:inline-block;vertical-align:top;width:200px;margin:12px">%s<form method="post" action="%sapi/profile">'
                       '<input type="hidden" name="a" value="ren"><input type="hidden" name="u" value="%s"><p><input type="text" name="name" value="%s" style="width:160px"></p>'
+                      '<p class="muted" style="margin:4px 0;font-size:13px">%s</p><p>%s %s</p>'
                       '<button class="btn">%s</button>%s</form></div>') % (
-                avatar(uid, 72), P, uid, esc(u['name']), T(s, 'save'),
+                avatar(uid, 72), P, uid, esc(u['name']), T(s, 'bday_l'), bday_sel('bd', (u.get('bday') or '-').split('-')[-1], 32),
+                bday_sel('bm', (u.get('bday') or '-').split('-')[0], 13), T(s, 'save'),
                 ('<button class="btn" name="a" value="del" onclick="return confirm(\'%s?\')">%s</button>' % (T(s, 'delete'), T(s, 'delete')))
                 if len(db.idx['order']) > 1 else '')
         else:
@@ -3114,7 +3228,7 @@ class H(BaseHTTPRequestHandler):
                 db.dirty.add(REQ.uid)
             raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(T(s, 'saved'))})
         if p == 'api/settings':
-            for k in ('lg', 'q'):
+            for k in ('lg', 'q', 'th'):
                 if k in f:
                     s[k] = f[k]
             raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(T(settings_valid(s), 'saved')),
@@ -3292,6 +3406,11 @@ class H(BaseHTTPRequestHandler):
             elif a == 'ren' and uid in db.idx['users'] and f.get('name', '').strip():
                 with db.lock:
                     db.idx['users'][uid]['name'] = f['name'].strip()[:40]
+                    bm, bd = f.get('bm', ''), f.get('bd', '')
+                    if bm.isdigit() and bd.isdigit() and 1 <= int(bm) <= 12 and 1 <= int(bd) <= 31:
+                        db.idx['users'][uid]['bday'] = '%02d-%02d' % (int(bm), int(bd))
+                    else:
+                        db.idx['users'][uid].pop('bday', None)
                     db.save_index()
             elif a == 'del':
                 db.remove(uid)
@@ -3417,7 +3536,9 @@ H.coll_post = coll_post
 
 
 def settings_valid(s):
-    d = {'lg': 'uk', 'q': 'auto', 'ap': '1'}
+    d = {'lg': 'uk', 'q': 'auto', 'ap': '1', 'th': 'auto'}
+    if s.get('th') in TH_OPTS:
+        d['th'] = s['th']
     if s.get('lg') in LANGS:
         d['lg'] = s['lg']
     if s.get('q') in ('auto', 'orig', '1080', '720', '480', '360'):
