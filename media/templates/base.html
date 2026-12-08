@@ -1,4 +1,6 @@
-{# Every page: the header (back, logo, search, navigation, activity, profile), the page's body, the shared scripts. #}
+{# Every page: the header (back, logo, search, navigation, activity, profile), the page's body, the shared scripts.
+   Page templates extend it and fill the block body; pages made in Python pass it as HTML (body). #}
+{% import 'parts/common.html' as common %}
 <!DOCTYPE html><html lang="{{ lg }}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -21,9 +23,9 @@ if(/(iPad|iPhone|iPod).* OS [5-9]_|(iPad|iPhone|iPod).* OS 10_/.test(navigator.u
 <script>(function(){var i=document.querySelector("#sf input"),h=new Date().getHours();if(i&&i.getAttribute("data-n")&&(h>=22||h<4))i.placeholder=i.getAttribute("data-n")})()</script>
 {% endif %}
 <span id="nav">{% for n in nav %}<a href="{{ n.href }}" class="{{ 'on' if n.on else '' }}"><i>{{ n.icon|safe }}</i><span>{{ n.label }}</span></a>{% endfor %}</span>
-<a id="act" href="#" class="{{ '' if busy else 'off' }}" title="{{ t('act') }}">{{ icon.act|safe }}</a><a id="who" href="{{ P }}who">{{ avatar|safe }}</a>
+<a id="act" href="#" class="{{ '' if busy else 'off' }}" title="{{ t('act') }}">{{ icon.act|safe }}</a><a id="who" href="{{ P }}who">{{ common.avatar(me) }}</a>
 </div>
-{{ body|safe }}
+{% block body %}{{ body|safe }}{% endblock %}
 <script>window.D={{ data_json|safe }};</script>
 <script src="{{ static('app.js') }}"></script>
 {{ scripts|safe }}

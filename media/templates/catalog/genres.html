@@ -1,0 +1,8 @@
+{# The genres with how many entries each (pages/catalog.py p_genres). #}
+{% extends 'base.html' %}
+{% block body %}
+{% import 'parts/common.html' as common %}
+{{ common.cat_tabs('genres') }}<div class="chips pad" style="margin-top:10px">
+{%- for g, n in genres %}<a href="{{ P }}genre/{{ g|urlencode }}">{{ g }}<small>{{ n }}</small></a>{% endfor %}</div>
+{% if not genres %}<p class="pad muted">{{ t('c_empty') }}</p>{% endif %}
+{% endblock %}

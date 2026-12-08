@@ -1,0 +1,9 @@
+{# The Files area's own pieces. #}
+{% import 'parts/cards.html' as cards %}
+
+{# videos being transcoded now (pages/files.py trs_data), each with a link to its folder; refreshed by the scripts #}
+{% macro trs(row) %}
+{% if row %}<h2>{{ t('trs_h') }}</h2><div class="grid">
+{%- for c in row %}{% set sub %}<a href="{{ c.dir_url }}">{{ c.dir_title }}</a> · {{ c.sub }}{% endset %}{{ cards.file_card(c, sub) }}{% endfor -%}
+</div>{% endif %}
+{% endmacro %}

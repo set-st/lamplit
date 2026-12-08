@@ -1,0 +1,26 @@
+{# Small pieces shared by the pages: catalogue tabs, crumbs, messages, notes, the profile's avatar. #}
+
+{% macro cat_tabs(on) %}
+<div class="tabs">
+{%- for k, u in (('catalog', ''), ('colls', 'colls'), ('people', 'people'), ('genres', 'genres'), ('years', 'years')) -%}
+<a href="{{ P }}{{ u }}"{% if k == on %} class="on"{% endif %}>{{ t(k) }}</a>
+{%- endfor %}</div>
+{%- endmacro %}
+
+{# links: [{href, label}] joined with " / "; last: the current place in bold after them (none: without it) #}
+{% macro crumbs(links, last=none) %}
+<div class="crumbs">{% for l in links %}{{ ' / ' if not loop.first }}<a href="{{ l.href }}">{{ l.label }}</a>{% endfor %}
+{%- if last is not none %}<b>{{ last }}</b>{% endif %}</div>
+{%- endmacro %}
+
+{# the result of a form, given back in ?msg= #}
+{% macro msg_line(msg) %}{% if msg %}<p class="pad" style="color:#3ea6ff;margin:8px 0">{{ msg }}</p>{% endif %}{% endmacro %}
+
+{# the first scan has not found anything yet #}
+{% macro scanning_note(on) %}{% if on %}<p class="pad muted">{{ t('scanning') }}</p>{% endif %}{% endmacro %}
+
+{# a profile's round initial (ui.avatar_data); a party hat on the birthday #}
+{% macro avatar(a) %}
+<span class="pav{{ ' bd' if a.bd }}" style="width:{{ a.size }}px;height:{{ a.size }}px;line-height:{{ a.size }}px;font-size:{{ a.fs }}px;background:{{ a.color }}"><i>{{ a.ini }}</i>
+{%- if a.bd %}<b class="hat" style="border-width:0 {{ a.hat[0] }}px {{ a.hat[1] }}px;top:-{{ a.hat[2] }}px;left:{{ a.hat[3] }}px"></b>{% endif %}</span>
+{%- endmacro %}

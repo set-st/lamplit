@@ -18,8 +18,8 @@ def coll_card(s, c, its, gone=0):
     first = [x['fids'][0] for x in its]
     fs = {r['id']: r for r in lib.q('SELECT id, thumb, thumb_t FROM files WHERE id IN (%s)' % ','.join('?' * len(first)), first)} if first else {}
     imgs = [fs[i] for i in first if i in fs]
-    inner = ('<span class="col">%s</span>' % ''.join(thumb_img(f) for f in imgs[:4])) if len(imgs) >= 4 else (thumb_img(imgs[0]) if imgs else '')
-    st = poster_stack([{'id': i, 'mtime': -k} for k, i in enumerate(first)])
+    inner = ('<span class="col">%s</span>' % ''.join(thumb_img(f) for f in imgs[:4])) if len(imgs) >= 4 else (str(thumb_img(imgs[0])) if imgs else '')
+    st = str(poster_stack([{'id': i, 'mtime': -k} for k, i in enumerate(first)]))
     inner = st if st.startswith('<span class="strip">') else inner + st
     url = '%scoll/%d' % (P, c['id'])
     return ('<div class="card"><a class="th" href="%s">%s<span class="fic">%s</span></a><a class="t" href="%s">%s</a>'
@@ -45,7 +45,7 @@ def kind_sel(s, cur='theme'):
 
 
 def p_colls(h, s, qs):
-    body = cat_tabs(s, 'colls') + msg_line(qs)
+    body = str(cat_tabs(s, 'colls')) + str(msg_line(qs))
     body += ('<form class="flt" method="post" action="%sapi/coll"><input type="hidden" name="a" value="new">'
              '<input type="text" name="name" placeholder="%s" maxlength="80"> %s<button class="btn">%s</button></form>') % (
         P, T(s, 'coll_new'), kind_sel(s, 'franchise'), T(s, 'coll_create'))
@@ -63,7 +63,7 @@ def p_colls(h, s, qs):
 
 def p_colls_find(h, s, qs):
     """Franchises and themes found on TMDB among the described movies, and the import of a TMDB list."""
-    body = cat_tabs(s, 'colls') + '<div class="crumbs"><a href="%scolls">%s</a> / <b>%s</b></div>' % (P, T(s, 'colls'), T(s, 'find_h')) + msg_line(qs)
+    body = str(cat_tabs(s, 'colls')) + '<div class="crumbs"><a href="%scolls">%s</a> / <b>%s</b></div>' % (P, T(s, 'colls'), T(s, 'find_h')) + str(msg_line(qs))
     if not meta.key():
         body += '<p class="tbox muted pad">%s <a href="%ssettings">%s</a></p>' % (T(s, 'tmdb_nokey'), P, T(s, 'settings'))
     else:
@@ -187,9 +187,9 @@ def p_coll(h, s, cid, qs):
     its = coll_items(c, by)
     here = '%scoll/%d' % (P, cid)
     edit = qs.get('e') == '1'
-    head = cat_tabs(s, 'colls') + '<div class="crumbs"><a href="%scolls">%s</a> / <b>%s</b><span class="muted">%s · %s</span></div>' % (
+    head = str(cat_tabs(s, 'colls')) + '<div class="crumbs"><a href="%scolls">%s</a> / <b>%s</b><span class="muted">%s · %s</span></div>' % (
         P, T(s, 'colls'), esc(c['name']), T(s, 'k_' + c['kind']), T(s, 'coll_n') % len(its))
-    body = head + msg_line(qs)
+    body = head + str(msg_line(qs))
     gone = colls.missing(cid, by)
     q = (qs.get('q') or '').strip()
     kq = (qs.get('kq') or '').strip()

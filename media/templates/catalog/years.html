@@ -1,0 +1,10 @@
+{# The years by decades (pages/catalog.py p_years). #}
+{% extends 'base.html' %}
+{% block body %}
+{% import 'parts/common.html' as common %}
+{{ common.cat_tabs('years') }}<div class="yrs">
+{%- for d in decs %}<h3><a href="{{ P }}catalog?y={{ d.dec }}-{{ d.dec + 9 }}&amp;s=year_d">{{ d.dec }}–{{ d.dec + 9 }}</a> <small>{{ d.n }}</small></h3><div class="chips">
+{%- for y, n in d.years %}<a href="{{ P }}catalog?y={{ y }}">{{ y }}<small>{{ n }}</small></a>{% endfor %}</div>
+{%- endfor %}</div>
+{% if not decs %}<p class="pad muted">{{ t('c_empty') }}</p>{% endif %}
+{% endblock %}

@@ -1,0 +1,66 @@
+{# Cards and grids. ui.py computes a card's values (file_card_data, dir_card_data, item_card_data); these make the markup. #}
+
+{# a video's preview frame: a ready one is cached by its time, one still to be made is watched by the scripts (data-wait) #}
+{% macro thumb_img(f, cls='') %}
+<img src="{{ P }}th/{{ f['id'] }}.jpg{% if f['thumb'] == 1 %}?v={{ (f['thumb_t'] * 10)|int }}{% endif %}" alt=""
+{%- if f['thumb'] == 1 %} loading="lazy"{% elif f['thumb'] in (0, 3) %} data-wait="{{ f['id'] }}"{% endif %}
+{%- if cls %} class="{{ cls }}"{% endif %}>
+{%- endmacro %}
+
+{# a TMDB poster over the left part of the frame #}
+{% macro poster(url) %}{% if url %}<img class="pso" src="{{ url }}" alt="" loading="lazy">{% endif %}{% endmacro %}
+
+{# a folder's frames: four of its videos as a collage, or one #}
+{% macro frames(fs) %}
+{% if fs|length >= 4 %}<span class="col">{% for f in fs[:4] %}{{ thumb_img(f) }}{% endfor %}</span>
+{%- elif fs %}{{ thumb_img(fs[0]) }}{% endif %}
+{% endmacro %}
+
+{# the posters of a folder (ui.poster_stack_data): one, fanned out, or a straight row #}
+{% macro poster_stack(st) %}
+{% if st.mode == 'one' %}{{ poster(st.imgs[0].src) }}
+{%- elif st.mode == 'strip' %}<span class="strip">
+{%- for i in st.imgs %}<img src="{{ i.src }}" alt="" loading="lazy" style="left:{{ '%.2f'|format(i.left) }}%">{% endfor %}</span>
+{%- else %}<span class="fan">
+{%- for i in st.imgs %}<img src="{{ i.src }}" alt="" loading="lazy" style="left:{{ '%.1f'|format(i.left) }}%;-webkit-transform:rotate({{ '%.1f'|format(i.deg) }}deg);transform:rotate({{ '%.1f'|format(i.deg) }}deg)">{% endfor %}</span>
+{%- endif %}
+{% endmacro %}
+
+{# a video; sub: a caption with markup (made with {% set %}), instead of the plain c.sub #}
+{% macro file_card(c, sub=none) %}
+<div class="card{{ ' w' if c.watched }}{{ ' tr' if c.tr }}" data-id="{{ c.f['id'] }}"><a class="th" href="{{ P }}watch/{{ c.f['id'] }}">
+{{- thumb_img(c.f) }}{{ poster(c.over) }}<span class="trc" title="{{ t('act_tr') }}">{{ icon.act|safe }}</span>
+{%- if c.ep %}<span class="ep">{{ 'S%02dE%02d'|format(*c.ep) }}</span>{% endif %}
+{%- if c.res %}<span class="res">{{ c.res }}</span>{% endif %}
+{%- if c.dur %}<span class="dur">{{ c.dur }}</span>{% endif %}
+{%- if c.pct %}<i class="pg"><i style="width:{{ c.pct }}%"></i></i>{% endif %}
+{%- if c.watched %}<span class="wd">&#10003;</span>{% endif %}
+{%- if c.nv > 1 %}<span class="vers" title="{{ t('copies_t')|format(c.nv) }}">{{ icon.copies|safe }}{{ c.nv }}</span>{% endif -%}
+</a><a class="t" href="{{ P }}watch/{{ c.f['id'] }}">{{ c.title }}</a><small>{{ c.sub if sub is none else sub }}</small></div>
+{%- endmacro %}
+
+{# a folder, a series or a collection #}
+{% macro dir_card(c) %}
+<div class="card"><a class="th" href="{{ c.url }}">{{ frames(c.imgs) }}{{ poster_stack(c.stack) if c.stack else poster(c.over) -}}
+<span class="fic">{{ icon[c.icon]|safe }}</span></a><a class="t" href="{{ c.url }}">{{ c.title }}</a><small>{{ c.sub }}</small></div>
+{%- endmacro %}
+
+{# a card of any kind; HTML from Python code not moved to templates yet passes as it is #}
+{% macro card(c) %}
+{% if c is mapping %}{{ dir_card(c) if c.kind == 'dir' else file_card(c) }}{% elif c %}{{ c }}{% endif %}
+{% endmacro %}
+
+{% macro grid(cards, cls='grid') %}
+{% if cards %}<div class="{{ cls }}">{% for c in cards %}{{ card(c) }}{% endfor %}</div>
+{%- else %}<p class="pad muted">{{ t('empty') }}</p>{% endif %}
+{% endmacro %}
+
+{# the "more" button at the end of a grid: the scripts load data-u (cards_more) in its place #}
+{% macro more(url) %}
+{% if url %}<div class="morew"><a href="#" class="btn more" data-u="{{ url }}">{{ t('more') }}</a></div>{% endif %}
+{% endmacro %}
+
+{# the next page of a grid, inserted by the "more" button: its cards and the next button #}
+{% macro cards_more(cards, url) %}
+{% for c in cards %}{{ card(c) }}{% endfor %}{{ more(url) }}
+{% endmacro %}

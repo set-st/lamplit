@@ -60,7 +60,7 @@ def p_person(h, s, pid, qs):
     if s['lg'] != 'en' and (trd or any(r['role'] for r in lib.q("SELECT role FROM credits WHERE pid=? AND role!='' LIMIT 1", (pid,)))):
         end = '</div></div></div>'          # into the description column, after the biography
         hero = hero[:-len(end)] + '<p style="margin:8px 0 0"><a class="btn" href="%sperson/%d/tr">&#9998; %s</a></p>' % (P, pid, T(s, 'tr_edit')) + end
-    head = cat_tabs(s, 'people') + '<div class="crumbs"><a href="%speople">%s</a> /</div>%s<div class="pad">%s</div>' % (P, T(s, 'people'), msg_line(qs), hero)
+    head = str(cat_tabs(s, 'people')) + '<div class="crumbs"><a href="%speople">%s</a> /</div>%s<div class="pad">%s</div>' % (P, T(s, 'people'), msg_line(qs), hero)
     body = p_catalog(h, s, qs, 'person/%d' % pid, {'p': str(pid)}, head, sdef='year_d', lead=lead)   # a filmography: the newest first
     return page(s, pr['name'], body, 'catalog')
 
@@ -119,7 +119,7 @@ def p_person_tr(h, s, pid, qs):
         bio = ('<label>%s</label><textarea name="bio" rows="12">%s</textarea><p class="muted" style="font-size:12.5px">%s</p>'
                '<details><summary class="muted">%s</summary><p class="muted" style="white-space:pre-wrap">%s</p></details>') % (
             T(s, 'tr_bio'), esc(people.bio_tr(pr['tmdb'], s['lg']) or ''), T(s, 'tr_bio_help'), T(s, 'bio_orig'), esc(inf['bio']))
-    body = cat_tabs(s, 'people') + ('<div class="crumbs"><a href="%speople">%s</a> / <a href="%sperson/%d">%s</a> / <b>%s</b></div>'
+    body = str(cat_tabs(s, 'people')) + ('<div class="crumbs"><a href="%speople">%s</a> / <a href="%sperson/%d">%s</a> / <b>%s</b></div>'
                                     '<form class="ed" method="post" action="%sapi/person_tr"><input type="hidden" name="pid" value="%d">'
                                     '%s%s%s<p style="margin-top:14px"><button class="btn red">%s</button> <a class="btn" href="%sperson/%d">%s</a></p></form>') % (
         P, T(s, 'people'), P, pid, esc(pr['name']), T(s, 'tr_edit'), P, pid,
@@ -173,7 +173,7 @@ def p_people(h, s, qs):
     people.fill_start(s['lg'])
     sel = lambda name, opts, cur: '<select class="btn" name="%s" onchange="this.form.submit()">%s</select>' % (name, ''.join(
         '<option value="%s"%s>%s</option>' % (v, ' selected' if v == cur else '', esc(l)) for v, l in opts))
-    body = cat_tabs(s, 'people') + ('<form class="flt psrch" method="get" action="%speople"><input type="search" name="q" value="%s" placeholder="%s" autocomplete="off">'
+    body = str(cat_tabs(s, 'people')) + ('<form class="flt psrch" method="get" action="%speople"><input type="search" name="q" value="%s" placeholder="%s" autocomplete="off">'
                                     '<span>%s%s<button class="btn">%s</button></span></form>') % (
         P, esc(qs.get('q') or ''), T(s, 'ppl_find'), sel('r', (('', T(s, 'r_any')), ('cast', T(s, 'r_cast')), ('dir', T(s, 'r_dir'))), r),
         sel('s', (('count', T(s, 's_count')), ('name', T(s, 's_name'))), srt), ICON['search'])

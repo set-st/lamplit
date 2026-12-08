@@ -1,0 +1,7 @@
+{# The catalogue of one genre (pages/catalog.py p_genre). #}
+{% extends 'base.html' %}
+{% block body %}
+{% import 'parts/common.html' as common %}
+{{ common.cat_tabs('genres') }}<div class="crumbs"><a href="{{ P }}genres">{{ t('genres') }}</a> / <b>{{ name }}</b></div>
+{% include 'catalog/list.html' %}
+{% endblock %}

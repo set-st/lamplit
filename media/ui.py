@@ -1,5 +1,6 @@
 """Shared UI state and helpers: formatting, the settings cookie, profiles (Store, db) and the request's profile, the page frame, cards and grids."""
 import json, os, random, re, threading, time, urllib.parse
+from markupsafe import Markup
 import lib, meta, play, seasons, web
 from texts import LANGS, T
 
@@ -197,15 +198,14 @@ def POS():
 lib.ON_SCAN.append(move_positions)
 
 
-def avatar(uid, size=30):
+def avatar_data(uid, size=30):
     u = db.idx['users'].get(uid, {'name': '?', 'color': '#777'})
-    if bday_today(uid):        # a party hat on the birthday
-        return ('<span class="pav bd" style="width:%dpx;height:%dpx;line-height:%dpx;font-size:%dpx;background:%s"><i>%s</i>'
-                '<b class="hat" style="border-width:0 %dpx %dpx;top:-%dpx;left:%dpx"></b></span>') % (
-            size, size, size, size * 0.5, esc(u['color']), esc((u['name'] or '?')[:1].upper()),
-            int(size * .2), int(size * .42), int(size * .3), int(size * .5 - size * .2))
-    return '<span class="pav" style="width:%dpx;height:%dpx;line-height:%dpx;font-size:%dpx;background:%s"><i>%s</i></span>' % (
-        size, size, size, size * 0.5, esc(u['color']), esc((u['name'] or '?')[:1].upper()))
+    return {'size': size, 'fs': int(size * 0.5), 'color': u['color'], 'ini': (u['name'] or '?')[:1].upper(),
+            'bd': bday_today(uid), 'hat': (int(size * .2), int(size * .42), int(size * .3), int(size * .5 - size * .2))}
+
+
+def avatar(uid, size=30):
+    return common_macros().avatar(avatar_data(uid, size))
 
 
 # ================================================================ HTML
@@ -222,8 +222,20 @@ ICON = {
     'logo': '<svg viewBox="0 0 24 24" width="26" height="26"><rect x="1.5" y="3" width="21" height="18" rx="2.5" fill="#00897b"/><g fill="#0f0f0f"><rect x="3.5" y="4.3" width="2" height="1.6" rx=".4"/><rect x="7.5" y="4.3" width="2" height="1.6" rx=".4"/><rect x="11.5" y="4.3" width="2" height="1.6" rx=".4"/><rect x="15.5" y="4.3" width="2" height="1.6" rx=".4"/><rect x="19" y="4.3" width="2" height="1.6" rx=".4"/><rect x="3.5" y="18.1" width="2" height="1.6" rx=".4"/><rect x="7.5" y="18.1" width="2" height="1.6" rx=".4"/><rect x="11.5" y="18.1" width="2" height="1.6" rx=".4"/><rect x="15.5" y="18.1" width="2" height="1.6" rx=".4"/><rect x="19" y="18.1" width="2" height="1.6" rx=".4"/></g><rect x="3.5" y="7.5" width="17" height="9" rx="1" fill="#0a3c37"/><path d="M10.2 9.2l4.6 2.8-4.6 2.8z" fill="#fff"/></svg>',
 }
 
-def page(s, title, body, active='', data=None, scripts=''):
-    """A whole page (templates/base.html) around the body."""
+web.env.globals.update(t=lambda k: T(REQ.s, k), icon=ICON)     # REQ.s: the settings of the request (app.H.route, post)
+
+
+def card_macros():
+    """parts/cards.html, parts/common.html: their macros, for Python code that still builds HTML."""
+    return web.macros('parts/cards.html')
+
+
+def common_macros():
+    return web.macros('parts/common.html')
+
+
+def frame(s, title, active='', data=None, scripts=''):
+    """What templates/base.html shows around a page's body: the header, the page's data for the scripts."""
     d = {'P': P}
     d.update(data or {})
     th = theme_of(s)
@@ -237,16 +249,23 @@ def page(s, title, body, active='', data=None, scripts=''):
     # the catalogue is the start page; "Files" is the folder view (what the start page used to be)
     nav = [{'href': P + ('' if k == 'catalog' else k), 'on': k == active or (k == 'catalog' and active == 'home'), 'icon': ICON[k],
             'label': T(s, 'files_nav' if k == 'files' else k)} for k in ('catalog', 'files', 'settings')]
-    return web.render('base.html', lg=s['lg'], t=lambda k: T(s, k), title=title, theme_css=seasons.css(th), back=active != 'home',
-                      icon=ICON, ph=ph, night=night, sq=d.get('sq', ''), nav=nav, busy=len(play.activity()) + (1 if lib.busy() else 0),
-                      avatar=avatar(REQ.uid), body=body, data_json=json.dumps(d, ensure_ascii=False).replace('</', '<\\/'), scripts=scripts)
+    return dict(lg=s['lg'], title=title, theme_css=seasons.css(th), back=active != 'home', ph=ph, night=night, sq=d.get('sq', ''),
+                nav=nav, busy=len(play.activity()) + (1 if lib.busy() else 0), me=avatar_data(REQ.uid),
+                data_json=json.dumps(d, ensure_ascii=False).replace('</', '<\\/'), scripts=scripts)
+
+
+def page(s, title, body, active='', data=None, scripts=''):
+    """A whole page (templates/base.html) around a body made as HTML (the pages not moved to templates yet)."""
+    return web.render('base.html', body=body, **frame(s, title, active, data, scripts))
+
+
+def page_t(s, title, template, active='', data=None, scripts='', **ctx):
+    """A whole page from a page template (one extending base.html), with the values ctx."""
+    return web.render(template, **frame(s, title, active, data, scripts), **ctx)
 
 
 def thumb_img(f, cls=''):
-    if f['thumb'] == 1:
-        return '<img src="%sth/%s.jpg?v=%d" alt="" loading="lazy"%s>' % (P, f['id'], int(f['thumb_t'] * 10), cls)
-    return '<img src="%sth/%s.jpg" alt="" data-wait="%s"%s>' % (P, f['id'], f['id'], cls) if f['thumb'] in (0, 3) else \
-        '<img src="%sth/%s.jpg" alt=""%s>' % (P, f['id'], cls)
+    return card_macros().thumb_img(f, cls)
 
 
 def res_label(f):
@@ -254,13 +273,12 @@ def res_label(f):
     return '4K' if h >= 1600 else ('1080p' if h >= 1000 else ('720p' if h >= 700 else ('SD' if h else '')))
 
 
-def poster_over(fid, series=False):
-    """A movie's TMDB poster over the left part of its preview frame (episodes keep just their frames)."""
+def poster_over_url(fid, series=False):
+    """A movie's TMDB poster over the left part of its preview frame (episodes keep just their frames): its URL or ''."""
     m = meta.get(fid)
     if not m or (m['kind'] == 'tv') != series:
         return ''
-    u = art_url('poster', m.get('poster'))
-    return '<img class="pso" src="%s" alt="" loading="lazy">' % u if u else ''
+    return art_url('poster', m.get('poster'))
 
 
 def part_title(s, f):
@@ -272,22 +290,18 @@ def part_title(s, f):
     return t
 
 
-def file_card(s, f, sub='', sub_html=None, whole=False):
+def file_card_data(s, f, sub='', whole=False):
+    """A video's card (parts/cards.html file_card); sub: the caption under the title."""
     pos = POS().get(f['id']) or {}
-    watched = pos.get('w')
-    pct = int(100 * pos['p'] / f['dur']) if pos.get('p') and f['dur'] and not watched else 0
-    ep = lib.episode(f['name'])
-    nv = len(meta.versions(f['id']))
-    return ('<div class="card%s%s" data-id="%s"><a class="th" href="%swatch/%s">%s%s%s%s%s%s%s%s%s</a><a class="t" href="%swatch/%s">%s</a><small>%s</small></div>') % (
-        ' w' if watched else '', ' tr' if f['id'] in play.busy_ids() else '', f['id'], P, f['id'], thumb_img(f), poster_over(f['id']),
-        '<span class="trc" title="%s">%s</span>' % (T(s, 'act_tr'), ICON['act']),
-        '<span class="ep">S%02dE%02d</span>' % ep if ep else '',
-        '<span class="res">%s</span>' % res_label(f) if res_label(f) else '',
-        '<span class="dur">%s</span>' % fmt_dur(f['dur']) if f['dur'] else '',
-        '<i class="pg"><i style="width:%d%%"></i></i>' % pct if pct else '',
-        '<span class="wd">&#10003;</span>' if watched else '',
-        '<span class="vers" title="%s">%s%d</span>' % (T(s, 'copies_t') % nv, ICON['copies'], nv) if nv > 1 else '',
-        P, f['id'], esc(meta.display_title(f) if whole else part_title(s, f)), sub_html if sub_html is not None else esc(sub))
+    watched = bool(pos.get('w'))
+    return {'kind': 'file', 'f': f, 'watched': watched, 'tr': f['id'] in play.busy_ids(), 'over': poster_over_url(f['id']),
+            'ep': lib.episode(f['name']), 'res': res_label(f), 'dur': fmt_dur(f['dur']) if f['dur'] else '',
+            'pct': int(100 * pos['p'] / f['dur']) if pos.get('p') and f['dur'] and not watched else 0,
+            'nv': len(meta.versions(f['id'])), 'title': meta.display_title(f) if whole else part_title(s, f), 'sub': sub}
+
+
+def file_card(s, f, sub='', sub_html=None, whole=False):
+    return card_macros().file_card(file_card_data(s, f, sub, whole), None if sub_html is None else Markup(sub_html))
 
 
 FAN = 4          # defaults of a profile's folder fan: posters at most, degrees between the outer cards
@@ -300,14 +314,15 @@ def PREFS():
     return db.data.setdefault(REQ.uid, {'pos': {}}).setdefault('prefs', {})
 
 
-def poster_stack(rows):
+def poster_stack_data(rows):
     """Posters of the movies and series inside a folder (newest first, each poster once): one poster lies over the
-    left part of the collage like on a movie card; two or more are fanned out like slightly turned playing cards."""
+    left part of the collage like on a movie card; two or more are fanned out like slightly turned playing cards.
+    Returns None or {'mode': 'one' | 'fan' | 'strip', 'imgs': [{src, left (%), deg}]} for parts/cards.html poster_stack."""
     pr = PREFS()
     fan_n, fan_deg = int(pr.get('fan_n', FAN)), float(pr.get('fan_deg', FAN_DEG))
     rnd = pr.get('fan_ord') == 'random'
     if fan_n <= 0:
-        return ''
+        return None
     seen, urls = set(), []
     for r in sorted(rows, key=lambda r: -(r['mtime'] or 0)):
         m = meta.get(r['id'])
@@ -323,42 +338,41 @@ def poster_stack(rows):
         random.shuffle(urls)
         urls = urls[:fan_n]
     if not urls:
-        return ''
+        return None
     if len(urls) == 1:
-        return '<img class="pso" src="%s" alt="" loading="lazy">' % urls[0]
+        return {'mode': 'one', 'imgs': [{'src': urls[0]}]}
     n = len(urls)
     if n > STRIP_FROM:       # many: a straight row over the whole card, the newest on the left and on top
         w = 37.5             # % of the card width a full-height 2:3 poster takes on a 16:9 card
-        return '<span class="strip">%s</span>' % ''.join(
-            '<img src="%s" alt="" loading="lazy" style="left:%.2f%%">' % (urls[k], k * (100 - w) / (n - 1)) for k in range(n - 1, -1, -1))
+        return {'mode': 'strip', 'imgs': [{'src': urls[k], 'left': k * (100 - w) / (n - 1)} for k in range(n - 1, -1, -1)]}
     span = min(45.0, 10.0 + 5.0 * (n - 1))   # % of the card width the left edges cover: denser with more posters
-    out = ''
-    for k, u in enumerate(urls):
-        a = (k / (n - 1) - 0.5) * fan_deg    # the fan opens around the middle card
-        out += ('<img src="%s" alt="" loading="lazy" style="left:%.1f%%;-webkit-transform:rotate(%.1fdeg);transform:rotate(%.1fdeg)">'
-                % (u, 4 + k * span / (n - 1), a, a))
-    return '<span class="fan">%s</span>' % out
+    # the fan opens around the middle card
+    return {'mode': 'fan', 'imgs': [{'src': u, 'left': 4 + k * span / (n - 1), 'deg': (k / (n - 1) - 0.5) * fan_deg} for k, u in enumerate(urls)]}
+
+
+def poster_stack(rows):
+    st = poster_stack_data(rows)
+    return card_macros().poster_stack(st) if st else ''
+
+
+def dir_card_data(s, d, title=None, sub=None, over='', href=None, rows=None):
+    """A folder's card (parts/cards.html dir_card): frames of its videos, the posters of what it holds. sub: the caption
+    (by default how many files and watched), over: the URL of a poster over the frames when it has no posters of its own,
+    rows: its files (id, mtime) when not all the files under it."""
+    ids = json.loads(d['thumbs'] or '[]')
+    fs = {r['id']: r for r in lib.q('SELECT id,thumb,thumb_t FROM files WHERE id IN (%s)' % ','.join('?' * len(ids)), ids)} if ids else {}
+    sub_rows = rows if rows is not None else lib.q("SELECT id, mtime FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'", (d['path'], like_prefix(d['path'])))
+    st = poster_stack_data(sub_rows)
+    seen = sum(1 for i in sub_rows if (POS().get(i['id']) or {}).get('w'))
+    if sub is None:
+        sub = '%d %s%s' % (d['n'], T(s, 'files').lower(), (' · %s: %d' % (T(s, 'watched').lower(), seen)) if seen else '')
+    return {'kind': 'dir', 'url': href or P + 'd/' + urllib.parse.quote(d['path']), 'title': title or lib.dir_title(d['name']), 'sub': sub,
+            'imgs': [] if st and st['mode'] == 'strip' else [fs[i] for i in ids if i in fs],    # the row of posters covers the frames
+            'stack': st, 'over': over, 'icon': 'folder'}
 
 
 def dir_card(s, d, title=None, sub=None, over='', href=None, rows=None):
-    ids = json.loads(d['thumbs'] or '[]')
-    fs = {r['id']: r for r in lib.q('SELECT id,thumb,thumb_t FROM files WHERE id IN (%s)' % ','.join('?' * len(ids)), ids)} if ids else {}
-    imgs = [fs[i] for i in ids if i in fs]
-    if len(imgs) >= 4:
-        inner = '<span class="col">%s</span>' % ''.join(thumb_img(f) for f in imgs[:4])
-    elif imgs:
-        inner = thumb_img(imgs[0])
-    else:
-        inner = ''
-    sub_rows = rows if rows is not None else lib.q("SELECT id, mtime FROM files WHERE dir=? OR dir LIKE ? ESCAPE '\\'", (d['path'], like_prefix(d['path'])))
-    st = poster_stack(sub_rows)
-    inner = st if st.startswith('<span class="strip">') else inner + (st or over)
-    seen = sum(1 for i in sub_rows if (POS().get(i['id']) or {}).get('w'))
-    url = href or P + 'd/' + urllib.parse.quote(d['path'])
-    if sub is None:
-        sub = '%d %s%s' % (d['n'], T(s, 'files').lower(), (' · %s: %d' % (T(s, 'watched').lower(), seen)) if seen else '')
-    return ('<div class="card"><a class="th" href="%s">%s<span class="fic">%s</span></a><a class="t" href="%s">%s</a>'
-            '<small>%s</small></div>') % (esc(url), inner, ICON['folder'], esc(url), esc(title or lib.dir_title(d['name'])), sub)
+    return card_macros().dir_card(dir_card_data(s, d, title, sub, over, href, rows))
 
 
 def like_prefix(p):
@@ -366,24 +380,26 @@ def like_prefix(p):
 
 
 def grid(s, cards, cls='grid'):
-    return '<div class="%s">%s</div>' % (cls, ''.join(cards)) if cards else '<p class="pad muted">%s</p>' % T(s, 'empty')
+    """Cards made as HTML (or card dicts) in a grid; nothing: "nothing here"."""
+    return card_macros().grid([c if isinstance(c, dict) else Markup(c) for c in cards], cls)
 
 
-def scanning_note(s):
-    if lib.STATUS['phase'] != 'idle' and not lib.q1('SELECT 1 FROM files LIMIT 1'):
-        return '<p class="pad muted">%s</p>' % T(s, 'scanning')
-    return ''
+def scanning(s):
+    """The first scan has not found anything yet."""
+    return lib.STATUS['phase'] != 'idle' and not lib.q1('SELECT 1 FROM files LIMIT 1')
+
+
+def crumb_links(s, path, last_link=False):
+    """The way to a folder for parts/common.html crumbs: ([{href, label}], the last part in bold or None)."""
+    parts = path.split('/') if path else []
+    links = [{'href': P + 'files', 'label': T(s, 'files_nav')}]
+    links += [{'href': P + 'd/' + urllib.parse.quote('/'.join(parts[:k + 1])), 'label': lib.dir_title(parts[k])}
+              for k in range(len(parts) - (0 if last_link else 1))]
+    return links, None if last_link and parts else (lib.dir_title(parts[-1]) if parts else '')
 
 
 def crumbs(s, path, last_link=False):
-    parts = path.split('/') if path else []
-    out = ['<a href="%sfiles">%s</a>' % (P, T(s, 'files_nav'))]
-    for k in range(len(parts) - 1):
-        out.append('<a href="%sd/%s">%s</a>' % (P, urllib.parse.quote('/'.join(parts[:k + 1])), esc(lib.dir_title(parts[k]))))
-    if last_link and parts:
-        out.append('<a href="%sd/%s">%s</a>' % (P, urllib.parse.quote(path), esc(lib.dir_title(parts[-1]))))
-        return '<div class="crumbs">%s</div>' % ' / '.join(out)
-    return '<div class="crumbs">%s<b>%s</b></div>' % (' / '.join(out), esc(lib.dir_title(parts[-1])) if parts else '')
+    return common_macros().crumbs(*crumb_links(s, path, last_link))
 
 
 def art_url(kind, pth):
@@ -403,9 +419,9 @@ def item_watched(it):
     return sum(1 for f in it['fids'] if (pos.get(f) or {}).get('w'))
 
 
-def item_card(s, it, files, lead=None):
-    """A movie as its file card, a series as one card for its folder. lead: a first line of the caption (a person's
-    role in it, on their page)."""
+def item_card_data(s, it, files, lead=None):
+    """A movie as its file card, a series as one card for its folder (or None). lead: a first line of the caption (a
+    person's role in it, on their page)."""
     sub = ([lead] if lead else []) + ([str(it['year'])] if it['year'] else [])
     if it['genres']:
         sub.append(', '.join(it['genres'][:3]))
@@ -415,22 +431,27 @@ def item_card(s, it, files, lead=None):
             seen = item_watched(it)
             sub.append(T(s, 'n_eps') % len(it['fids']) + ((' · %s: %d' % (T(s, 'watched').lower(), seen)) if seen else ''))
             if series_owns(it):
-                return dir_card(s, d, it['title'], esc(' · '.join(sub)), poster_over(it['fids'][0], True))
+                return dir_card_data(s, d, it['title'], ' · '.join(sub), poster_over_url(it['fids'][0], True))
             # seasons side by side among other things (TVShows/Show.S01, TVShows/Show.S02): its own page, its own posters
             sd = lib.q1('SELECT * FROM dirs WHERE path=?', (series_dirs(it)[0],)) or d
             rows = lib.q('SELECT id, mtime FROM files WHERE id IN (%s)' % ','.join('?' * len(it['fids'])), it['fids'])
-            return dir_card(s, sd, it['title'], esc(' · '.join(sub)), poster_over(it['fids'][0], True),
-                            P + 'series?k=' + urllib.parse.quote(it['key']), rows)
+            return dir_card_data(s, sd, it['title'], ' · '.join(sub), poster_over_url(it['fids'][0], True),
+                                 P + 'series?k=' + urllib.parse.quote(it['key']), rows)
     f = files.get(it['fids'][0])
     if not f:
-        return ''
+        return None
     if it['kind'] == 'movie' and len(it['fids']) > 1:
         sub.append(T(s, 'n_parts') % len(it['fids']))
     if it.get('nv', 1) > 1:
         sub.append(T(s, 'n_vers') % it['nv'])
     if it['kind'] == 'tv':
         sub.insert(0, it['title'])
-    return file_card(s, f, ' · '.join(sub), whole=True)   # the movie as a whole: its parts are counted below the title
+    return file_card_data(s, f, ' · '.join(sub), whole=True)   # the movie as a whole: its parts are counted below the title
+
+
+def item_card(s, it, files, lead=None):
+    c = item_card_data(s, it, files, lead)
+    return card_macros().card(c) if c else ''
 
 
 def series_dirs(it):
@@ -487,12 +508,11 @@ def cat_filter(s, qs, its, sdef='title'):
 
 
 def cat_tabs(s, on):
-    return '<div class="tabs">%s</div>' % ''.join('<a href="%s%s"%s>%s</a>' % (P, u, ' class="on"' if k == on else '', T(s, k))
-                                                  for k, u in (('catalog', ''), ('colls', 'colls'), ('people', 'people'), ('genres', 'genres'), ('years', 'years')))
+    return common_macros().cat_tabs(on)
 
 
 def msg_line(qs):
-    return '<p class="pad" style="color:#3ea6ff;margin:8px 0">%s</p>' % esc(qs['msg']) if qs.get('msg') else ''
+    return common_macros().msg_line(qs.get('msg'))
 
 
 class R(Exception):

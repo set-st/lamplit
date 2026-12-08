@@ -93,6 +93,7 @@ class H(BaseHTTPRequestHandler):
 
     def route(self, p, qs):
         s = settings(self)
+        REQ.s = s          # for t() in the templates
         if p == '':
             self.html(p_catalog_page(self, s, qs, ''))
         if p == 'files':
@@ -365,6 +366,7 @@ class H(BaseHTTPRequestHandler):
 
     def post(self, p, f):
         s = settings(self)
+        REQ.s = s
         ok = R(200, b'ok', 'text/plain')
         if p == 'api/stop':
             i, ss = f.get('id', ''), f.get('s', '')

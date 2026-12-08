@@ -1,0 +1,15 @@
+{# The start page and the catalogue (pages/catalog.py p_catalog_page): above the catalogue, what was started and the
+   holiday shelf. #}
+{% extends 'base.html' %}
+{% block body %}
+{% import 'parts/cards.html' as cards %}
+{% import 'parts/common.html' as common %}
+{{ common.cat_tabs('catalog') }}
+{% if scanning or cont or shelf %}
+{{ common.scanning_note(scanning) }}
+{% if cont %}<h2>{{ t('continue') }}</h2>{{ cards.grid(cont, 'hrow') }}{% endif %}
+{% if shelf %}<h2>{% if shelf.link %}<a href="{{ shelf.link }}">{{ shelf.title }}</a>{% else %}{{ shelf.title }}{% endif %}</h2>{{ cards.grid(shelf.row, 'hrow') }}{% endif %}
+<h2>{{ t('catalog') }}</h2>
+{% endif %}
+{% include 'catalog/list.html' %}
+{% endblock %}

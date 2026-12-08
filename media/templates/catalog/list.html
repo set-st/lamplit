@@ -1,0 +1,16 @@
+{# The catalogue's filters and results (pages/catalog.py cat_data): included by the catalogue pages, rendered alone for
+   the pages made in Python. #}
+{% import 'parts/cards.html' as cards %}
+{% macro select(name, opts, cur) %}
+<select class="btn" name="{{ name }}" onchange="this.form.submit()">
+{%- for v, l in opts %}<option value="{{ v }}"{% if v == cur %} selected{% endif %}>{{ l }}</option>{% endfor -%}
+</select>
+{%- endmacro %}
+<form class="flt" method="get" action="{{ P }}{{ base }}"><input type="text" name="q" value="{{ q }}" placeholder="{{ t('c_find') }}"> {% for name, opts, cur in sels %}{{ select(name, opts, cur) }}{% endfor %}
+{% if person %}<input type="hidden" name="p" value="{{ person.id }}">
+{%- if person.name %}<span class="fchip">{{ person.name }}<a href="{{ person.drop }}">&times;</a></span>{% endif %}{% endif %}
+<button class="btn">{{ icon.search|safe }}</button>{% if keep %} <a class="btn" href="{{ P }}{{ base }}">{{ t('c_reset') }}</a>{% endif %}</form>
+{% if not total %}<p class="pad muted">{{ t('c_empty') }}</p>
+{% else %}<p class="pad muted" style="margin:4px 0">{{ t('c_found')|format(found) }}</p>
+{% if results %}<div class="grid">{{ cards.cards_more(results, more_url) }}</div>{% else %}<p class="pad muted">{{ t('nores') }}</p>{% endif %}
+{% endif %}

@@ -1,0 +1,10 @@
+{# A folder (pages/files.py p_dir): its folders, then its videos. #}
+{% extends 'base.html' %}
+{% block body %}
+{% import 'parts/cards.html' as cards %}
+{% import 'parts/common.html' as common %}
+{{ common.crumbs(links, last) }}
+{% if subs %}{{ cards.grid(subs) }}{% endif %}
+{% if files %}<h2>{{ t('files') }} <small class="muted" style="font-weight:normal;font-size:14px">{{ files|length }}
+{%- if seen %} · {{ t('watched')|lower }}: {{ seen }}{% endif %}</small></h2>{{ cards.grid(files) }}{% endif %}
+{% endblock %}

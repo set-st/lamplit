@@ -1,0 +1,11 @@
+{# Files (pages/files.py p_files): the source folders, what is being transcoded, the newest files. #}
+{% extends 'base.html' %}
+{% block body %}
+{% import 'parts/cards.html' as cards %}
+{% import 'parts/common.html' as common %}
+{% import 'files/macros.html' as fm %}
+{{ common.scanning_note(scanning) }}
+<h2>{{ t('folders') }}</h2>{{ cards.grid(roots) }}
+<div id="trs" data-ids="{{ trs_ids|join(',') }}">{{ fm.trs(trs) }}</div>
+{% if new %}<h2>{{ t('new') }}</h2><div class="grid">{{ cards.cards_more(new, more_url) }}</div>{% endif %}
+{% endblock %}

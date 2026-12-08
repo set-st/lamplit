@@ -1,0 +1,9 @@
+{# Search results (pages/catalog.py p_search): people, folders, videos. #}
+{% extends 'base.html' %}
+{% block body %}
+{% import 'parts/cards.html' as cards %}
+<div class="crumbs"><b>{{ t('search') }}: {{ q }}</b></div>
+{% if ppl %}<div class="chips pad">{% for r in ppl %}<a href="{{ P }}person/{{ r['id'] }}">{{ r['name'] }}</a>{% endfor %}</div>{% endif %}
+{% if dirs %}{{ cards.grid(dirs) }}{% endif %}
+{% if files %}{{ cards.grid(files) }}{% elif not dirs and not ppl %}<p class="pad muted">{{ t('nores') }}</p>{% endif %}
+{% endblock %}
