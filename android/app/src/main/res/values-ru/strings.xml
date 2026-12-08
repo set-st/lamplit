@@ -8,7 +8,7 @@
     <string name="bad_url">Адрес должен начинаться с http:// или https://</string>
     <string name="load_error">Не удаётся открыть %1$s\n\n%2$s</string>
     <string name="retry">Повторить</string>
-    <string name="settings">Адрес сервера</string>
+    <string name="settings">Настройки</string>
     <string name="no_app">Нет приложения, которое откроет эту ссылку</string>
     <string name="apk_downloading">Загрузка обновления…</string>
     <string name="apk_failed">Не удалось установить обновление: %1$s</string>
@@ -27,5 +27,17 @@
     <string name="tab_books">Книги</string>
     <string name="tab_tube">Tube</string>
     <string name="tabs_title">Вкладки внизу</string>
-    <string name="tabs_help">Книги и Tube открываются с того же сервера: адрес выше, где вместо movies/ стоит books/ и tube/.</string>
+    <string name="tabs_help">Книги и Tube открываются с того же сервера: адрес выше, где вместо movies/ стоит books/ и tube/. Когда остаётся одна вкладка, панель прячется.</string>
+    <string name="server_title">Сервер</string>
+    <string name="address_hint">Адрес страницы «Фильмы»</string>
+    <string name="saved">Сохранено</string>
+    <string name="screen_title">Экран</string>
+    <string name="keep_on">Не выключать экран</string>
+    <string name="keep_on_help">Пока приложение открыто</string>
+    <string name="app_title">Приложение</string>
+    <string name="ver_installed">Установлено: %1$s</string>
+    <string name="ver_server">На сервере: %1$s</string>
+    <string name="ver_unknown">неизвестно</string>
+    <string name="update_to">Обновить до %1$s</string>
+    <string name="reinstall">Установить ещё раз</string>
 </resources>

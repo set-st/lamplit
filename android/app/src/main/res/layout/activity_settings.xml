@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's own settings screen (Material 3): server address, tabs, screen, app version and update. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="?android:attr/colorBackground"
+    android:fitsSystemWindows="true">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        app:title="@string/settings"
+        app:navigationIcon="@drawable/ic_arrow_back"
+        app:navigationContentDescription="@string/cancel" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="24dp">
+
+            <!-- server -->
+            <TextView
+                style="@style/Section"
+                android:text="@string/server_title" />
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/addressLayout"
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/address_hint"
+                app:helperText="@string/settings_help"
+                app:helperTextEnabled="true">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/address"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:imeOptions="actionDone"
+                    android:inputType="textUri"
+                    android:singleLine="true" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <Button
+                android:id="@+id/save"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/save" />
+
+            <com.google.android.material.divider.MaterialDivider
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" />
+
+            <!-- tabs -->
+            <TextView
+                style="@style/Section"
+                android:text="@string/tabs_title" />
+
+            <TextView
+                style="@style/Help"
+                android:text="@string/tabs_help" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/tabMovies"
+                style="@style/Row"
+                android:drawableStart="@drawable/ic_movie"
+                android:text="@string/tab_movies" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/tabBooks"
+                style="@style/Row"
+                android:drawableStart="@drawable/ic_book"
+                android:text="@string/tab_books" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/tabTube"
+                style="@style/Row"
+                android:drawableStart="@drawable/ic_tube"
+                android:text="@string/tab_tube" />
+
+            <com.google.android.material.divider.MaterialDivider
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" />
+
+            <!-- screen -->
+            <TextView
+                style="@style/Section"
+                android:text="@string/screen_title" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/keepOn"
+                style="@style/Row"
+                android:text="@string/keep_on" />
+
+            <TextView
+                style="@style/Help"
+                android:text="@string/keep_on_help" />
+
+            <com.google.android.material.divider.MaterialDivider
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" />
+
+            <!-- app -->
+            <TextView
+                style="@style/Section"
+                android:text="@string/app_title" />
+
+            <TextView
+                android:id="@+id/version"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textAppearance="?attr/textAppearanceBodyLarge"
+                android:textColor="?attr/colorOnSurface" />
+
+            <Button
+                android:id="@+id/update"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

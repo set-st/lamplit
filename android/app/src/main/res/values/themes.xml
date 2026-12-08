@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3, dark (the pages are dark), colours from the services' accent #3ea6ff -->
+    <style name="Theme.Movies" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#9ECAFF</item>
+        <item name="colorOnPrimary">#003258</item>
+        <item name="colorPrimaryContainer">#00497D</item>
+        <item name="colorOnPrimaryContainer">#D1E4FF</item>
+        <item name="colorSecondary">#BBC7DB</item>
+        <item name="colorOnSecondary">#253140</item>
+        <item name="colorSecondaryContainer">#3B4858</item>
+        <item name="colorOnSecondaryContainer">#D7E3F7</item>
+        <item name="colorTertiary">#D6BEE4</item>
+        <item name="colorError">#FFB4AB</item>
+        <item name="colorOnError">#690005</item>
+        <item name="android:colorBackground">#0F0F0F</item>
+        <item name="colorOnBackground">#E2E2E6</item>
+        <item name="colorSurface">#0F0F0F</item>
+        <item name="colorOnSurface">#E2E2E6</item>
+        <item name="colorSurfaceVariant">#43474E</item>
+        <item name="colorOnSurfaceVariant">#C3C7CF</item>
+        <item name="colorSurfaceContainerLowest">#0A0A0A</item>
+        <item name="colorSurfaceContainerLow">#17191C</item>
+        <item name="colorSurfaceContainer">#1B1D21</item>
+        <item name="colorSurfaceContainerHigh">#25282C</item>
+        <item name="colorSurfaceContainerHighest">#303337</item>
+        <item name="colorOutline">#8D9199</item>
+        <item name="colorOutlineVariant">#43474E</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">#1B1D21</item>
+    </style>
+    <color name="bg">#0F0F0F</color>
+</resources>

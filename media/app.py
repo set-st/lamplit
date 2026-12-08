@@ -12,7 +12,7 @@ from pages.watch import share_thumb, ensure_probed, p_watch, p_ep_tr
 from pages.catalog import p_search, p_series, p_catalog_page, p_genre, p_genres, p_years
 from pages.persons import p_person, p_person_tr, p_people
 from pages.edit import cands_json, p_edit
-from pages.settings import APK, clean_tails, p_settings, inside, p_browse
+from pages.settings import APK, APK_VER, clean_tails, p_settings, inside, p_browse
 from pages.profiles import p_who, activity_html
 
 
@@ -189,7 +189,12 @@ class H(BaseHTTPRequestHandler):
             ids, html_ = trs_block(s)
             raise R(200, json.dumps({'ids': ','.join(ids), 'html': html_}), 'application/json')
         if p == 'api/ping':           # the Android app checks a server address with this
-            raise R(200, json.dumps({'app': 'media-library'}), 'application/json')
+            # with the version of the Android app the server offers (its settings screen shows "Update to …")
+            try:
+                apk = open(APK_VER).read().strip() if os.path.exists(APK) else ''
+            except OSError:
+                apk = ''
+            raise R(200, json.dumps({'app': 'media-library', 'apk': apk}), 'application/json')
         if p == 'api/activity':
             n = len(play.activity()) + (1 if lib.busy() else 0)
             raise R(200, json.dumps({'n': n, 'html': activity_html(s), 'ids': sorted(play.busy_ids())}), 'application/json')

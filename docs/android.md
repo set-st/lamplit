@@ -12,9 +12,13 @@ the browsers get, so the app does not need updating when the service changes.
    on the device. On Google TV use the Downloader app (or any file manager) and allow it to install apps.
 2. On the first start enter the address of the Movies page, for example `http://192.168.1.10:8080/movies/`.
 
-Later the address is changed with the Menu key of the remote, in the page's Settings ("Server address in the app",
-shown only inside the app), on the "Cannot open" screen, or with Back on the first page ("Leave the app?" →
-"Server address"; a TV remote may have no Menu key).
+Later the address is changed on the app's own **Settings** screen: the gear of the bottom bar, the Menu key of the
+remote, the page's Settings ("Server address in the app", shown only inside the app), the "Cannot open" screen, or
+Back on the first page ("Leave the app?" → "Settings"; a TV remote may have no Menu key).
+
+The Settings screen (native, Material 3) has: **Server** (the address, checked before saving), **Tabs at the bottom**
+(Movies, Books, Tube on or off), **Screen** ("Keep the screen on" while the app is open, on by default) and **App**
+(the installed version, the version the server offers, and "Update to …" / "Install again").
 
 Saving checks the address (`api/ping` of the service): a missing `movies/` is added, `https://` on a plain-http server
 becomes `http://`; anything else is explained and a second press ("Save anyway") keeps it. A page that cannot open
@@ -33,14 +37,16 @@ way; install 1.0.3 once by hand. The server version comes from `media-data/app/m
 
 ## Tabs: Movies, Books, Tube
 
-A bar at the bottom switches between the three services of the server: 🎬 Movies, 📚 Books (the library and the
+The app uses Material 3 (a dark theme in the services' blue). A bar at the bottom (Material navigation bar) switches
+between the three services of the server: 🎬 Movies, 📚 Books (the library and the
 reader) and ▶ Tube. Each tab keeps its own page while another one is open; a tap on the open tab returns to its start
 page, and Back on the first page of a tab goes to the first tab before asking to leave. The tabs need no addresses of
 their own: from the Movies address (`https://host/movies/`) the app cuts `movies/` and opens `https://host/books/` and
 `https://host/tube/`. A link of the server that leads to another service (say, from Movies to `/read/…`) opens in
 that service's tab.
 
-Each tab can be turned off in the app's address screen ("Tabs at the bottom"; at least one stays on). With a single
+Each tab can be turned off in Settings ("Tabs at the bottom"; at least one stays on); the gear at the end of the bar
+opens Settings. With a single
 tab left the bar is hidden. On a TV only Movies is on by default. The bar also hides while the on-screen keyboard is
 open and during full-screen video.
 

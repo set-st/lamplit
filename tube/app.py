@@ -336,7 +336,7 @@ def uname(s, uid):
 def avatar(s, uid, size=30):
     u = db.d['users'][uid]
     n = uname(s, uid)
-    return ('<span class="pav" style="background:%s;width:%dpx;height:%dpx;line-height:%dpx;font-size:%dpx">%s</span>' % (
+    return ('<span class="pav" style="background:%s;width:%dpx;height:%dpx;line-height:%dpx;font-size:%dpx"><i>%s</i></span>' % (
         esc(u.get('color', COLORS[0])), size, size, size, int(size * .5), esc(n[:1].upper())))
 
 
@@ -522,6 +522,11 @@ html.sa #hd{padding-top:26px}
 .plbox .cur{background:#3a3a3a!important}.light .plbox .cur{background:#ddd!important}
 .card.row small,.card.row .t{overflow:hidden}
 .pav{display:inline-block;border-radius:50%;color:#fff;text-align:center;font-weight:bold;vertical-align:middle}
+.pav i{font-style:normal}
+/* centre the letter by its real cap height: phone fonts (Samsung and others) sit higher on line-height than desktop ones;
+   older browsers (the iPad) keep the line-height centring */
+@supports (text-box:trim-both cap alphabetic){.pav{display:-webkit-inline-flex;display:inline-flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center}
+.pav i{display:block;line-height:1;text-box:trim-both cap alphabetic}}
 #act{display:block;position:relative;-webkit-flex-shrink:0;flex-shrink:0;margin-left:4px;padding:5px;line-height:0;color:#3ea6ff;border-radius:50%}
 #act.off{display:none}
 #act svg{-webkit-animation:spin 1.6s linear infinite;animation:spin 1.6s linear infinite}
@@ -1349,7 +1354,7 @@ def p_who(h, s, qs):
             ' on' if uid == REQ.uid and getattr(REQ, 'chosen', False) else '', P, esc(uid), avatar(s, uid, 96), esc(uname(s, uid)))
             for uid in db.d['order'])
         items += '<a class="pf" href="%swho?m=1">%s<b>%s</b></a>' % (
-            P, '<span class="pav" style="background:#333;width:96px;height:96px;line-height:96px;font-size:48px">+</span>', T(s, 'add_profile'))
+            P, '<span class="pav" style="background:#333;width:96px;height:96px;line-height:96px;font-size:48px"><i>+</i></span>', T(s, 'add_profile'))
         body = '<div class="whos"><h1 style="font-weight:normal">%s</h1>%s<p><a class="btn" href="%swho?m=1">%s</a></p></div>' % (
             T(s, 'who'), items, P, T(s, 'manage'))
         return page(s, T(s, 'who'), body, '')

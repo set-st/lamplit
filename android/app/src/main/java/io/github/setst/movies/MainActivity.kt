@@ -1,11 +1,10 @@
 package io.github.setst.movies
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
-import android.app.Activity
 import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -29,46 +28,53 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.navigation.NavigationBarView
 
 /**
  * The whole app: the media service in a full-screen WebView, plus tabs at the bottom for the other services of the same
  * server (Books, Tube), each in its own WebView that keeps its page while another tab is open.
  * - The server address is kept in preferences (SettingsActivity); it is asked for on the first start. It is the
  *   Movies address (".../movies/"); the other tabs are the same server with "books/" and "tube/" instead.
- * - Tabs can be turned off in the settings; with only one tab left the bar is hidden.
+ * - Tabs can be turned off in the settings; with only one tab left the bar is hidden. The bar (Material 3) also has
+ *   a gear that opens the app's settings screen.
  * - The page learns it runs in the app from the user agent ("MediaLibApp/<version> (tv)" or "(phone)") and from
  *   window.MediaApp; on a TV it switches to its remote-control mode (arrow navigation, full-screen player).
  * - Remote keys the page cannot get by itself (media keys, Back) are passed to window.tvKey / window.tvBack.
  * - Links to other sites, intent:// and player links (VLC, "open in a player") go to other apps.
  */
-class MainActivity : Activity() {
+class MainActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
     private lateinit var column: LinearLayout     // the pages and the tab bar under them
     private lateinit var pages: FrameLayout
-    private lateinit var bar: LinearLayout
+    private lateinit var bar: BottomNavigationView
     private var errorView: View? = null
     private var fullView: View? = null
     private var fullCallback: WebChromeClient.CustomViewCallback? = null
     private var loadedBase = ""
     private val ui = Handler(Looper.getMainLooper())
     private var imeShown = false
+    private var navBottom = 0           // height of the system navigation bar (the tab bar is drawn over it)
+    private var imeBottom = 0
     private val restored = HashMap<String, Bundle>()    // WebView states after the activity was re-created
 
     /** One section of the server in its own WebView (made when the tab is first opened). */
-    private inner class Tab(val key: String, val icon: String, val label: Int) {
+    private inner class Tab(val key: String, val icon: Int, val label: Int) {
         var web: WebView? = null
         var done = false                     // its first page finished loading (else the watchdog shows the error screen)
         var error: Pair<String, String>? = null
-        var button: View? = null
         val on: Boolean get() = Prefs.tab(this@MainActivity, key)
         val home: String get() = if (key == "movies") Prefs.url(this@MainActivity) else Prefs.root(this@MainActivity) + key + "/"
     }
-    private val tabs = listOf(Tab("movies", "🎬", R.string.tab_movies), Tab("books", "📚", R.string.tab_books), Tab("tube", "▶", R.string.tab_tube))
+    private val tabs = listOf(Tab("movies", R.drawable.ic_movie, R.string.tab_movies), Tab("books", R.drawable.ic_book, R.string.tab_books),
+        Tab("tube", R.drawable.ic_tube, R.string.tab_tube))
     private var cur = tabs[0]
     private val web: WebView get() = cur.web!!
 
@@ -77,37 +83,47 @@ class MainActivity : Activity() {
     private val isTv: Boolean get() = Prefs.tv(this)
 
     @SuppressLint("SetJavaScriptEnabled")
+    @Suppress("DEPRECATION")         // the inset getters of Android before 11
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         root = FrameLayout(this)
         root.setBackgroundColor(Color.rgb(15, 15, 15))
         column = LinearLayout(this)
         column.orientation = LinearLayout.VERTICAL
         pages = FrameLayout(this)
         column.addView(pages, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        bar = LinearLayout(this)
-        bar.orientation = LinearLayout.HORIZONTAL
-        bar.setBackgroundColor(Color.rgb(33, 33, 33))
-        column.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+        bar = BottomNavigationView(this)
+        bar.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
+        bar.setOnItemSelectedListener { item ->
+            if (item.itemId == SETTINGS) { openSettings(); false }
+            else { tabs.getOrNull(item.itemId)?.let { select(it) }; true }
+        }
+        bar.setOnItemReselectedListener { item -> tabs.getOrNull(item.itemId)?.let { if (it.web != null) home(it) } }
+        column.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         // Android 15 draws apps under the status and navigation bars: keep the page clear of them
-        // (not in full-screen video, which should cover everything)
+        // (not in full-screen video, which should cover everything).
+        // The tab bar reaches under the navigation bar (its own padding); without the tab bar the pages stop above it.
+        // The insets are used up here: the bar would add them once more by itself.
         root.setOnApplyWindowInsetsListener { v, insets ->
             if (fullView != null) {
                 v.setPadding(0, 0, 0, 0)
+                navBottom = 0
+                imeBottom = 0
             } else if (Build.VERSION.SDK_INT >= 30) {
                 val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val ime = insets.getInsets(WindowInsets.Type.ime())     // the on-screen keyboard does not resize by itself any more
-                v.setPadding(b.left, b.top, b.right, maxOf(b.bottom, ime.bottom))
-                val shown = ime.bottom > b.bottom                           // no tab bar over the keyboard
-                if (shown != imeShown) { imeShown = shown; showBar() }
+                v.setPadding(b.left, b.top, b.right, 0)
+                navBottom = b.bottom
+                imeBottom = ime.bottom
+                imeShown = ime.bottom > b.bottom                            // no tab bar over the keyboard
             } else {
-                @Suppress("DEPRECATION")
-                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, 0)
+                navBottom = insets.systemWindowInsetBottom
             }
-            insets
+            showBar()
+            if (Build.VERSION.SDK_INT >= 30) WindowInsets.CONSUMED else insets.consumeSystemWindowInsets()
         }
 
         WebView.setWebContentsDebuggingEnabled(true)
@@ -118,7 +134,7 @@ class MainActivity : Activity() {
         } else {
             tabs.firstOrNull { it.key == Prefs.lastTab(this) }?.let { cur = it }
         }
-        if (Prefs.url(this).isEmpty()) startActivity(Intent(this, SettingsActivity::class.java))
+        if (Prefs.url(this).isEmpty()) openSettings()
         // the pages are opened by onResume (it also follows changes made in the settings)
     }
 
@@ -164,6 +180,8 @@ class MainActivity : Activity() {
             loadedBase = url
         }
         for (t in tabs) if (!t.on) drop(t)   // tabs turned off in the settings
+        if (Prefs.keepOn(this)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         makeBar()
         select(if (cur.on) cur else tabs.firstOrNull { it.on } ?: tabs[0])
     }
@@ -176,48 +194,30 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ tabs
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    companion object { const val SETTINGS = 100 }      // menu id of the gear (the tabs are 0, 1, 2)
+
     private fun makeBar() {
-        bar.removeAllViews()
-        for (t in tabs) {
-            t.button = null
-            if (!t.on) continue
-            val b = LinearLayout(this)
-            b.orientation = LinearLayout.VERTICAL
-            b.gravity = Gravity.CENTER
-            b.isFocusable = true
-            b.isClickable = true
-            val icon = TextView(this)
-            icon.text = t.icon
-            icon.textSize = 20f
-            icon.gravity = Gravity.CENTER
-            val name = TextView(this)
-            name.text = getString(t.label)
-            name.textSize = 12f
-            name.gravity = Gravity.CENTER
-            b.addView(icon)
-            b.addView(name)
-            b.setOnClickListener { if (t === cur && t.web != null) home(t) else select(t) }
-            b.setOnFocusChangeListener { _, _ -> paintBar() }
-            bar.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            t.button = b
-        }
+        val m = bar.menu
+        m.clear()
+        for ((i, t) in tabs.withIndex()) if (t.on) m.add(0, i, i, t.label).setIcon(t.icon)
+        m.add(0, SETTINGS, tabs.size, R.string.settings).setIcon(R.drawable.ic_settings)
         showBar()
     }
 
     private fun showBar() {
-        bar.visibility = if (tabs.count { it.on } > 1 && !imeShown) View.VISIBLE else View.GONE
+        val on = tabs.count { it.on } > 1 && !imeShown && fullView == null
+        bar.visibility = if (on) View.VISIBLE else View.GONE
+        bar.setPadding(0, 0, 0, if (on) navBottom else 0)
+        column.setPadding(0, 0, 0, if (on) 0 else maxOf(navBottom, imeBottom))
         paintBar()
     }
 
+    /** Mark the open tab (without the selection listener, which would open it again). */
     private fun paintBar() {
-        for (t in tabs) {
-            val b = t.button as? LinearLayout ?: continue
-            val c = if (t === cur) Color.rgb(62, 166, 255) else Color.rgb(170, 170, 170)
-            (b.getChildAt(1) as TextView).setTextColor(c)
-            (b.getChildAt(0) as TextView).alpha = if (t === cur) 1f else 0.6f
-            b.setBackgroundColor(if (b.isFocused) Color.rgb(60, 60, 60) else Color.TRANSPARENT)
-        }
+        bar.menu.findItem(tabs.indexOf(cur))?.isChecked = true
     }
+
+    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
 
     /** Show [t] (its WebView is made and its page opened the first time), or open [url] in it. */
     private fun select(t: Tab, url: String? = null) {
@@ -297,7 +297,7 @@ class MainActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_SETTINGS) {
-            if (event.action == KeyEvent.ACTION_UP) startActivity(Intent(this, SettingsActivity::class.java))
+            if (event.action == KeyEvent.ACTION_UP) openSettings()
             return true
         }
         val media = when (code) {
@@ -340,19 +340,19 @@ class MainActivity : Activity() {
     /** Back with nowhere to go back to: leave, or change the server address (a TV remote may have no Menu key,
      *  and a wrong address may show a page without our Settings). */
     private fun askExit() {
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        MaterialAlertDialogBuilder(this)
             .setMessage(R.string.exit_q)
             .setPositiveButton(R.string.exit) { _, _ -> finish() }
-            .setNeutralButton(R.string.settings) { _, _ -> startActivity(Intent(this, SettingsActivity::class.java)) }
+            .setNeutralButton(R.string.settings) { _, _ -> openSettings() }
             .setNegativeButton(R.string.cancel, null)
             .show()
-            .getButton(AlertDialog.BUTTON_POSITIVE)?.requestFocus()
+            .getButton(DialogInterface.BUTTON_POSITIVE)?.requestFocus()
     }
 
     // ------------------------------------------------------------ the page side
     inner class Bridge {
         @JavascriptInterface
-        fun openSettings() { runOnUiThread { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) } }
+        fun openSettings() { runOnUiThread { this@MainActivity.openSettings() } }
 
         @JavascriptInterface
         fun isTv(): Boolean = isTv
@@ -492,14 +492,16 @@ class MainActivity : Activity() {
         val row = LinearLayout(this)
         row.gravity = Gravity.CENTER
         row.setPadding(0, pad, 0, 0)
-        val retry = Button(this)
+        val retry = MaterialButton(this)
         retry.text = getString(R.string.retry)
         retry.setOnClickListener { if (cur.web != null) home(cur) else recreate() }
-        val set = Button(this)
+        val set = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         set.text = getString(R.string.settings)
-        set.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        set.setOnClickListener { openSettings() }
         row.addView(retry)
-        row.addView(set)
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.marginStart = dp(12)
+        row.addView(set, lp)
         box.addView(row)
         pages.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         errorView = box
@@ -534,6 +536,8 @@ object Prefs {
     /** Is the tab on? All are on by default, except Books and Tube on a TV (its remote has no use for them). */
     fun tab(c: Context, key: String): Boolean = p(c).getBoolean("tab_$key", key == "movies" || !tv(c))
     fun setTab(c: Context, key: String, on: Boolean) = p(c).edit().putBoolean("tab_$key", on).apply()
+    fun keepOn(c: Context): Boolean = p(c).getBoolean("keep_on", true)
+    fun setKeepOn(c: Context, on: Boolean) = p(c).edit().putBoolean("keep_on", on).apply()
     fun lastTab(c: Context): String = p(c).getString("last_tab", "movies") ?: "movies"
     fun setLastTab(c: Context, key: String) = p(c).edit().putString("last_tab", key).apply()
 
