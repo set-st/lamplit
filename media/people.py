@@ -125,6 +125,36 @@ def _chunks(text, size=1500):
     return out + ([cur] if cur else [])
 
 
+DEEPL_LANG = {'uk': 'UK', 'ru': 'RU', 'en': 'EN-US'}
+
+
+def _deepl(text, lang):
+    """DeepL API (the key from Settings; a Free key ends with ":fx" and has its own address). Raises on failure."""
+    import json, urllib.parse, urllib.request
+    key = (lib.CFG.get('deepl_key') or '').strip()
+    host = 'api-free.deepl.com' if key.endswith(':fx') else 'api.deepl.com'
+    body = urllib.parse.urlencode([('text', t) for t in _chunks(text, 4000)] + [('target_lang', DEEPL_LANG.get(lang, 'EN-US'))]).encode()
+    req = urllib.request.Request('https://%s/v2/translate' % host, data=body,
+                                 headers={'Authorization': 'DeepL-Auth-Key ' + key, 'Content-Type': 'application/x-www-form-urlencoded',
+                                          'User-Agent': 'media-library'})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        d = json.loads(r.read().decode('utf-8'))
+    return ' '.join(x['text'].strip() for x in d.get('translations') or []).strip()
+
+
+def deepl_check(key):
+    """'' when the key works, else what is wrong (and how much of the month's limit is used, when it works)."""
+    import json, urllib.request
+    host = 'api-free.deepl.com' if key.endswith(':fx') else 'api.deepl.com'
+    try:
+        req = urllib.request.Request('https://%s/v2/usage' % host, headers={'Authorization': 'DeepL-Auth-Key ' + key, 'User-Agent': 'media-library'})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            d = json.loads(r.read().decode('utf-8'))
+        return None, (d.get('character_count') or 0, d.get('character_limit') or 0)
+    except Exception as e:
+        return str(e), None
+
+
 def _google(text, lang):
     """Google Translate's free endpoints (the ones its browser widgets use; no key): the Chrome dictionary one, the
     "gtx" one when that fails. Raises when both fail."""
@@ -156,11 +186,18 @@ def translate(tmdb, lang):
     i = info(tmdb) or {}
     if not i.get('bio'):
         return None
-    try:
-        tr = _google(i['bio'], lang)
-    except Exception as e:
-        print('translate', tmdb, e, flush=True)
-        return None
+    tr = None
+    if (lib.CFG.get('deepl_key') or '').strip():     # DeepL first when there is a key, Google when it fails (limit used up)
+        try:
+            tr = _deepl(i['bio'], lang)
+        except Exception as e:
+            print('deepl', tmdb, e, flush=True)
+    if not tr:
+        try:
+            tr = _google(i['bio'], lang)
+        except Exception as e:
+            print('translate', tmdb, e, flush=True)
+            return None
     if not tr:
         return None
     with lib._db_lock:

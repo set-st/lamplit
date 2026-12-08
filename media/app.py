@@ -179,6 +179,12 @@ TEXT = {
     'people': ('Люди', 'People', 'Люди'),
     'cancel': ('Скасувати', 'Cancel', 'Отмена'),
     'n_eps': ('серій: %d', 'episodes: %d', 'серий: %d'),
+    'deepl_key': ('Ключ DeepL API (переклад біографій)', 'DeepL API key (translating biographies)', 'Ключ DeepL API (перевод биографий)'),
+    'deepl_help': ('Необовʼязково. Безкоштовний ключ: deepl.com/pro-api → DeepL API Free, потім «API Keys» в обліковому записі. З ключем «Перекласти» йде через DeepL, без нього чи коли ліміт вичерпано — через Google.',
+                   'Optional. A free key: deepl.com/pro-api → DeepL API Free, then “API Keys” in the account. With a key “Translate” goes through DeepL, without one or when its limit is used up, through Google.',
+                   'Необязательно. Бесплатный ключ: deepl.com/pro-api → DeepL API Free, затем «API Keys» в учётной записи. С ключом «Перевести» идёт через DeepL, без него или когда лимит исчерпан — через Google.'),
+    'deepl_ok': ('Ключ DeepL працює: використано %d з %d символів цього місяця.', 'The DeepL key works: %d of %d characters used this month.', 'Ключ DeepL работает: использовано %d из %d символов в этом месяце.'),
+    'deepl_bad': ('Ключ DeepL не працює: %s', 'The DeepL key does not work: %s', 'Ключ DeepL не работает: %s'),
     'tmdb_key': ('Ключ TMDB API', 'TMDB API key', 'Ключ TMDB API'),
     'tmdb_help': ('Потрібен лише для кнопки «Шукати на TMDB» у формі опису відео; без нього описи можна вводити вручну. '
                   'Як отримати ключ (безкоштовно): <a href="https://developer.themoviedb.org/docs/getting-started" target="_blank" rel="noopener">developer.themoviedb.org/docs/getting-started</a>. '
@@ -2329,6 +2335,11 @@ def p_settings(h, s, qs):
     body += ('<form class="set" method="post" action="%sapi/exclude"><label>%s</label><p class="muted" style="margin:4px 0">%s</p>'
              '<textarea name="ex" rows="6" style="width:100%%">%s</textarea><p><button class="btn">%s</button></p></form>') % (
         P, T(s, 'exclude'), T(s, 'exclude_help'), esc('\n'.join(lib.CFG['exclude'])), T(s, 'save'))
+    # DeepL key (translating biographies on request)
+    body += ('<form class="set" method="post" action="%sapi/deepl_key"><label>%s</label>'
+             '<input type="text" name="key" value="%s" style="width:100%%;box-sizing:border-box" autocomplete="off" spellcheck="false">'
+             '<p class="muted" style="font-size:13px;margin:6px 0">%s</p><p><button class="btn">%s</button></p></form>') % (
+        P, T(s, 'deepl_key'), esc(lib.CFG.get('deepl_key') or ''), T(s, 'deepl_help'), T(s, 'save'))
     # TMDB key
     body += ('<form class="set" method="post" action="%sapi/tmdb_key"><label>%s</label>'
              '<input type="text" name="key" value="%s" style="width:100%%;box-sizing:border-box" autocomplete="off" spellcheck="false">'
@@ -3026,6 +3037,14 @@ class H(BaseHTTPRequestHandler):
         if p == 'api/tails_clean':
             n = clean_tails()
             raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(T(s, 't_done') % n)})
+        if p == 'api/deepl_key':
+            lib.CFG['deepl_key'] = (f.get('key') or '').strip()
+            lib.save_config()
+            note = T(s, 'saved')
+            if lib.CFG['deepl_key']:
+                err, use = people.deepl_check(lib.CFG['deepl_key'])
+                note = T(s, 'deepl_bad') % err if err else T(s, 'deepl_ok') % use
+            raise R(303, b'', headers={'Location': P + 'settings?msg=' + urllib.parse.quote(note)})
         if p == 'api/tmdb_key':
             lib.CFG['tmdb_key'] = (f.get('key') or '').strip()
             lib.save_config()

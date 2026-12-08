@@ -197,7 +197,7 @@
 
 Біографія, яку TMDB має лише іншою мовою, отримує кнопку «Перекласти» (`person/<id>?tr=1`): сервер надсилає її до
 безкоштовної адреси Google Translate (тієї, що в словнику Chrome; запасна — `translate_a/single?client=gtx`; без ключа,
-нічого, крім тексту біографії), зберігає результат у `media.db` (`person_tr`) і далі показує його з позначкою
+нічого, крім тексту біографії; з ключем DeepL API в налаштуваннях — спершу DeepL, Google лише коли той не впорався), зберігає результат у `media.db` (`person_tr`) і далі показує його з позначкою
 «автоматичний переклад» та оригіналом за одним натиском. Без кнопки нічого не перекладається.
 
 ## Без опису
@@ -381,7 +381,7 @@ E-AC3, DTS, TrueHD): MX Player і плеєр Samsung не відтворюють
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, необов'язково `t`),
-`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|kw_add|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
+`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|kw_add|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/deepl_key`, `api/tails_clean`
 
 ## Налаштування
 

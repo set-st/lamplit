@@ -200,7 +200,7 @@ without a TMDB key.
 
 A biography TMDB has only in another language gets a "Translate" button (`person/<id>?tr=1`): the server sends it
 to Google Translate's free endpoint (the Chrome dictionary one, `translate_a/single?client=gtx` as a fallback; no key,
-nothing but the biography's text), keeps the result in `media.db` (`person_tr`) and from then on shows it, marked
+nothing but the biography's text; with a DeepL API key in Settings, DeepL first and Google only when it fails), keeps the result in `media.db` (`person_tr`) and from then on shows it, marked
 "machine translation" with the original a tap away. Nothing is translated without the button.
 
 ## Without a description
@@ -385,7 +385,7 @@ All under `/movies/`.
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, optional `t`),
-`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|kw_add|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
+`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|kw_add|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/deepl_key`, `api/tails_clean`
 
 ## Configuration
 
