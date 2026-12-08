@@ -24,20 +24,42 @@ def get(cid):
     return dict(r) if r else None
 
 
+def _now(k):
+    """A stored member key as the catalogue keys it now: a movie's entry is keyed by its best version's first file,
+    which changes when a better copy or another part turns up."""
+    if k.startswith('mv:'):
+        m = meta.get(k[3:])
+        if m:
+            return meta.key_of(k[3:], m)
+    return k
+
+
+def _aliases(key):
+    """The keys a member may be stored under: the entry key and, for a movie, every file of it."""
+    return [key] + (['mv:' + f for f in meta.entry_fids(key[3:])] if key.startswith('mv:') else [])
+
+
 def keys(cid):
-    return [r['ikey'] for r in lib.q('SELECT ikey FROM coll_items WHERE cid=? ORDER BY added', (cid,))]
+    out = []
+    for r in lib.q('SELECT ikey FROM coll_items WHERE cid=? ORDER BY added', (cid,)):
+        k = _now(r['ikey'])
+        if k not in out:
+            out.append(k)
+    return out
 
 
 def members():
     """{collection id: [keys]} of all collections."""
     out = {}
     for r in lib.q('SELECT cid, ikey FROM coll_items ORDER BY added'):
-        out.setdefault(r['cid'], []).append(r['ikey'])
+        out.setdefault(r['cid'], []).append(_now(r['ikey']))
     return out
 
 
 def of_key(key):
-    return [dict(r) for r in lib.q('SELECT c.* FROM colls c JOIN coll_items i ON i.cid=c.id WHERE i.ikey=? ORDER BY c.name', (key,))]
+    al = _aliases(key)
+    return [dict(r) for r in lib.q('SELECT DISTINCT c.* FROM colls c JOIN coll_items i ON i.cid=c.id WHERE i.ikey IN (%s) ORDER BY c.name'
+                                   % ','.join('?' * len(al)), al)]
 
 
 def create(name, kind, tmdb=0):
@@ -65,7 +87,8 @@ def add(cid, key):
 
 def remove(cid, key):
     with _lock, lib._db_lock:
-        lib.ex('DELETE FROM coll_items WHERE cid=? AND ikey=?', (cid, key))
+        for k in _aliases(key):
+            lib.ex('DELETE FROM coll_items WHERE cid=? AND ikey=?', (cid, k))
 
 
 # ---------------------------------------------------------------- TMDB

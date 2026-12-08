@@ -160,6 +160,8 @@ TEXT = {
     'parts_all': ('Застосувати до всіх частин фільму в папці (%d файлів)', 'Apply to all parts of the movie in the folder (%d files)',
                   'Применить ко всем частям фильма в папке (%d файлов)'),
     'parts': ('Частини', 'Parts', 'Части'),
+    'version': ('Версія', 'Version', 'Версия'),
+    'n_vers': ('версій: %d', 'versions: %d', 'версий: %d'),
     'n_parts': ('частин: %d', 'parts: %d', 'частей: %d'),
     'series_all': ('Застосувати й до інших серій цього серіалу в папці (сезон і серія з імен файлів, назви серій з TMDB)',
                    'Apply to the other episodes of this series in the folder too (season and episode from file names, episode titles from TMDB)',
@@ -1381,6 +1383,25 @@ def siblings(f):
     return (ids[i - 1] if i > 0 else None), (ids[i + 1] if 0 <= i < len(ids) - 1 else None)
 
 
+def version_sel(s, f):
+    """Several copies of one movie (1080p and 720p, another folder): pick which one to watch, from the same moment."""
+    vs = meta.versions(f['id'])
+    if len(vs) < 2:
+        return ''
+    fs = {r['id']: r for r in lib.q('SELECT id, dir, h, w, size, vcodec FROM files WHERE id IN (%s)' % ','.join('?' * sum(len(u) for u in vs)),
+                                    [x for u in vs for x in u])}
+    opts = ''
+    for u in vs:
+        r = fs.get(u[0])
+        if not r:
+            continue
+        lbl = ' · '.join(x for x in (res_label(r) or '?', (r['vcodec'] or '').upper(), human_size(sum((fs[x]['size'] or 0) for x in u if x in fs)),
+                                      T(s, 'n_parts') % len(u) if len(u) > 1 else '', lib.dir_title(r['dir'].rsplit('/', 1)[-1])) if x)
+        opts += '<option value="%s"%s>%s</option>' % (u[0], ' selected' if f['id'] in u else '', esc(lbl))
+    return ('<select class="btn" id="vsel" title="%s" onchange="var v=document.getElementById(\'v\');'
+            'location.href=D.P+\'watch/\'+this.value+\'?t=\'+Math.floor(v&&v.currentTime||D.pos||0)">%s</select>') % (T(s, 'version'), opts)
+
+
 def cands_json(i):
     c = lib.CANDS.get(i) or {'gen': 0, 'items': [], 'done': True, 'n': 0}
     r = lib.q1('SELECT thumb_t FROM files WHERE id=?', (i,)) if re.match(r'^\w{12}$', i) else None
@@ -1475,6 +1496,8 @@ def item_card(s, it, files):
         return ''
     if it['kind'] == 'movie' and len(it['fids']) > 1:
         sub.append(T(s, 'n_parts') % len(it['fids']))
+    if it.get('nv', 1) > 1:
+        sub.append(T(s, 'n_vers') % it['nv'])
     if it['kind'] == 'tv':
         sub.insert(0, it['title'])
     return file_card(s, f, ' · '.join(sub))
@@ -1976,6 +1999,8 @@ def p_watch(h, s, i, qs):
     qsl = play.qualities(f)
     pos = POS().get(f['id']) or {}
     start = 0 if pos.get('w') else pos.get('p', 0)
+    if (qs.get('t') or '').isdigit():        # switched here from another version of the movie: go on from there
+        start = int(qs['t'])
     prev, nxt = siblings(f)
     title = meta.display_title(f)
     pts = meta.parts(f['id'])
@@ -2011,13 +2036,13 @@ def p_watch(h, s, i, qs):
     fname = urllib.parse.quote(f['name'])
     body = ('<div id="wt"><div id="pw"><video id="v" controls preload="none" webkit-playsinline playsinline poster="%s"></video>'
             '<div id="pmsg"></div><div id="pwait"></div><div id="pres"></div><a id="pbig" href="#"><i></i></a></div>%s<h1>%s</h1>'
-            '<div class="tools"><select class="btn" id="qsel" title="%s">%s</select>%s%s</div>'
+            '<div class="tools">%s<select class="btn" id="qsel" title="%s">%s</select>%s%s</div>'
             '<div class="tools"><a class="btn red" id="xpl" href="%sm3u/%s.m3u">&#9654; %s</a>'
             '<a class="btn" id="xcmp" href="#" title="%s">&#9654; %s</a>''<a class="btn" id="xvlc" href="#">%s</a><a class="btn" id="xlink" href="#">%s</a>'
             '<a class="btn" href="%sf/%s/%s?dl=1" download>&#8595; %s</a></div>'
             '%s%s<div class="tools nav2">%s</div>%s%s</div>') % (
         (P + 'th/%s.jpg' % f['id']) if f['thumb'] == 1 else '', crumbs(s, f['dir'], True), esc(title),
-        T(s, 'quality'), qopts, asel, csel, P, f['id'], T(s, 'ext_player'), T(s, 'ext_cmp_t'), T(s, 'ext_cmp'), T(s, 'vlc'), T(s, 'link'), P, f['id'], fname,
+        version_sel(s, f), T(s, 'quality'), qopts, asel, csel, P, f['id'], T(s, 'ext_player'), T(s, 'ext_cmp_t'), T(s, 'ext_cmp'), T(s, 'vlc'), T(s, 'link'), P, f['id'], fname,
         T(s, 'download'), ('<p style="color:#3ea6ff;margin:8px 0">%s</p>' % esc(qs['msg'])) if qs.get('msg') else '', meta_block(s, f), navb, coll_form(s, f), info)
     wjs = r'''<script>(function(){var b=M$.$('wbtn');if(b)b.onclick=function(e){e.preventDefault();var w=b.getAttribute('data-w');
 M$.xhr('POST',D.P+'api/watched',M$.enc({id:D.id,w:w,d:Math.floor(D.dur||0)}),function(){location.reload()})};

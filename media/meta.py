@@ -450,36 +450,65 @@ def series_base(d):
 
 # ---------------------------------------------------------------- catalogue
 _ver = [0]                 # bumped when descriptions or files change: the parts map is rebuilt
-_parts = {'ver': -1, 'map': {}, 'list': {}}
+_parts = {'ver': -1, 'map': {}, 'unit': {}, 'vers': {}}
 PART = re.compile(r'[\s._\-(\[]*\b(cd|disc|disk|dvd|part|pt|часть|частина|ч)[\s._]*\d{1,2}\b[)\]]?', re.I)
 
 
+def _stem(name):
+    return ' '.join(PART.sub(' ', lib.title_of(name)).casefold().split())
+
+
 def _part_map():
-    """A movie in several files ("Segun (1980) CD1…CD8"): files of one folder with the same description (TMDB id, or
-    title and year) are one catalogue entry, keyed by its first part. {fid: key} and {key: [fids in order]}."""
+    """Movies described alike (the same TMDB id, or title and year) are one catalogue entry, wherever they lie:
+    - parts: files of one folder named the same but for a part number ("Segun (1980) CD1…CD8") play one after another;
+    - versions: anything else (a 1080p and a 720p copy, "Plex Versions/Optimized for TV"): one is picked to watch.
+    A version is a list of parts (most are one file); versions go best first (height, then size); the entry is keyed
+    by the first file of the best one. {fid: key}, {fid: its version}, {key: [versions]}."""
     with _lock:
         if _parts['ver'] == _ver[0]:
             return _parts
-        files = {r['id']: r for r in lib.q('SELECT id, dir, name FROM files')}
+        files = {r['id']: r for r in lib.q('SELECT id, dir, name, h, size FROM files')}
         groups = {}
         for fid, m in list(CACHE.items()):
             if m['kind'] == 'movie' and fid in files and (m['tmdb'] or m['title']):
-                groups.setdefault((files[fid]['dir'], m['tmdb'] or (m['title'].casefold(), m['year'])), []).append(fid)
-        mp, ls = {}, {}
+                groups.setdefault(m['tmdb'] or (m['title'].casefold(), m['year']), []).append(fid)
+        mp, un, vs = {}, {}, {}
         for fids in groups.values():
-            if len(fids) > 1:
-                fids.sort(key=lambda f: lib.natkey(files[f]['name']))
-                ls['mv:' + fids[0]] = fids
-                for f in fids:
-                    mp[f] = 'mv:' + fids[0]
-        _parts.update(ver=_ver[0], map=mp, list=ls)
+            if len(fids) < 2:
+                continue
+            units = {}
+            for f in fids:
+                r = files[f]
+                units.setdefault((r['dir'], _stem(r['name'])) if PART.search(lib.title_of(r['name'])) else f, []).append(f)
+            vl = []
+            for u in units.values():
+                u.sort(key=lambda f: lib.natkey(files[f]['name']))
+                vl.append(u)
+            vl.sort(key=lambda u: (-max(files[f]['h'] or 0 for f in u), -sum(files[f]['size'] or 0 for f in u),
+                                   lib.natkey(files[u[0]]['dir'] + '/' + files[u[0]]['name'])))
+            key = 'mv:' + vl[0][0]
+            vs[key] = vl
+            for u in vl:
+                for f in u:
+                    mp[f], un[f] = key, u
+        _parts.update(ver=_ver[0], map=mp, unit=un, vers=vs)
         return _parts
 
 
 def parts(fid):
-    """All files of the movie this file is a part of, in order (just [fid] for a movie in one file)."""
+    """The files of the version this file belongs to, in order (just [fid] for a movie in one file)."""
+    return _part_map()['unit'].get(fid, [fid])
+
+
+def versions(fid):
+    """All versions (each a list of parts) of the movie this file is in, best first; [[fid]] when there is one."""
     pm = _part_map()
-    return pm['list'].get(pm['map'].get(fid), [fid])
+    return pm['vers'].get(pm['map'].get(fid), [parts(fid)])
+
+
+def entry_fids(fid):
+    """Every file of the catalogue entry of a movie file (all versions and parts)."""
+    return [f for u in versions(fid) for f in u]
 
 
 def name_parts(fid):
@@ -495,8 +524,8 @@ def name_parts(fid):
 
 
 def key_of(fid, m):
-    """The catalogue entry a described file belongs to: its own for a movie (the first part's for a movie in several
-    files), the series' for an episode."""
+    """The catalogue entry a described file belongs to: its own for a movie (the best version's first file for a movie
+    in several files or versions), the series' for an episode."""
     if m['kind'] == 'tv':
         return 'tv:%s' % (m['tmdb'] or (m['show'] or m['title']).casefold() or fid)
     return _part_map()['map'].get(fid, 'mv:' + fid)
@@ -515,8 +544,14 @@ def items():
             continue
         groups.setdefault(key_of(fid, m), []).append(fid)
     out = []
+    pm = _part_map()
     for key, fids in groups.items():
-        fids.sort(key=lambda f: lib.natkey(files[f]['dir'] + '/' + files[f]['name']))
+        nv = 1
+        if key in pm['vers']:          # a movie in several versions: the entry stands for the best one
+            nv = len(pm['vers'][key])
+            fids = [f for f in pm['vers'][key][0] if f in files] or fids
+        else:
+            fids.sort(key=lambda f: lib.natkey(files[f]['dir'] + '/' + files[f]['name']))
         m = CACHE[fids[0]]
         pids = {}
         for fid in fids:
@@ -524,7 +559,7 @@ def items():
                 if pids.get(pid) != 'director':
                     pids[pid] = job
         tv = m['kind'] == 'tv'
-        out.append({'key': key, 'kind': m['kind'], 'fids': fids, 'title': (m['show'] or m['title']) if tv else m['title'],
+        out.append({'key': key, 'kind': m['kind'], 'fids': fids, 'nv': nv, 'title': (m['show'] or m['title']) if tv else m['title'],
                     'otitle': m['otitle'], 'year': m['year'], 'genres': m['genres'], 'pids': pids,
                     'added': max(files[f]['mtime'] or 0 for f in fids),
                     'dir': os.path.commonpath([files[f]['dir'] for f in fids]) if len(fids) > 1 else files[fids[0]]['dir']})

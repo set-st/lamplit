@@ -17,7 +17,7 @@ Address: `http://<server>:8080/movies/`.
 - [Preview frames](#preview-frames)
 - [Names without metadata](#names-without-metadata)
 - [Descriptions (TMDB or by hand)](#descriptions-tmdb-or-by-hand)
-- [Movies in several files](#movies-in-several-files)
+- [Movies in several files or versions](#movies-in-several-files-or-versions)
 - [Without a description](#without-a-description)
 - [Collections](#collections)
 - [Playback: original or transcoded](#playback-original-or-transcoded)
@@ -162,7 +162,7 @@ and TMDB is asked only when you press a button.
   source was unavailable during that scan; the button removes them all at once.
 - Descriptions belong to the file id (its path); rescans and the full rebuild keep them.
 
-## Movies in several files
+## Movies in several files or versions
 
 A movie split into files (`Segun (1980) CD1…CD8`, `part 1`, `disc 2`, `часть 3`) is one entry of the catalogue:
 
@@ -175,6 +175,12 @@ A movie split into files (`Segun (1980) CD1…CD8`, `part 1`, `disc 2`, `час�
 
 "Previous"/"Next" and autoplay: a movie in several files goes through its parts and stops after the last one; an episode
 goes through its series in season/episode order, across season folders (S01 → S02); anything else through its folder.
+
+**Versions.** Other copies of a described movie (a 1080p and a 720p file, `Plex Versions/Optimized for TV`, in any
+folders) are the same entry too: files described alike that are not parts of one another. The card shows the best one
+(height, then size) and says how many versions there are; the watch page has a "Version" list (resolution, codec,
+size, folder) that opens the chosen copy from the same moment (`watch/<id>?t=<seconds>`). A version can itself be in
+parts. Collections keep a movie whichever of its files it was added by.
 
 Nothing has to be configured: it works for any such set; describing the parts differently splits them again.
 
