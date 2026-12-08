@@ -2,7 +2,7 @@
 a theme ("New Year movies") by title. Members are catalogue keys (meta.key_of: 'mv:<file id>' for a movie,
 'tv:<tmdb id or name>' for a series), so a whole series goes into a collection at once. A franchise can be filled from
 the TMDB collection of the same name: the parts that are in the library are added."""
-import threading, time
+import json, re, threading, time
 import lib, meta
 
 _lock = threading.RLock()
@@ -143,28 +143,48 @@ lib.ON_SCAN.append(on_scan)
 lib._db.executescript('''
 CREATE TABLE IF NOT EXISTS tmdb_bc(tmdb INTEGER PRIMARY KEY, tid INTEGER DEFAULT 0, tname TEXT DEFAULT '', checked REAL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS coll_dismiss(tid INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS tmdb_kw(kind TEXT, tmdb INTEGER, kws TEXT DEFAULT '[]', checked REAL DEFAULT 0, PRIMARY KEY(kind, tmdb));
+CREATE TABLE IF NOT EXISTS kw_dismiss(kw INTEGER PRIMARY KEY);
 ''')
+if 'kw' not in [r[1] for r in lib._db.execute('PRAGMA table_info(colls)')]:
+    lib._db.execute('ALTER TABLE colls ADD COLUMN kw INTEGER DEFAULT 0')     # the TMDB keyword a theme was made from
 SCAN = {'running': False, 'done': 0, 'total': 0, 'err': '', 'finished': 0}
 
 
+def _lib_tmdb():
+    """{(kind, tmdb id): catalogue entry} of the described library."""
+    out = {}
+    for it in meta.items():
+        m = meta.get(it['fids'][0])
+        if m and m['tmdb']:
+            out.setdefault((it['kind'], m['tmdb']), it)
+    return out
+
+
 def _scan(lang, again):
-    """Ask TMDB which collection each described movie belongs to (once per movie; again=True asks anew)."""
+    """Ask TMDB, once per described movie or series (again=True asks anew), which collection it belongs to (movies)
+    and its keywords (both): one request each."""
     try:
-        have = {r['tmdb'] for r in lib.q('SELECT tmdb FROM tmdb_bc')}
-        ids = sorted({meta.get(it['fids'][0])['tmdb'] for it in meta.items()
-                      if it['kind'] == 'movie' and (meta.get(it['fids'][0]) or {}).get('tmdb')})
-        todo = [t for t in ids if again or t not in have]
+        bc = {r['tmdb'] for r in lib.q('SELECT tmdb FROM tmdb_bc')}
+        kw = {(r['kind'], r['tmdb']) for r in lib.q('SELECT kind, tmdb FROM tmdb_kw')}
+        todo = [k for k in sorted(_lib_tmdb()) if again or k not in kw or (k[0] == 'movie' and k[1] not in bc)]
         SCAN.update(total=len(todo), done=0, err='')
-        for t in todo:
+        for kind, t in todo:
             try:
-                c = meta._get('movie/%d' % t, lang).get('belongs_to_collection')
+                d = meta._get('%s/%d' % (kind, t), lang, append_to_response='keywords')
             except meta.TmdbError as e:
                 if 'no key' in str(e) or '401' in str(e):
                     raise
-                c = None                      # a movie TMDB no longer has: just not part of anything
+                d = {}                        # something TMDB no longer has: just no collection and no keywords
+            c = d.get('belongs_to_collection') or {}
+            k = d.get('keywords') or {}
+            kws = [[x['id'], x['name']] for x in (k.get('keywords') or k.get('results') or [])]
             with _lock, lib._db_lock:
-                lib.ex('INSERT OR REPLACE INTO tmdb_bc(tmdb, tid, tname, checked) VALUES(?,?,?,?)',
-                       (t, (c or {}).get('id') or 0, (c or {}).get('name') or '', time.time()))
+                if kind == 'movie':
+                    lib.ex('INSERT OR REPLACE INTO tmdb_bc(tmdb, tid, tname, checked) VALUES(?,?,?,?)',
+                           (t, c.get('id') or 0, c.get('name') or '', time.time()))
+                lib.ex('INSERT OR REPLACE INTO tmdb_kw(kind, tmdb, kws, checked) VALUES(?,?,?,?)',
+                       (kind, t, json.dumps(kws, ensure_ascii=False), time.time()))
             SCAN['done'] += 1
     except Exception as e:
         SCAN['err'] = str(e)
@@ -181,7 +201,6 @@ def scan_start(lang, again=False):
 
 
 def clean_name(n):
-    import re
     return re.sub(r'\s*[(\[](колекція|коллекция|collection)[)\]]\s*$|\s+(collection|колекція|коллекция)$', '', n, flags=re.I).strip(' |-–—:') or n
 
 
@@ -227,3 +246,122 @@ def dismiss(tid):
 def undismiss():
     with _lock, lib._db_lock:
         lib.ex('DELETE FROM coll_dismiss')
+
+
+# ---------------------------------------------------------------- themes from TMDB keywords and lists
+NOISE = {'duringcreditsstinger', 'aftercreditsstinger', 'woman director', 'sequel', 'prequel', 'remake', '3d', 'imax',
+         'based on comic', 'based on novel or book', 'live action remake', 'anime', 'cgi', 'stop motion', 'short film',
+         'mixed live action and animation', 'female protagonist', 'male protagonist',
+         # TMDB's mood tags: not themes
+         'hilarious', 'excited', 'admiring', 'amused', 'joyful', 'awestruck', 'suspenseful', 'intense', 'inspirational',
+         'dramatic', 'comforting', 'sentimental', 'playful', 'cheerful', 'celebratory', 'witty', 'whimsical', 'bold',
+         'exuberant', 'enthusiastic', 'thoughtful', 'tense', 'familiar', 'mysterious', 'aggressive', 'adoring',
+         'appreciative', 'approving', 'audacious', 'callous', 'cautionary', 'compassionate', 'complicated', 'defiant',
+         'depressing', 'disheartening', 'empathetic', 'frantic', 'harsh', 'hopeful', 'horrified', 'melodramatic',
+         'nostalgic', 'powerful', 'provocative', 'reflective', 'sincere', 'sympathetic', 'tragic', 'vibrant',
+         'antagonistic', 'arrogant', 'anxious', 'assertive', 'baffled', 'candid', 'clichéd', 'critical', 'curious',
+         'dignified', 'egotistical', 'embarrassed', 'farcical', 'gleeful', 'grim', 'hateful', 'informative', 'ironic',
+         'lighthearted', 'loving', 'malicious', 'mean spirited', 'mischievous', 'mocking', 'optimistic', 'pessimistic',
+         'pretentious', 'ridiculous', 'romantic', 'sarcastic', 'shocking', 'silly', 'somber', 'straightforward', 'urgent'}
+
+
+def kw_index():
+    """{keyword id: {'name', 'items': [catalogue entries]}} of the scanned library."""
+    lt = _lib_tmdb()
+    out = {}
+    for r in lib.q('SELECT * FROM tmdb_kw'):
+        it = lt.get((r['kind'], r['tmdb']))
+        if not it:
+            continue
+        for kid, name in json.loads(r['kws'] or '[]'):
+            e = out.setdefault(kid, {'kw': kid, 'name': name, 'items': []})
+            if it not in e['items']:
+                e['items'].append(it)
+    return out
+
+
+def _kw_entry(e, mine):
+    c = mine.get(e['kw'])
+    have = set(keys(c['id'])) if c else set()
+    miss = sorted((x for x in e['items'] if x['key'] not in have), key=lambda x: lib.natkey(x['title']))
+    return dict(e, miss=miss, cid=c['id'] if c else 0)
+
+
+def kw_suggestions(least=3):
+    """Keywords shared by `least` and more library entries, not noise, not dismissed, not (fully) a theme here yet;
+    the most common first."""
+    gone = {r['kw'] for r in lib.q('SELECT kw FROM kw_dismiss')}
+    mine = {c['kw']: c for c in all_() if c.get('kw')}
+    out = []
+    for e in kw_index().values():
+        if e['kw'] in gone or e['name'].casefold() in NOISE or len(e['items']) < least:
+            continue
+        x = _kw_entry(e, mine)
+        if x['miss']:
+            out.append(x)
+    return sorted(out, key=lambda x: (-len(x['items']), lib.natkey(x['name'])))
+
+
+def kw_find(q):
+    """Keywords of the library whose name contains the query (any case), with their entries."""
+    q = q.strip().casefold()
+    if not q:
+        return []
+    mine = {c['kw']: c for c in all_() if c.get('kw')}
+    return sorted((_kw_entry(e, mine) for e in kw_index().values() if q in e['name'].casefold()),
+                  key=lambda x: (-len(x['items']), lib.natkey(x['name'])))
+
+
+def kw_accept(kid, name):
+    """Make (or complete) the theme of keyword kid; returns (collection, added)."""
+    e = kw_index().get(kid)
+    if not e:
+        return None, 0
+    x = _kw_entry(e, {c['kw']: c for c in all_() if c.get('kw')})
+    cid = x['cid']
+    if not cid:
+        cid = create((name or e['name']).strip() or e['name'], 'theme')
+        with _lock, lib._db_lock:
+            lib.ex('UPDATE colls SET kw=? WHERE id=?', (kid, cid))
+    for it in x['miss']:
+        add(cid, it['key'])
+    return get(cid), len(x['miss'])
+
+
+def kw_dismiss(kid):
+    with _lock, lib._db_lock:
+        lib.ex('INSERT OR IGNORE INTO kw_dismiss(kw) VALUES(?)', (kid,))
+
+
+def kw_undismiss():
+    with _lock, lib._db_lock:
+        lib.ex('DELETE FROM kw_dismiss')
+
+
+def list_import(ref, lang):
+    """A TMDB list (its address or number) as a theme of the library entries on it: returns (collection or None,
+    entries added, items on the list)."""
+    m = re.search(r'list/(\d+)', ref) or re.match(r'^\s*(\d+)\s*$', ref)
+    if not m:
+        return None, 0, 0
+    lid = int(m.group(1))
+    lt = _lib_tmdb()
+    name, found, total, page = '', [], 0, 1
+    while page <= 50:
+        d = meta._get('list/%d' % lid, lang, page=page)
+        name = name or d.get('name') or ('TMDB %d' % lid)
+        its = d.get('items') or []
+        total += len(its)
+        for x in its:
+            it = lt.get((x.get('media_type') or ('tv' if x.get('name') and not x.get('title') else 'movie'), x.get('id')))
+            if it and it not in found:
+                found.append(it)
+        if page >= (d.get('total_pages') or 1) or not its:
+            break
+        page += 1
+    if not found:
+        return None, 0, total
+    cid = create(name, 'theme')
+    for it in found:
+        add(cid, it['key'])
+    return get(cid), len(found), total

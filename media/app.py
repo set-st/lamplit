@@ -299,7 +299,7 @@ TEXT = {
     'sg_help': ('Для описаних фільмів з TMDB id перевіряється, до якої колекції TMDB вони входять. Знайдене треба підтвердити: створити колекцію або відхилити.',
                 'For described movies with a TMDB id, TMDB is asked which collection each belongs to. What is found waits for you: create the collection or dismiss it.',
                 'Для описанных фильмов с TMDB id проверяется, в какую коллекцию TMDB они входят. Найденное нужно подтвердить: создать коллекцию или отклонить.'),
-    'sg_scan': ('Знайти франшизи', 'Find franchises', 'Найти франшизы'),
+    'sg_scan': ('Знайти франшизи й теми', 'Find franchises and themes', 'Найти франшизы и темы'),
     'sg_again': ('Перевірити всі фільми заново', 'Check all movies again', 'Проверить все фильмы заново'),
     'sg_run': ('Перевіряю фільми в TMDB: %d з %d…', 'Checking movies on TMDB: %d of %d…', 'Проверяю фильмы в TMDB: %d из %d…'),
     'sg_none': ('Нових франшиз не знайдено.', 'No new franchises found.', 'Новых франшиз не найдено.'),
@@ -312,6 +312,26 @@ TEXT = {
     'sg_back': ('Повернути відхилені (%d)', 'Bring back dismissed (%d)', 'Вернуть отклонённые (%d)'),
     'sg_done': ('Колекцій створено або доповнено: %d', 'Collections created or completed: %d', 'Коллекций создано или дополнено: %d'),
     'sg_checked': ('перевірено фільмів: %d', 'movies checked: %d', 'проверено фильмов: %d'),
+    'kw_h': ('Теми за ключовими словами TMDB', 'Themes from TMDB keywords', 'Темы по ключевым словам TMDB'),
+    'kw_help': ('Ключові слова TMDB (англійською), спільні для трьох і більше фільмів чи серіалів бібліотеки. Назву теми можна змінити перед створенням.',
+                'TMDB keywords shared by three and more movies or series of the library. The theme’s name can be changed before creating it.',
+                'Ключевые слова TMDB (по-английски), общие для трёх и более фильмов или сериалов библиотеки. Название темы можно изменить перед созданием.'),
+    'kw_find': ('Пошук ключового слова (англійською): christmas, time travel…', 'Find a keyword: christmas, time travel…',
+                'Поиск ключевого слова (по-английски): christmas, time travel…'),
+    'kw_all': ('Показати всі (%d)', 'Show all (%d)', 'Показать все (%d)'),
+    'kw_n': ('у бібліотеці: %d', 'in the library: %d', 'в библиотеке: %d'),
+    'kw_none': ('Спільних ключових слів не знайдено.', 'No shared keywords found.', 'Общих ключевых слов не найдено.'),
+    'kw_back': ('Повернути відхилені теми (%d)', 'Bring back dismissed themes (%d)', 'Вернуть отклонённые темы (%d)'),
+    'kw_scan_first': ('Спершу натисніть «Знайти франшизи й теми».', 'Press “Find franchises and themes” first.', 'Сначала нажмите «Найти франшизы и темы».'),
+    'tl_h': ('Імпорт списку TMDB', 'Import a TMDB list', 'Импорт списка TMDB'),
+    'tl_help': ('Посилання на список themoviedb.org (…/list/12345) або його номер: буде створено добірку з тих його фільмів і серіалів, що є в бібліотеці (з TMDB id в описі).',
+                'A themoviedb.org list address (…/list/12345) or its number: a theme is made of its movies and series that are in the library (described with a TMDB id).',
+                'Ссылка на список themoviedb.org (…/list/12345) или его номер: будет создана подборка из тех его фильмов и сериалов, что есть в библиотеке (с TMDB id в описании).'),
+    'tl_go': ('Імпортувати', 'Import', 'Импортировать'),
+    'tl_done': ('«%s»: додано %d із %d позицій списку.', '“%s”: %d of the list’s %d items added.', '«%s»: добавлено %d из %d позиций списка.'),
+    'tl_none': ('У бібліотеці немає жодного фільму з цього списку (зі списку: %d).', 'None of the list’s items is in the library (items: %d).',
+                'В библиотеке нет ни одного фильма из этого списка (в списке: %d).'),
+    'tl_bad': ('Не схоже на посилання на список TMDB.', 'That does not look like a TMDB list address.', 'Не похоже на ссылку на список TMDB.'),
     'coll_n': ('назв: %d', 'titles: %d', 'названий: %d'),
     'nm_h': ('Без опису', 'Without a description', 'Без описания'),
     'nm_help': ('Фільми й серіали без опису (назва, рік, TMDB) у вибраних папках, разом із вкладеними. Серії одного серіалу — одним рядком: '
@@ -1778,8 +1798,51 @@ def p_colls(h, s, qs):
     if not any_:
         body += '<p class="pad muted">%s</p>' % T(s, 'coll_none')
     if meta.key():
-        body += suggest_block(s)
+        body += suggest_block(s) + theme_block(s, qs)
     return page(s, T(s, 'colls'), body, 'catalog')
+
+
+def theme_block(s, qs):
+    """Themes from TMDB keywords (suggested, or found by a word) and the import of a TMDB list."""
+    def poster_row(its):
+        return '<div class="sgp">%s</div><small class="muted">%s</small>' % (''.join(
+            '<img src="%s" alt="" loading="lazy" title="%s">' % (art_url('poster', (meta.get(it['fids'][0]) or {}).get('poster')) or '%sth/%s.jpg' % (P, it['fids'][0]), esc(it['title']))
+            for it in its[:12]), esc(', '.join(it['title'] for it in its[:30]) + (' …' if len(its) > 30 else '')))
+
+    def row(x):
+        names = {c['id']: c['name'] for c in colls.all_()}
+        sub = (T(s, 'sg_more') % (names.get(x['cid'], ''), len(x['miss']))) if x['cid'] else T(s, 'kw_n') % len(x['items'])
+        return ('<div class="sg"><b>%s</b> <span class="muted">· %s</span>%s<div>'
+                '<form method="post" action="%sapi/coll" style="display:inline"><input type="hidden" name="a" value="kw_ok"><input type="hidden" name="t" value="%d">'
+                '%s<button class="btn red">%s</button></form> '
+                '<form method="post" action="%sapi/coll" style="display:inline"><input type="hidden" name="a" value="kw_no"><input type="hidden" name="t" value="%d">'
+                '<button class="btn">%s</button></form></div></div>') % (
+            esc(x['name']), esc(sub), poster_row(x['miss']), P, x['kw'],
+            '' if x['cid'] else '<input type="text" name="name" value="%s" maxlength="80" style="width:200px;margin-right:4px"> ' % esc(x['name'][:1].upper() + x['name'][1:]),
+            T(s, 'sg_add') if x['cid'] else T(s, 'sg_ok'), P, x['kw'], T(s, 'sg_no'))
+
+    out = '<div id="themes"><h2>%s</h2><p class="pad muted" style="margin:0;font-size:13px">%s</p>' % (T(s, 'kw_h'), T(s, 'kw_help'))
+    kq = (qs.get('kq') or '').strip()
+    out += ('<form class="flt" method="get" action="%scolls#themes"><input type="text" name="kq" value="%s" placeholder="%s" style="width:320px"> '
+            '<button class="btn">%s</button></form>') % (P, esc(kq), T(s, 'kw_find'), ICON['search'])
+    if not lib.q1('SELECT 1 FROM tmdb_kw LIMIT 1'):
+        out += '<p class="pad muted">%s</p>' % T(s, 'kw_scan_first')
+    elif kq:
+        res = colls.kw_find(kq)
+        out += ('<div class="clist">%s</div>' % ''.join(row(x) for x in res[:40] if x['miss'])) if any(x['miss'] for x in res) else '<p class="pad muted">%s</p>' % T(s, 'nores')
+    else:
+        sg = colls.kw_suggestions()
+        lim = len(sg) if qs.get('kall') == '1' else 20
+        out += ('<div class="clist">%s</div>' % ''.join(row(x) for x in sg[:lim])) if sg else '<p class="pad muted">%s</p>' % T(s, 'kw_none')
+        nd = lib.q1('SELECT count(*) c FROM kw_dismiss')['c']
+        out += '<div class="tools pad ctl">%s%s</div>' % (
+            ('<a class="btn" href="%scolls?kall=1#themes">%s</a>' % (P, T(s, 'kw_all') % len(sg))) if len(sg) > lim else '',
+            ('<form method="post" action="%sapi/coll"><input type="hidden" name="a" value="kw_back"><button class="btn">%s</button></form>' % (P, T(s, 'kw_back') % nd)) if nd else '')
+    out += ('<h2 id="tlist">%s</h2><p class="pad muted" style="margin:0;font-size:13px">%s</p>'
+            '<form class="flt" method="post" action="%sapi/coll"><input type="hidden" name="a" value="list">'
+            '<input type="text" name="ref" placeholder="https://www.themoviedb.org/list/…" style="width:320px"> <button class="btn">%s</button></form>') % (
+        T(s, 'tl_h'), T(s, 'tl_help'), P, T(s, 'tl_go'))
+    return out + '</div>'
 
 
 def suggest_block(s):
@@ -2895,9 +2958,11 @@ def coll_post(self, s, f):
     c = colls.get(cid) if cid else None
 
     def go(note='', to=None):
-        u = to or back
+        u, _, frag = (to or back).partition('#')
         if note:
             u += ('&' if '?' in u else '?') + 'msg=' + urllib.parse.quote(note)
+        if frag:
+            u += '#' + frag
         raise R(303, b'', headers={'Location': u})
 
     def fill(c2, tid):
@@ -2951,6 +3016,23 @@ def coll_post(self, s, f):
     if a == 'sg_back':
         colls.undismiss()
         go(to=P + 'colls#sugg')
+    if a == 'kw_ok' and tid:
+        c2, k = colls.kw_accept(tid, name)
+        go(T(s, 'sg_done') % (1 if c2 and k else 0), P + 'colls#themes')
+    if a == 'kw_no' and tid:
+        colls.kw_dismiss(tid)
+        go(to=P + 'colls#themes')
+    if a == 'kw_back':
+        colls.kw_undismiss()
+        go(to=P + 'colls#themes')
+    if a == 'list':
+        try:
+            c2, n, tot = colls.list_import(f.get('ref') or '', s['lg'])
+        except meta.TmdbError as e:
+            go(str(e), P + 'colls#tlist')
+        if c2:
+            go(T(s, 'tl_done') % (c2['name'], n, tot), '%scoll/%d' % (P, c2['id']))
+        go(T(s, 'tl_none') % tot if tot else T(s, 'tl_bad'), P + 'colls#tlist')
     if not c:
         go()
     if a == 'rm':

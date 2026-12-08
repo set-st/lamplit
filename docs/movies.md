@@ -220,7 +220,14 @@ Hand-made groups of catalogue entries, a tab of the catalogue (`colls`) and a ro
   "Check all movies again" asks anew). The TMDB collections with two and more library movies that are not a collection
   here yet, and collections made from TMDB that miss some of their library movies, are listed with their posters:
   "Create" / "Add", "Dismiss" (not shown again until "Bring back dismissed"), "Accept all". Nothing is created without
-  a press.
+  a press. The same requests also fetch each described movie's and series' TMDB keywords.
+- **Themes from TMDB keywords**: keywords (in English) shared by three and more library entries are suggested as
+  themes, the most common first, without TMDB's mood tags ("hilarious", "excited"…) and similar noise; each with its
+  posters, a name field (rename "Christmas" to "Новорічні" before creating), "Create" / "Add" (a theme made from that
+  keyword misses some entries), "Dismiss". A search field finds any keyword of the library by part of its name
+  (`colls?kq=christmas`), however few entries it has.
+- **Importing a TMDB list**: the address of a themoviedb.org list (`…/list/12345`) or its number makes a theme of the
+  list's movies and series that are in the library (matched by TMDB id); public lists only.
 
 ## Playback: original or transcoded
 
@@ -358,7 +365,7 @@ All under `/movies/`.
 `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
 POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, optional `t`),
-`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back`, `t`, `again`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
+`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/tails_clean`
 
 ## Configuration
 
