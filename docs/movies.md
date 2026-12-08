@@ -202,6 +202,15 @@ on the watch page each part's title says which part it is ("Shogun · part 2/8")
 
 Nothing has to be configured: it works for any such set; describing the parts differently splits them again.
 
+## Titles in the interface language
+
+A description keeps its title in the language it was taken in. When that is another language than the interface's,
+or TMDB had no translation then (the title is the original one, like "Blackadder"), the title shown everywhere
+(cards, sorting, search, pages) is looked up once per language and kept (`titles.py`, table `title_tr`): TMDB's
+title in this language; when TMDB has none, its Russian title translated into Ukrainian by machine (and the other way
+round), so "Blackadder" reads "Чорна гадюка". A movie whose original language is the interface's keeps its title. The
+lookup runs in the background when a page is opened; the titles show from the next page.
+
 ## Episode titles and summaries
 
 A series' episodes show their own title and summary in the interface language: the watch page of an episode has the

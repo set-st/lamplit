@@ -1,6 +1,6 @@
 """Shared UI state and helpers: formatting, the settings cookie, profiles (Store, db) and the request's profile, the page frame, cards and grids."""
 import json, os, random, re, threading, time, urllib.parse
-import episodes, lib, meta, play, seasons, web
+import episodes, lib, meta, play, seasons, titles, web
 from texts import LANGS, T
 
 
@@ -223,7 +223,14 @@ def _ep_name(m):
     return e['name'] if e and e.get('name') else None
 
 
+def _title(m):
+    """A movie's or series' title in the interface language of the request (titles.py), for meta."""
+    s = getattr(REQ, 's', None)
+    return titles.get(m, s['lg']) if s else None
+
+
 meta.EP_NAME = _ep_name     # REQ.s: the settings of the request (app.H.route, post)
+meta.TITLE = _title
 
 
 def card_macros():
@@ -235,6 +242,7 @@ def frame(s, title, active='', data=None):
     """What templates/base.html shows around a page's body: the header, the page's data for the scripts."""
     d = {'P': P}
     d.update(data or {})
+    titles.want_all(s['lg'])        # titles in this language still to look up: in the background, shown from the next page
     th = theme_of(s)
     ph, night = T(s, 'search'), ''
     if th in seasons.PH:

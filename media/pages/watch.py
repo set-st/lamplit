@@ -1,6 +1,6 @@
 """The watch page: the player, versions, files info, the description block, siblings, shared previews."""
 import json, os, shutil, urllib.parse
-import colls, episodes, lib, meta, people, play
+import colls, episodes, lib, meta, people, play, titles
 from texts import T
 from ui import P, fmt_dur, human_size, ago, POS, page_t, res_label, part_title, crumb_links, art_url
 from pages.collections import coll_form_data
@@ -118,7 +118,7 @@ def meta_block_data(s, f, episode=True):
         return None
     ln = []
     if m['kind'] == 'tv' and m['show']:
-        ln.append({'k': 'show', 'v': m['show']})
+        ln.append({'k': 'show', 'v': titles.get(m, s['lg']) or m['show']})
     if m['year']:
         ln.append({'k': 'year', 'v': m['year']})
     if m['otitle'] and m['otitle'] not in (m['title'], m['show']):

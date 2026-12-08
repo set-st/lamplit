@@ -151,6 +151,7 @@ def names_of(fid):
 
 # ---------------------------------------------------------------- display
 EP_NAME = None      # set by the interface: the episode title of a description in the interface language (episodes.py), or None
+TITLE = None        # set by the interface: the movie or series title in the interface language (titles.py), or None
 
 
 def display_title(f, with_year=False):
@@ -160,12 +161,12 @@ def display_title(f, with_year=False):
         return lib.title_of(f['name'])
     if m['kind'] == 'tv':
         code = 'S%02dE%02d' % (m['season'], m['episode']) if m['episode'] else ''
-        base = m['show'] or m['title']
+        base = (TITLE(m) if TITLE else None) or m['show'] or m['title']
         ep = (EP_NAME(m) if EP_NAME else None) or m['ep_title']
         if ep:
             return '%s%s' % ((code + ' · ') if code else '', ep)
         return ' '.join(x for x in (base, code) if x)
-    t = m['title']
+    t = (TITLE(m) if TITLE else None) or m['title']
     return '%s (%d)' % (t, m['year']) if with_year and m['year'] else t
 
 
@@ -173,7 +174,7 @@ def search_text(fid):
     m = CACHE.get(fid)
     if not m:
         return ''
-    return ' '.join([m['title'], m['otitle'], m['show'], m['ep_title'], str(m['year'] or '')] + m['genres']).casefold()
+    return ' '.join([m['title'], m['otitle'], m['show'], m['ep_title'], (TITLE(m) if TITLE else None) or '', str(m['year'] or '')] + m['genres']).casefold()
 
 
 # ---------------------------------------------------------------- saving
@@ -684,7 +685,8 @@ def items():
                 if pids.get(pid) != 'director':
                     pids[pid] = job
         tv = m['kind'] == 'tv'
-        out.append({'key': key, 'kind': m['kind'], 'fids': fids, 'nv': nv, 'title': (m['show'] or m['title']) if tv else m['title'],
+        out.append({'key': key, 'kind': m['kind'], 'fids': fids, 'nv': nv,
+                    'title': (TITLE(m) if TITLE else None) or ((m['show'] or m['title']) if tv else m['title']),
                     'otitle': m['otitle'], 'year': m['year'], 'genres': m['genres'], 'pids': pids,
                     'added': max(files[f]['mtime'] or 0 for f in fids),
                     'dir': os.path.commonpath([files[f]['dir'] for f in fids]) if len(fids) > 1 else files[fids[0]]['dir']})
