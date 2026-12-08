@@ -98,9 +98,9 @@ class MainActivity : AppCompatActivity() {
         bar.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
         bar.setOnItemSelectedListener { item ->
             if (item.itemId == SETTINGS) { openSettings(); false }
-            else { tabs.getOrNull(item.itemId)?.let { select(it) }; true }
+            else { tabs.getOrNull(item.itemId - 1)?.let { select(it) }; true }
         }
-        bar.setOnItemReselectedListener { item -> tabs.getOrNull(item.itemId)?.let { if (it.web != null) home(it) } }
+        bar.setOnItemReselectedListener { item -> tabs.getOrNull(item.itemId - 1)?.let { if (it.web != null) home(it) } }
         column.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // over the pages (its elevation keeps it above them and the error screen), bottom left, half transparent
         fab = FloatingActionButton(this)
@@ -209,12 +209,12 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------ tabs
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    companion object { const val SETTINGS = 100 }      // menu id of the gear (the tabs are 0, 1, 2)
+    companion object { const val SETTINGS = 100 }      // menu id of the gear (the tabs are 1, 2, 3)
 
     private fun makeBar() {
         val m = bar.menu
         m.clear()
-        for ((i, t) in tabs.withIndex()) if (t.on) m.add(0, i, i, t.label).setIcon(t.icon)
+        for ((i, t) in tabs.withIndex()) if (t.on) m.add(0, i + 1, i, t.label).setIcon(t.icon)
         // compact: the height is the icon (with the 32 dp pill around it) and the caption, plus the paddings of the
         // settings (applied in showBar); Material's own 80 dp left much empty space
         val labels = Prefs.labels(this)
@@ -230,8 +230,8 @@ class MainActivity : AppCompatActivity() {
     private fun showBar() {
         val on = tabs.count { it.on } > 1 && !imeShown && fullView == null
         bar.visibility = if (on) View.VISIBLE else View.GONE
-        // no bar: the round settings button instead (not on a TV: its remote has the Menu key and the Back dialog)
-        fab.visibility = if (!on && !imeShown && fullView == null && !isTv && Prefs.url(this).isNotEmpty()) View.VISIBLE else View.GONE
+        // no bar: the round settings button instead (on a TV the Menu key opens Settings then)
+        fab.visibility = if (!on && !imeShown && fullView == null && Prefs.url(this).isNotEmpty()) View.VISIBLE else View.GONE
         bar.setPadding(0, if (on) dp(Prefs.barTop(this)) else 0, 0, if (on) navBottom + dp(Prefs.barBottom(this)) else 0)
         column.setPadding(0, 0, 0, if (on) 0 else maxOf(navBottom, imeBottom))
         paintBar()
@@ -239,7 +239,12 @@ class MainActivity : AppCompatActivity() {
 
     /** Mark the open tab (without the selection listener, which would open it again). */
     private fun paintBar() {
-        bar.menu.findItem(tabs.indexOf(cur))?.isChecked = true
+        bar.menu.findItem(tabs.indexOf(cur) + 1)?.isChecked = true
+    }
+
+    /** Focus the button of the open tab in the bar (for a remote). */
+    private fun focusBar() {
+        (bar.findViewById<View>(tabs.indexOf(cur) + 1) ?: bar).requestFocus()
     }
 
     private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
@@ -322,7 +327,11 @@ class MainActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_SETTINGS) {
-            if (event.action == KeyEvent.ACTION_UP) openSettings()
+            // Menu: to the tab bar (a remote cannot leave the page with the arrows: the page moves its own focus),
+            // pressed again or without the bar: Settings
+            if (event.action == KeyEvent.ACTION_UP) {
+                if (bar.visibility == View.VISIBLE && !bar.hasFocus()) focusBar() else openSettings()
+            }
             return true
         }
         val media = when (code) {
@@ -351,6 +360,7 @@ class MainActivity : AppCompatActivity() {
      *  tab, else leave the app. */
     private fun back() {
         if (fullView != null) { exitFull(); return }
+        if (bar.hasFocus()) { cur.web?.requestFocus(); return }      // from the tab bar back into the page
         val first = tabs.firstOrNull { it.on }
         if (errorView != null) { if (first != null && first !== cur) select(first) else finish(); return }
         val w = cur.web ?: return
@@ -554,8 +564,8 @@ object Prefs {
         return if (u.endsWith("/movies")) u.removeSuffix("movies") else "$u/"
     }
 
-    /** Is the tab on? All are on by default, except Books and Tube on a TV (its remote has no use for them). */
-    fun tab(c: Context, key: String): Boolean = p(c).getBoolean("tab_$key", key == "movies" || !tv(c))
+    /** Is the tab on? All are on by default (on a TV too). */
+    fun tab(c: Context, key: String): Boolean = p(c).getBoolean("tab_$key", true)
     fun setTab(c: Context, key: String, on: Boolean) = p(c).edit().putBoolean("tab_$key", on).apply()
     fun keepOn(c: Context): Boolean = p(c).getBoolean("keep_on", true)
     fun setKeepOn(c: Context, on: Boolean) = p(c).edit().putBoolean("keep_on", on).apply()
