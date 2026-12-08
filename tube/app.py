@@ -493,10 +493,10 @@ html.sa #hd{padding-top:26px}
 #bk{display:block;padding:4px 8px 4px 0;-webkit-flex-shrink:0;flex-shrink:0}
 #hd svg{display:inline-block;vertical-align:middle}
 #sf button svg{vertical-align:-3px}
-#hd .logo{display:block;font-weight:bold;font-size:18px;padding:6px 8px 6px 2px;-webkit-flex-shrink:0;flex-shrink:0}
+#hd .logo{display:block;font-weight:bold;font-size:18px;line-height:26px;padding:0 8px 0 2px;-webkit-flex-shrink:0;flex-shrink:0}
 #hd .logo b{display:inline-block;background:#f00;color:#fff;border-radius:6px;padding:0 6px;margin-right:3px;font-size:13px;line-height:20px;vertical-align:2px}
 #sf{display:block;position:relative;-webkit-box-flex:1;-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0;max-width:640px;margin-right:auto}
-#sf input{width:100%;font-size:16px;padding:7px 36px 7px 12px;border-radius:18px;border:1px solid #303030;background:#121212;color:inherit;-webkit-appearance:none}
+#sf input{width:100%;font-size:15px;padding:7px 36px 7px 14px;border-radius:18px;border:1px solid #303030;background:#121212;color:inherit;-webkit-appearance:none}
 .light #sf input{background:#fff;border-color:#ccc}
 #sf button{position:absolute;right:2px;top:2px;bottom:2px;width:34px;border:0;background:none;color:inherit;font-size:16px}
 #sg{display:none;position:absolute;left:0;right:0;top:100%;background:#212121;border-radius:8px;margin-top:4px;overflow:hidden;z-index:20}
@@ -559,7 +559,7 @@ html.sa #hd{padding-top:26px}
 #nav a i{font-style:normal;display:inline-block;vertical-align:middle;margin-right:4px;line-height:0}
 #nav a span{vertical-align:middle}
 @media (max-width:880px){#nav a span{display:none}#nav a{padding:6px 7px}#nav a i{margin-right:0}}
-@media (max-width:600px){#hd .logo span{display:none}#hd{padding:6px 4px}#nav{margin-left:2px}#nav a{padding:6px 5px}#hd .logo{padding-right:6px}}
+@media (max-width:600px){#hd .logo span{display:none}#hd{padding:6px 10px 6px 6px}#nav{margin-left:2px}#nav a{padding:6px 5px}#hd .logo{padding-right:6px}}
 @media (max-width:360px){#hd .logo{display:none}#nav a{padding:6px 3px}}
 h2{font-size:18px;margin:16px 12px 8px}
 h2 a.all{float:right;font-size:14px;font-weight:normal;color:#3ea6ff}
