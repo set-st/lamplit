@@ -12,6 +12,30 @@ from zeroconf import ServiceBrowser
 import outputs as O
 import out_cast
 
+from pyatv.support import rtsp as _rtsp
+
+_info = _rtsp.RtspSession.info
+
+
+async def _safe_info(self):
+    """Older receivers (AirPlay 1: Squeezelite-ESP32, shairport) answer /info with something else than a binary
+    plist and pyatv gives up; treat that as "no /info", as pyatv does when /info is not supported at all."""
+    try:
+        return await _info(self)
+    except Exception:
+        return {}
+_rtsp.RtspSession.info = _safe_info
+
+
+def _lenient_int(x=0, *a):
+    """The same receivers send a non-numeric RTSP session id ("DEADBEEF"); pyatv only sends it back, so keep it as is."""
+    try:
+        return int(x, *a)
+    except (TypeError, ValueError):
+        return x
+from pyatv.protocols.raop.protocols import airplayv1 as _ap1
+_ap1.int = _lenient_int
+
 LATENCY = 2.0        # the receiver's buffer: the sound starts about this much after the first packets
 # The receiver sends timing and resend requests back to us over UDP: fixed ports (a pair per device, from 6000) so the
 # firewall can let them in (ufw allow from <LAN> to any port 6000:6031 proto udp).
@@ -62,11 +86,22 @@ class AirPlay(O.PipeDevice):
 
     async def run(self, t, at, gen):
         proc = None
+        tmp = None
         try:
             atv = await self.connect()
             await atv.audio.set_volume(self.vol)
-            proc = self.proc = await asyncio.create_subprocess_exec(*O.ffmpeg_args(t, at, 'wav'), stdout=asyncio.subprocess.PIPE,
-                                                                    stderr=asyncio.subprocess.DEVNULL)
+            # pyatv cannot read a piped stream (its tag reader and decoder need a seekable file): ffmpeg writes the song
+            # from the position into a temporary WAV first (a few seconds), pyatv plays that file
+            tmp = '/tmp/%s-%d.wav' % (self.id, gen)
+            args = O.ffmpeg_args(t, at, 'wav', out=tmp)
+            args.insert(1, '-y')
+            proc = self.proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.DEVNULL,
+                                                                    stderr=asyncio.subprocess.PIPE)
+            _, err = await proc.communicate()
+            if proc.returncode != 0:
+                raise RuntimeError('ffmpeg: ' + (err.decode('utf-8', 'replace').strip().splitlines() or ['failed'])[-1])
+            if gen != self.gen:
+                return
             art = None
             cf = O.cover_file(t)
             if cf:
@@ -75,7 +110,7 @@ class AirPlay(O.PipeDevice):
             meta = MediaMetadata(title=t['title'], artist=t['artist'], album=O.lib.clean_album(t['album']), artwork=art,
                                  duration=float(t['dur'] or 0) or None)
             O.LOOP.call_later(LATENCY, lambda: gen == self.gen and self.state == 'load' and self.playing(at))
-            await atv.stream.stream_file(proc.stdout, metadata=meta)
+            await atv.stream.stream_file(tmp, metadata=meta)
             if gen == self.gen:
                 self.finished(gen)
         except asyncio.CancelledError:
@@ -88,6 +123,11 @@ class AirPlay(O.PipeDevice):
         finally:
             if proc and proc.returncode is None:
                 proc.kill()
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
 
     async def _volume(self, v):
         if self.atv:
@@ -132,4 +172,10 @@ def _gone(did):
 
 
 async def start():
+    for f in os.listdir('/tmp'):              # songs left by a previous run
+        if f.startswith('ap-') and f.endswith('.wav'):
+            try:
+                os.unlink(os.path.join('/tmp', f))
+            except OSError:
+                pass
     ServiceBrowser(out_cast.zc(), '_raop._tcp.local.', Listener())
