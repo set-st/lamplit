@@ -27,7 +27,14 @@ class Squeeze(O.Device):
         self.queued = None          # (index, gen) sent ahead for gapless playback
         self.started = False        # the current stream started playing (STMs seen)
         self.base = 0.0             # where the current stream started in the track
+        self.ip = ''
         self.named = False          # the player told its name (else AirPlay's name of the same device is taken)
+
+    def where(self):
+        return self.ip
+
+    def model_name(self):
+        return self.model
 
     def send(self, op, payload=b''):
         if self.w is None or self.w.is_closing():
@@ -141,6 +148,7 @@ async def client(reader, writer):
                         O.spawn(dev.go(dev.pos, dev.at()))
                 else:
                     dev = O.DEVICES[did] = Squeeze(mac, name, writer, kv.get('ModelName') or kv.get('Model') or '')
+                dev.ip = peer[0]
                 O.log('squeeze: connected', name, mac, peer[0], caps[:160])
                 dev.send(b'aude', b'\x01\x01')
                 dev.send(b'audg', dev.audg(dev.vol))

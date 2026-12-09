@@ -267,7 +267,14 @@ class Device:
         return {'d': self.id, 'name': self.name, 'kind': self.kind, 'st': self.state, 'pos': self.pos, 'n': len(self.ids),
                 'id': t['id'] if t else '', 'at': round(self.at(), 1), 'dur': int(t['dur'] or 0) if t else 0,
                 'vol': self.vol, 'qv': self.qv, 'rep': self.rep, 'err': self.err,
-                'title': t['title'] if t else '', 'artist': t['artist'] if t else ''}
+                'title': t['title'] if t else '', 'artist': t['artist'] if t else '', 'addr': self.where(), 'alive': self.alive,
+                'model': self.model_name()}
+
+    def where(self):
+        return ''
+
+    def model_name(self):
+        return ''
 
     # drivers
     async def _play(self, t, at, gen):

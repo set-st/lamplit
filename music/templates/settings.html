@@ -13,6 +13,7 @@
 <p class="muted">{{ t('meta_src') }}</p>
 <p><button class="btn" name="meta" value="1">{{ t('rescan') }}</button></p></form>
 <div class="set" id="outset"><label>{{ t('outs_h') }}</label>
-<p class="muted">{{ t('outs_t')|e|format(m.ic('cast'), ('<b id="sqhost">%s</b>'|safe)|format(host)) }}</p></div>
+<p class="muted">{{ t('outs_t')|e|format(m.ic('cast'), ('<b id="sqhost">%s</b>'|safe)|format(host)) }}</p>
+<div id="outlist" data-t='{{ {'found': t('outs_found'), 'none': t('outs_none'), 'off': t('outs_off'), 'play': t('st_play'), 'pause': t('st_pause'), 'load': t('st_play'), 'gone': t('st_off'), 'cast': t('k_cast'), 'airplay': t('k_airplay'), 'squeeze': t('k_squeeze'), 'bt': t('k_bt')}|tojson }}'></div></div>
 <div class="set" id="btset"><label>{{ t('bt_h') }}</label><div id="btbox" data-t='{{ {'none': t('bt_none'), 'paired': t('bt_paired'), 'empty': t('bt_empty'), 'scan': t('bt_scan'), 'scanning': t('bt_scanning'), 'found': t('bt_found'), 'nofound': t('bt_nofound'), 'pair': t('bt_pair'), 'forget': t('bt_forget'), 'pairing': t('bt_pairing'), 'failed': t('bt_failed')}|tojson }}'><p class="muted">{{ t('loading') }}</p></div></div>
 {% endblock %}

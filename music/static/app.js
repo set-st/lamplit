@@ -217,6 +217,16 @@ document.addEventListener('click',function(e){
  var bio=closest(n,'bio');if(bio)setCls(bio,'open',!hasCls(bio,'open'))
 },false);
 
+/* Settings → playback devices: what music-out found in the network */
+function outsList(){var box=$('outlist');if(!box)return;var L={};try{L=JSON.parse(box.getAttribute('data-t'))}catch(e){}
+ xhr('GET',P+'api/out/devices',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
+  if(!r){box.innerHTML='<p class="muted">'+esc(L.off)+'</p>';return}var ds=r.devices||[];
+  if(!ds.length){box.innerHTML='<p class="muted">'+esc(L.none)+'</p>';return}
+  var h=['<p>'+esc(L.found)+'</p>'];
+  for(var i=0;i<ds.length;i++){var d=ds[i],st=d.alive===false?L.gone:(L[d.st]?L[d.st]+(d.title?': '+d.title:''):'');
+   h.push('<div class="dv">'+(I[d.kind]||'')+'<span>'+esc(d.name)+' <small>'+esc([L[d.kind]||d.kind,d.model,d.addr].filter(function(x){return x}).join(' · '))+'</small></span>'+(st?'<small class="st">'+esc(st)+'</small>':'')+'</div>')}
+  box.innerHTML=h.join('')})}
+
 /* Settings → Bluetooth speakers (music-out): the paired ones (forget), a 12 s search for new ones (pair) */
 function btInit(){var box=$('btbox');if(!box)return;var B={};try{B=JSON.parse(box.getAttribute('data-t'))}catch(e){}
  function row(d,act,label){return '<div class="dv"><span>'+esc(d.name)+' <small>'+esc(d.mac)+'</small></span><a href="#" class="btn" data-a="'+act+'" data-m="'+esc(d.mac)+'">'+esc(label)+'</a></div>'}
@@ -253,7 +263,7 @@ function nav(u,push,scroll){if(navX)navX.abort();
   if(push)history.pushState({y:0},'',u);
   var tabs=$('tabs').childNodes;for(var i=0;i<tabs.length;i++)if(tabs[i].getAttribute)setCls(tabs[i],'on',tabs[i].getAttribute('data-k')==r.n);
   var q=/[?&]q=([^&]*)/.exec(u);$('sf').q.value=q?decodeURIComponent(q[1].replace(/\+/g,' ')):'';
-  window.scrollTo(0,scroll||0);marks();menuOff();outsOff();btInit();if(TV)tvFirst()})}
+  window.scrollTo(0,scroll||0);marks();menuOff();outsOff();btInit();outsList();if(TV)tvFirst()})}
 window.addEventListener('popstate',function(e){npClose();nav(location.pathname+location.search,false,e.state&&e.state.y)});
 $('sf').addEventListener('submit',function(e){e.preventDefault();var v=$('sf').q.value.replace(/^\s+|\s+$/g,'');if(!v)return;
  if($('sf').q.blur)$('sf').q.blur();nav(P+'search?q='+encodeURIComponent(v),true)});
@@ -282,5 +292,5 @@ if(window.navigator.standalone)document.addEventListener('click',function(e){var
 /* start: the queue of the last visit, paused where it stopped (or the device it plays on) */
 if(OUT){show();devLine();startPoll()}
 else if(Q.list.length&&cur()){au.src=src(cur());au.preload='metadata';show()}else show();
-playing();btInit();
+playing();btInit();outsList();
 })();

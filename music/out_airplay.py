@@ -27,6 +27,12 @@ class AirPlay(O.PipeDevice):
         self.addr, self.port, self.props, self.sname = addr, port, props, sname
         self.atv = None
 
+    def where(self):
+        return self.addr
+
+    def model_name(self):
+        return self.props.get('am', '')
+
     async def connect(self):
         if self.atv is None:
             dev = conf.AppleTV(self.addr, self.name)

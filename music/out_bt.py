@@ -66,6 +66,9 @@ class BT(O.PipeDevice):
         self.mac = mac
         self.pcm = '/org/bluealsa/hci0/dev_%s/a2dpsrc/sink' % mac.replace(':', '_')
 
+    def where(self):
+        return self.mac
+
     async def ready(self):
         """Connects the device when needed and waits until bluealsa has its PCM."""
         if self.pcm in await sh('bluealsa-cli', 'list-pcms', timeout=5):

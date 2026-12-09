@@ -185,3 +185,8 @@ html.sa #nphd{padding-top:28px}   /* iOS home-screen app: the status bar is draw
 #btbox .dv small{color:#888;margin-left:6px}
 #btbox .dv .btn{margin-left:10px}
 #outs .ovol input{accent-color:#ff6d00}
+#outlist .dv,#btbox .dv{border-bottom:1px solid #222}
+#outlist .dv{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:8px 0}
+#outlist .dv svg{width:22px;height:22px;fill:#aaa;margin-right:12px;-webkit-flex-shrink:0;flex-shrink:0}
+#outlist .dv span{-webkit-flex:1;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#outlist .dv small{color:#888;margin-left:6px}#outlist .dv small.st{color:#ff9e40;white-space:nowrap}

@@ -34,6 +34,12 @@ class Cast(O.Device):
         self.mine = False        # the media on the device is ours (not something someone else cast)
         self.clock = threading.Lock()
 
+    def where(self):
+        return self.info.host
+
+    def model_name(self):
+        return self.info.model_name or ''
+
     # -- the connection (blocking: in a thread)
     def connect(self):
         with self.clock:
