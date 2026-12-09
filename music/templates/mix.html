@@ -1,0 +1,14 @@
+{# A mix (app.py p_mix): "Mix for me" (k=me) or the favourites mix (k=fav), shown as a list before playing; it stays a
+   day, "Refresh" makes a new one. #}
+{% extends 'base.html' %}
+{% block body %}{% import 'parts/m.html' as m %}
+<div class="hero al">
+ <div class="big mixart {{ k }}">{{ m.ic('heart' if k == 'fav' else 'lucky') }}</div>
+ <div class="info"><h1>{{ t('fav_mix' if k == 'fav' else 'lucky') }}</h1>
+  <p>{{ t('fav_mix_h' if k == 'fav' else 'lucky_h') }}</p>
+  <p class="muted">{{ tracks|length }} {{ t('n_songs') }}{% if total %} · {{ total|total }}{% endif %}</p>
+  <p class="acts">{% if tracks %}<a class="btn red" href="#" data-play="0">{{ m.ic('play') }}{{ t('play') }}</a><a class="btn" href="#" data-shuffle="1">{{ m.ic('shuffle') }}{{ t('shuffle') }}</a>{% endif %}<a class="btn" href="{{ P }}mix?k={{ k }}&amp;new=1">{{ m.ic('sync') }}{{ t('mix_new') }}</a></p>
+ </div>
+</div>
+{% if tracks %}{{ m.tracks(tracks, tj, covers) }}{% else %}<p class="empty">{{ t('fav_empty') }}</p>{% endif %}
+{% endblock %}

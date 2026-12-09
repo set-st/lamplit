@@ -103,6 +103,7 @@ def init():
     CREATE TABLE IF NOT EXISTS playlists(id TEXT PRIMARY KEY, cid TEXT, name TEXT, ts REAL);
     CREATE TABLE IF NOT EXISTS pl_items(pl TEXT, pos INTEGER, track_id TEXT);
     CREATE INDEX IF NOT EXISTS pli ON pl_items(pl, pos);
+    CREATE TABLE IF NOT EXISTS mixes(cid TEXT, k TEXT, ids TEXT, ts REAL, PRIMARY KEY(cid, k));
     CREATE TABLE IF NOT EXISTS likes(cid TEXT, track_id TEXT, ts REAL, PRIMARY KEY(cid, track_id));
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT, color TEXT, ord INTEGER);
     CREATE INDEX IF NOT EXISTS p_cid ON plays(cid, ts);

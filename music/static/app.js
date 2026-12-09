@@ -255,9 +255,7 @@ document.addEventListener('click',function(e){
   if(a.getAttribute('data-artist')){e.preventDefault();playList(api('artist='+a.getAttribute('data-artist')),a.getAttribute('data-shuffle')?null:0,!!a.getAttribute('data-shuffle'));return}
   if(a.getAttribute('data-genre')){e.preventDefault();playList(api('genre='+encodeURIComponent(a.getAttribute('data-genre'))),null,true);return}
   if(a.getAttribute('data-shuffle')){e.preventDefault();playList(firstList(),null,true);return}
-  if(a.getAttribute('data-mix')){e.preventDefault();playList(api('mix=1'),0);return}
   if(a.getAttribute('data-fav')){e.preventDefault();var sh=!!a.getAttribute('data-shuffle');playList(api('fav=1'),sh?null:0,sh);return}
-  if(a.getAttribute('data-favmix')){e.preventDefault();playList(api('favmix=1'),0);return}
   if(a.getAttribute('data-u')&&closest(a,'more')){e.preventDefault();more(a);return}
   if(a.getAttribute('data-meta')){e.preventDefault();findMeta(a);return}
   var h=a.getAttribute('href');

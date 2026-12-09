@@ -31,7 +31,8 @@ browser down to iOS 8 Safari, and a tab of the [Android app](android.md).
 Each profile has its own (as its plays):
 - **Favourites**: the heart in the player, in the now-playing view, on a song row (on hover; always on liked songs) or
   "Add to favourites" in a song's menu. Playlists → Favourite songs; the automatic playlists "Favourites" (on Home,
-  shuffled) and "Favourites mix" (the liked songs and other songs by the same artists).
+  shuffled) and "Favourites mix" (the liked songs and other songs by the same artists). Mixes open as a list first (Play, Shuffle,
+  Refresh); a mix stays the same for a day.
 - **Playlists**: made on the Playlists tab or with "Add to playlist" (a song's menu, an album page: the whole album).
   "Edit" renames or deletes a playlist, moves songs up and down, removes them.
 - **Statistics**: for a week, a month, a year or all time: plays, hours of music, different songs and artists, a chart

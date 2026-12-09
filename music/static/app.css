@@ -230,3 +230,7 @@ html.sa #nphd{padding-top:28px}   /* iOS home-screen app: the status bar is draw
 #menu small{color:#888;margin-left:6px}
 #toast{position:fixed;left:50%;bottom:90px;-webkit-transform:translateX(-50%);transform:translateX(-50%);background:#323232;color:#fff;padding:10px 18px;border-radius:8px;z-index:50;box-shadow:0 4px 14px rgba(0,0,0,.5);font-size:14px;max-width:90%}
 #toast.off{display:none}
+/* a mix's picture: the card's gradient with its icon */
+.hero .big.mixart{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;background:-webkit-linear-gradient(135deg,#ff6d00,#c2185b);background:linear-gradient(135deg,#ff6d00,#c2185b)}
+.hero .big.mixart.fav{background:-webkit-linear-gradient(135deg,#d81b60,#8e24aa);background:linear-gradient(135deg,#d81b60,#8e24aa)}
+.hero .big.mixart svg{width:45%;height:45%;fill:#fff}

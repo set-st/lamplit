@@ -2,7 +2,7 @@
 {% extends 'base.html' %}
 {% block body %}{% import 'parts/m.html' as m %}
 <div class="mixes"><a class="lucky fav" href="{{ P }}favorites">{{ m.ic('heart') }}<span><b>{{ t('fav_h') }}</b><span>{{ nfav }} {{ t('n_songs') }}</span></span></a>
-{%- if nfav %}<a class="lucky" href="#" data-favmix="1">{{ m.ic('lucky') }}<span><b>{{ t('fav_mix') }}</b><span>{{ t('fav_mix_h') }}</span></span></a>{% endif %}</div>
+{%- if nfav %}<a class="lucky" href="{{ P }}mix?k=fav">{{ m.ic('lucky') }}<span><b>{{ t('fav_mix') }}</b><span>{{ t('fav_mix_h') }}</span></span></a>{% endif %}</div>
 <h2>{{ t('pls_mine') }}</h2>
 <form class="set" method="post" action="{{ P }}api/pl"><input type="hidden" name="a" value="new"><input type="hidden" name="back" value="1">
 <input type="text" name="name" placeholder="{{ t('pl_new') }}" maxlength="80"> <button class="btn red">{{ t('pl_create') }}</button></form>

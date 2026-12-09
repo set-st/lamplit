@@ -252,6 +252,44 @@ def pl_post(f):
     return pid
 
 
+def me_mix(cid):
+    """Mix for me: 50 songs, half by the artists this profile plays most, the rest from the whole library."""
+    fav = lib.q('''SELECT t.artist_id, COUNT(*) c FROM plays p JOIN tracks t ON t.id=p.track_id WHERE p.cid=?
+                   GROUP BY t.artist_id ORDER BY c DESC LIMIT 15''', (cid,))
+    rows = []
+    if fav:
+        rows = lib.q('SELECT %s FROM tracks WHERE artist_id IN (%s) ORDER BY random() LIMIT 25'
+                     % (TRACK_COLS, ','.join('?' * len(fav))), [f['artist_id'] for f in fav])
+    have = {r['id'] for r in rows}
+    rows += [r for r in lib.q('SELECT %s FROM tracks ORDER BY random() LIMIT 60' % TRACK_COLS) if r['id'] not in have][:50 - len(rows)]
+    random.shuffle(rows)
+    return rows
+
+
+MIX_TTL = 86400
+
+
+def mix_rows(cid, k, fresh=False):
+    """A mix as a list that stays (a day, or until "Refresh"), so the page shows what will play."""
+    r = lib.q1('SELECT ids, ts FROM mixes WHERE cid=? AND k=?', (cid, k))
+    if r and not fresh and time.time() - r['ts'] < MIX_TTL:
+        ids = r['ids'].split(',') if r['ids'] else []
+        got = {x['id']: x for x in lib.q('SELECT %s FROM tracks WHERE id IN (%s)' % (TRACK_COLS, ','.join('?' * len(ids))), ids)} if ids else {}
+        rows = [got[i] for i in ids if i in got]
+        if rows:
+            return rows
+    rows = fav_mix(cid) if k == 'fav' else me_mix(cid)
+    lib.ex('INSERT OR REPLACE INTO mixes(cid, k, ids, ts) VALUES (?,?,?,?)', (cid, k, ','.join(x['id'] for x in rows), time.time()))
+    return rows
+
+
+def p_mix(h, s, qs):
+    k = 'fav' if qs.get('k') == 'fav' else 'me'
+    rows = mix_rows(REQ.cid, k, qs.get('new') == '1')
+    return page('mix.html', T(s, 'fav_mix' if k == 'fav' else 'lucky'), 'pls' if k == 'fav' else 'home', k=k, tracks=rows,
+                tj=tjson(rows), covers=covered({r['album_id'] for r in rows}), total=sum(int(r['dur'] or 0) for r in rows))
+
+
 PERIODS = (('week', 7), ('month', 30), ('year', 365), ('all', 0))
 
 
@@ -693,9 +731,9 @@ class H(BaseHTTPRequestHandler):
             raise R(303, b'', headers={'Location': P + 'who'})
         if p == 'settings/browse':
             self.html(p_browse(self, s, qs))
-        if p in ('albums', 'artists', 'songs', 'genres', 'search', 'settings', 'favorites', 'stats', 'playlists'):
+        if p in ('albums', 'artists', 'songs', 'genres', 'search', 'settings', 'favorites', 'stats', 'playlists', 'mix'):
             self.html({'albums': p_albums, 'artists': p_artists, 'songs': p_songs, 'genres': p_genres, 'search': p_search,
-                       'settings': p_settings, 'favorites': p_favorites, 'stats': p_stats, 'playlists': p_playlists}[p](self, s, qs))
+                       'settings': p_settings, 'favorites': p_favorites, 'stats': p_stats, 'playlists': p_playlists, 'mix': p_mix}[p](self, s, qs))
         m = re.match(r'^playlist/(\w{12})$', p)
         if m:
             self.html(p_playlist(self, s, m.group(1), qs))
@@ -766,18 +804,8 @@ class H(BaseHTTPRequestHandler):
             rows = pl_rows(qs['pl']) if my_pl(qs['pl']) else []
         elif qs.get('fav'):
             rows = liked_rows(REQ.cid)
-        elif qs.get('favmix'):
-            rows = fav_mix(REQ.cid)
         elif qs.get('mix'):
-            fav = lib.q('''SELECT t.artist_id, COUNT(*) c FROM plays p JOIN tracks t ON t.id=p.track_id WHERE p.cid=?
-                           GROUP BY t.artist_id ORDER BY c DESC LIMIT 15''', (REQ.cid,))
-            rows = []
-            if fav:
-                rows = lib.q('SELECT %s FROM tracks WHERE artist_id IN (%s) ORDER BY random() LIMIT 25'
-                             % (TRACK_COLS, ','.join('?' * len(fav))), [f['artist_id'] for f in fav])
-            have = {r['id'] for r in rows}
-            rows += [r for r in lib.q('SELECT %s FROM tracks ORDER BY random() LIMIT 60' % TRACK_COLS) if r['id'] not in have][:50 - len(rows)]
-            random.shuffle(rows)
+            rows = mix_rows(REQ.cid, 'fav' if qs.get('mix') == 'fav' else 'me')
         else:
             rows = []
         return tjson(rows)

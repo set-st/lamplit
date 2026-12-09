@@ -3,7 +3,7 @@
 {% block body %}{% import 'parts/m.html' as m %}
 <div class="hero gn"><div class="info"><h1>{{ t('fav_h') }}</h1>
  <p class="muted">{{ tracks|length }} {{ t('n_songs') }}{% if total %} · {{ total|total }}{% endif %}</p>
- {% if tracks %}<p class="acts"><a class="btn red" href="#" data-fav="1">{{ m.ic('play') }}{{ t('play') }}</a><a class="btn" href="#" data-fav="1" data-shuffle="1">{{ m.ic('shuffle') }}{{ t('shuffle') }}</a><a class="btn" href="#" data-favmix="1">{{ m.ic('lucky') }}{{ t('fav_mix') }}</a></p>{% endif %}
+ {% if tracks %}<p class="acts"><a class="btn red" href="#" data-fav="1">{{ m.ic('play') }}{{ t('play') }}</a><a class="btn" href="#" data-fav="1" data-shuffle="1">{{ m.ic('shuffle') }}{{ t('shuffle') }}</a><a class="btn" href="{{ P }}mix?k=fav">{{ m.ic('lucky') }}{{ t('fav_mix') }}</a></p>{% endif %}
 </div></div>
 {% if tracks %}{{ m.tracks(tracks, tj, covers) }}{% else %}<p class="empty">{{ t('fav_empty') }}</p>{% endif %}
 {% endblock %}
