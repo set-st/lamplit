@@ -100,7 +100,8 @@ fn http(path: &str) -> Option<(u16, u128)> {
 }
 
 fn checks() -> Vec<Check> {
-    let mut out: Vec<Check> = [("Library", "/books/"), ("Reader", "/"), ("Movies", "/movies/api/ping"), ("Tube", "/tube/")]
+    let mut out: Vec<Check> = [("Library", "/books/"), ("Reader", "/"), ("Movies", "/movies/api/ping"), ("Tube", "/tube/"),
+        ("Music", "/music/api/ping"), ("Music devices", "/music/api/out/devices")]
         .iter()
         .map(|(name, path)| match http(path) {
             Some((code, ms)) => Check { name: name.to_string(), ok: (200..400).contains(&code), detail: format!("{} · {} ms", code, ms) },
@@ -545,7 +546,7 @@ fn draw(f: &mut Frame, app: &mut App) {
         Popup::Help => {
             let text = vec![
                 "↑ ↓ / j k     choose a service",
-                "r / Enter     restart it (mounted code: enough after editing reader/, tube/, media/)",
+                "r / Enter     restart it (mounted code: enough after editing reader/, tube/, media/, music/)",
                 "u             start it          s   stop it (asks)",
                 "b             build its image again and recreate it (after a Dockerfile change; asks)",
                 "A             start all default services",

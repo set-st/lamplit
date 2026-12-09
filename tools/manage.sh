@@ -71,7 +71,8 @@ status_box() {
 
 # what the services answer through nginx (port 8080) and the VNC port
 CHECKS=("Library|http://127.0.0.1:8080/books/" "Reader|http://127.0.0.1:8080/" "Movies|http://127.0.0.1:8080/movies/api/ping"
-        "Tube|http://127.0.0.1:8080/tube/")
+        "Tube|http://127.0.0.1:8080/tube/" "Music|http://127.0.0.1:8080/music/api/ping"
+        "Music devices|http://127.0.0.1:8080/music/api/out/devices")
 checks_rows() {
   local c name url code t
   for c in "${CHECKS[@]}"; do
