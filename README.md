@@ -77,7 +77,7 @@ Everything runs with one command via Docker Compose on a home Linux server.
   the same pages, signed and built on GitHub Actions, updating itself from the server; tabs at the bottom open
   Movies, Music, Books and Tube (each can be turned off).
 
-**Music** (`/music/`): your music folder in the manner of Google Play Music ([how it works](docs/music.md))
+**Music** (`/music/`): your music folder in the manner of Google Play Music, played in the browser or on devices in the network: Google Cast, AirPlay, Squeezebox players, Bluetooth speakers ([how it works](docs/music.md))
 - home with "Mix for me", recently played and added, your artists; artists, albums, songs, genres, search;
 - a player that keeps playing while you browse, with a queue, shuffle, repeat and a now-playing view with synced lyrics;
 - tags and pictures from the files; missing covers and artist photos from Deezer, biographies from Wikipedia (via

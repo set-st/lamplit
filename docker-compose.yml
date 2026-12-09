@@ -42,6 +42,7 @@ services:
       - ./nginx/retry.html:/etc/nginx/static/__retry.html:ro
       - ./books:/srv/books:ro
       - ./export:/srv/export:ro
+      - ./music-data/out:/run/music-out        # music-out's unix socket
 
   # Renews the Let's Encrypt certificate of the https address (DNS check through Cloudflare); see tools/cert.sh
   certbot:
@@ -145,6 +146,26 @@ services:
       - ./shared:/shared:ro          # styles and templates shared by Movies, Music and Tube
       - ./music-data:/data
       # the music folder, only read; rslave: a network share mounted later appears too
+      - ${MUSIC_DIR:-/media/blackbox_music}:/music:ro,rslave
+
+  # Music on devices in the network: Google Cast, AirPlay, Squeezebox players (port 3483), Bluetooth (the host's adapter).
+  # Host network: mDNS discovery, AirPlay's UDP channels and the Squeezebox players connecting need it. nginx talks to it
+  # through a unix socket (music-data/out/out.sock, /music/api/out/); the devices fetch the audio through nginx (:8080).
+  music-out:
+    build:
+      context: ./music
+      dockerfile: Dockerfile.out
+    image: music-out:local
+    container_name: music-out
+    restart: unless-stopped
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW]   # Bluetooth (BlueZ inside the container)
+    environment:
+      - HTTP_PORT=${HTTP_PORT:-8080}
+    volumes:
+      - ./music:/app:ro
+      - ./music-data:/data
+      - ./music-data/bluetooth:/var/lib/bluetooth   # the pairings
       - ${MUSIC_DIR:-/media/blackbox_music}:/music:ro,rslave
 
   # Local movies and TV shows: http://<server>:8080/movies/

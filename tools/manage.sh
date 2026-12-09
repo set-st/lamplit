@@ -6,7 +6,7 @@
 #   tools/manage.sh status             services and page checks, once
 #   tools/manage.sh check              page checks only
 #   tools/manage.sh up      [svc…]     start (all default services when none given)
-#   tools/manage.sh restart  svc…      restart (code is mounted: enough after editing reader/, tube/, media/, music/)
+#   tools/manage.sh restart  svc…      restart (code is mounted: enough after editing reader/, tube/, media/, music/; music-out for music/out*)
 #   tools/manage.sh stop     svc…
 #   tools/manage.sh rebuild  svc…      build the image again and recreate the container (after a Dockerfile change)
 #   tools/manage.sh deploy             git pull and apply what changed (shows the plan, asks first; -y: don't ask)
@@ -134,6 +134,9 @@ do_deploy() {
       reader/Dockerfile) plan[reader]=rebuild ;;      reader/*) plan[reader]=${plan[reader]:-restart} ;;
       media/Dockerfile) plan[media]=rebuild ;;        media/*) plan[media]=${plan[media]:-restart} ;;
       tube/Dockerfile) plan[tube]=rebuild ;;          tube/*) plan[tube]=${plan[tube]:-restart} ;;
+      music/Dockerfile.out) plan[music-out]=rebuild ;;
+      music/out_*|music/outputs.py) plan[music-out]=${plan[music-out]:-restart} ;;
+      music/lib.py) plan[music]=${plan[music]:-restart}; plan[music-out]=${plan[music-out]:-restart} ;;
       music/Dockerfile) plan[music]=rebuild ;;        music/*) plan[music]=${plan[music]:-restart} ;;
       shared/*) for s in media music tube; do plan[$s]=${plan[$s]:-restart}; done ;;
       fb2c/Dockerfile) plan[fb2-converter]=rebuild ;; fb2c/*) plan[fb2-converter]=${plan[fb2-converter]:-restart} ;;

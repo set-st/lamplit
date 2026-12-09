@@ -158,3 +158,30 @@ h2 a:after{content:" ›";color:#888}
 /* sideways lists without visible scroll bars; a narrow header */
 .shelf,#tabs{scrollbar-width:none}
 .shelf::-webkit-scrollbar,#tabs::-webkit-scrollbar{display:none}
+html.sa #nphd{padding-top:28px}   /* iOS home-screen app: the status bar is drawn over the page */
+/* playing on a device in the network: the device instead of the artist in the bar, the button lit, the device list */
+#pdev,#npdev{display:none;font-style:normal;color:#ff9e40;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pdev svg,#npdev svg{width:15px;height:15px;fill:currentColor;vertical-align:-3px;margin-right:5px}
+#pdev span,#npdev span{display:inline;color:inherit;font-size:inherit}
+#pl.rem #pdev{display:block}#pl.rem #pnow>span{display:none}
+#np.rem #npdev{display:block;margin-top:6px}
+#outb.on,#npout.on{color:#ff6d00}
+#outs{position:fixed;z-index:40;background:#2c2c2c;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.6);padding:6px 0;width:300px;max-width:calc(100% - 16px);max-height:70%;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#outs.off{display:none}
+#outs .oh{margin:6px 16px 6px;color:#aaa;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+#outs .em{margin:8px 16px 10px;color:#888;font-size:14px}
+#outs a{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:9px 16px;color:#eee}
+#outs a:hover,#outs a:focus{background:#3a3a3a}
+#outs a svg{width:24px;height:24px;fill:currentColor;-webkit-flex-shrink:0;flex-shrink:0;margin-right:14px;color:#aaa}
+#outs a span{min-width:0}#outs a b,#outs a i{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#outs a b{font-weight:500}#outs a i{font-style:normal;color:#999;font-size:12px;margin-top:1px}
+#outs a.on,#outs a.on svg{color:#ff6d00}
+#outs .ovol{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:8px 16px 6px;border-top:1px solid #3a3a3a;margin-top:4px}
+#outs .ovol svg{width:22px;height:22px;fill:#aaa;margin-right:12px;-webkit-flex-shrink:0;flex-shrink:0}
+#outs .ovol input{-webkit-flex:1;flex:1;width:100%}
+/* settings: Bluetooth */
+#btbox .dv{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:6px 0}
+#btbox .dv span{-webkit-flex:1;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#btbox .dv small{color:#888;margin-left:6px}
+#btbox .dv .btn{margin-left:10px}
+#outs .ovol input{accent-color:#ff6d00}

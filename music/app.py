@@ -288,7 +288,8 @@ def p_settings(h, s, qs):
     m = {'cov': lib.q1('SELECT COUNT(*) c FROM albums WHERE cover=1')['c'],
          'pic': lib.q1('SELECT COUNT(*) c FROM artists WHERE pic=1')['c'],
          'bio': lib.q1("SELECT COUNT(*) c FROM artists WHERE qid!=''")['c']}
-    return page('settings.html', T(s, 'settings'), 'settings', n=n, mt=m, scan=lib.STATE, langs=LANGS,
+    host = (h.headers.get('Host') or '').split(':')[0]
+    return page('settings.html', T(s, 'settings'), 'settings', n=n, mt=m, scan=lib.STATE, langs=LANGS, host=host,
                 lang_names={'uk': 'Українська', 'en': 'English', 'ru': 'Русский'})
 
 

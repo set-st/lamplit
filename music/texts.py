@@ -58,12 +58,13 @@ TEXT = {
     'meta_t': ('Обкладинки: %d з %d · фото виконавців: %d з %d · біографії знайдено для %d',
                'Covers: %d of %d · artist photos: %d of %d · biographies found for %d',
                'Обложки: %d из %d · фото исполнителей: %d из %d · биографии найдены для %d'),
-    'meta_src': ('Звідки: теги й картинки в папках; чого бракує — Deezer (фото й обкладинки), MusicBrainz і Вікіпедія '
-                 '(біографії), LRCLIB (тексти).',
-                 'Sources: tags and pictures in the folders; what is missing comes from Deezer (photos and covers), '
-                 'MusicBrainz and Wikipedia (biographies), LRCLIB (lyrics).',
-                 'Откуда: теги и картинки в папках; чего не хватает — Deezer (фото и обложки), MusicBrainz и Википедия '
-                 '(биографии), LRCLIB (тексты).'),
+    'meta_src': ('Звідки: теги й картинки в папках; чого бракує — MusicBrainz і Cover Art Archive (обкладинки, роки, '
+                 'жанри), Deezer (фото й решта обкладинок), Вікіпедія (біографії), LRCLIB (тексти).',
+                 'Sources: tags and pictures in the folders; what is missing comes from MusicBrainz and the Cover Art '
+                 'Archive (covers, years, genres), Deezer (photos and the other covers), Wikipedia (biographies), LRCLIB '
+                 '(lyrics).',
+                 'Откуда: теги и картинки в папках; чего не хватает — MusicBrainz и Cover Art Archive (обложки, годы, '
+                 'жанры), Deezer (фото и остальные обложки), Википедия (биографии), LRCLIB (тексты).'),
     'unknown': ('Невідомо', 'Unknown', 'Неизвестно'),
     'various': ('Різні виконавці', 'Various artists', 'Разные исполнители'),
     'prev': ('Попередня', 'Previous', 'Предыдущая'),
@@ -81,6 +82,54 @@ TEXT = {
     'save': ('Зберегти', 'Save', 'Сохранить'),
     'delete': ('Видалити', 'Delete', 'Удалить'),
     'done': ('Готово', 'Done', 'Готово'),
+    'out': ('Відтворювати на', 'Play on', 'Воспроизводить на'),
+    'this_dev': ('Цей пристрій', 'This device', 'Это устройство'),
+    'playing_on': ('Грає на: %s', 'Playing on: %s', 'Играет на: %s'),
+    'no_devs': ('Інших пристроїв у мережі не знайдено', 'No other devices found in the network',
+                'Других устройств в сети не найдено'),
+    'volume': ('Гучність', 'Volume', 'Громкость'),
+    'k_cast': ('Google Cast', 'Google Cast', 'Google Cast'),
+    'k_airplay': ('AirPlay', 'AirPlay', 'AirPlay'),
+    'k_squeeze': ('Squeezebox', 'Squeezebox', 'Squeezebox'),
+    'k_bt': ('Bluetooth', 'Bluetooth', 'Bluetooth'),
+    'outs_h': ('Пристрої відтворення', 'Playback devices', 'Устройства воспроизведения'),
+    'outs_t': ('Музику можна слухати не лише в браузері: кнопка %s у плеєрі показує пристрої в мережі. '
+               'Google Cast (Chromecast, Android TV) і AirPlay знаходяться самі. Squeezelite / Squeezelite-ESP32: '
+               'вкажіть у налаштуваннях плеєра сервер %s (порт 3483). Mac: Системні параметри → Загальні → AirDrop і '
+               'Handoff → «Дозволити AirPlay для»: «Усім у мережі».',
+               'Music can play elsewhere than the browser: the %s button in the player lists the devices in the network. '
+               'Google Cast (Chromecast, Android TV) and AirPlay are found by themselves. Squeezelite / Squeezelite-ESP32: '
+               'set the server to %s (port 3483) in the player\'s settings. Mac: System Settings → General → AirDrop & '
+               'Handoff → "Allow AirPlay for": "Anyone on the same network".',
+               'Музыку можно слушать не только в браузере: кнопка %s в плеере показывает устройства в сети. '
+               'Google Cast (Chromecast, Android TV) и AirPlay находятся сами. Squeezelite / Squeezelite-ESP32: '
+               'укажите в настройках плеера сервер %s (порт 3483). Mac: Системные настройки → Основные → AirDrop и '
+               'Handoff → «Разрешить AirPlay для»: «Всем в сети».'),
+    'e_error': ('помилка відтворення', 'playback error', 'ошибка воспроизведения'),
+    'e_nostart': ('пристрій не почав грати', 'the device did not start playing', 'устройство не начало играть'),
+    'e_refused': ('пристрій не пускає (Mac: «Дозволити AirPlay для» → «Усім у мережі»)',
+                  'the device refused (Mac: "Allow AirPlay for" → "Anyone on the same network")',
+                  'устройство не пускает (Mac: «Разрешить AirPlay для» → «Всем в сети»)'),
+    'e_noconn': ('не підключилася: увімкнена й поруч?', 'did not connect: is it on and nearby?',
+                 'не подключилась: включена и рядом?'),
+    'e_format': ('пристрій не відтворює цей файл', 'the device cannot play this file', 'устройство не воспроизводит этот файл'),
+    'bt_h': ('Bluetooth-колонки', 'Bluetooth speakers', 'Bluetooth-колонки'),
+    'bt_none': ('Адаптера Bluetooth на сервері немає або служба виводу не запущена.',
+                'The server has no Bluetooth adapter, or the output service is not running.',
+                'Адаптера Bluetooth на сервере нет или служба вывода не запущена.'),
+    'bt_paired': ('Підключені:', 'Paired:', 'Подключённые:'),
+    'bt_empty': ('Поки жодної.', 'None yet.', 'Пока ни одной.'),
+    'bt_scan': ('Знайти колонки', 'Find speakers', 'Найти колонки'),
+    'bt_scanning': ('Шукаю (12 с): увімкніть на колонці режим підключення…',
+                    'Searching (12 s): put the speaker into pairing mode…',
+                    'Ищу (12 с): включите на колонке режим подключения…'),
+    'bt_found': ('Знайдено:', 'Found:', 'Найдено:'),
+    'bt_nofound': ('Нічого не знайшлося. Колонка в режимі підключення?', 'Nothing found. Is the speaker in pairing mode?',
+                   'Ничего не нашлось. Колонка в режиме подключения?'),
+    'bt_pair': ('Підключити', 'Pair', 'Подключить'),
+    'bt_forget': ('Забути', 'Forget', 'Забыть'),
+    'bt_pairing': ('Підключаю…', 'Pairing…', 'Подключаю…'),
+    'bt_failed': ('Не вдалося', 'Failed', 'Не удалось'),
     'empty_lib': ('У медіатеці поки порожньо. Якщо сканування ще йде, зачекайте кілька хвилин.',
                   'The library is empty so far. If the scan is still running, wait a few minutes.',
                   'В медиатеке пока пусто. Если сканирование ещё идёт, подождите несколько минут.'),

@@ -9,7 +9,8 @@
 <link rel="apple-touch-icon" href="{{ P }}icon.png"><link rel="icon" href="{{ P }}icon.png">
 <title>{{ title }}</title>
 <link rel="stylesheet" href="{{ static('base.css') }}"><link rel="stylesheet" href="{{ static('app.css') }}">
-<script>try{if(/MediaLibApp\/\S+ \(tv\)/.test(navigator.userAgent))document.documentElement.className+=" tv"}catch(e){}</script>
+<script>try{if(/MediaLibApp\/\S+ \(tv\)/.test(navigator.userAgent))document.documentElement.className+=" tv";
+if(navigator.standalone)document.documentElement.className+=" sa"}catch(e){}</script>
 </head><body data-nav="{{ nav }}">
 {% import 'shared/ui.html' as ui %}
 {#- the header is shared with Movies and Tube (shared/ui.html) #}
@@ -22,25 +23,27 @@
  <div id="pbar"><i id="pbuf"></i><i id="ppos"></i></div>
  <div id="pin">
   <a id="pcov" href="#"><img alt=""></a>
-  <a id="pnow" href="#"><b></b><span></span></a>
+  <a id="pnow" href="#"><b></b><i id="pdev"></i><span></span></a>
   <span id="pbtn"><a id="prev" href="#" title="{{ t('prev') }}">{{ m.ic('prev') }}</a><a id="pp" href="#" title="{{ t('play') }}">{{ m.ic('play') }}{{ m.ic('pause') }}</a><a id="next" href="#" title="{{ t('next') }}">{{ m.ic('next') }}</a></span>
-  <span id="pext"><span id="ptime"></span><a id="shuf" href="#" title="{{ t('shuffle') }}">{{ m.ic('shuffle') }}</a><a id="rep" href="#" title="{{ t('repeat') }}">{{ m.ic('repeat') }}{{ m.ic('repeat1') }}</a><a id="qbtn" href="#" title="{{ t('queue') }}">{{ m.ic('queue') }}</a></span>
+  <span id="pext"><span id="ptime"></span><a id="shuf" href="#" title="{{ t('shuffle') }}">{{ m.ic('shuffle') }}</a><a id="rep" href="#" title="{{ t('repeat') }}">{{ m.ic('repeat') }}{{ m.ic('repeat1') }}</a><a id="outb" href="#" title="{{ t('out') }}">{{ m.ic('cast') }}</a><a id="qbtn" href="#" title="{{ t('queue') }}">{{ m.ic('queue') }}</a></span>
  </div>
 </div>
 <div id="np" class="off">
- <div id="nphd"><a id="npx" href="#" title="{{ t('close') }}">{{ m.ic('down') }}</a><span>{{ t('now') }}</span><a id="npq" href="#">{{ t('queue') }}</a><a id="npl" href="#">{{ t('lyrics') }}</a></div>
+ <div id="nphd"><a id="npx" href="#" title="{{ t('close') }}">{{ m.ic('down') }}</a><span>{{ t('now') }}</span><a id="npout" href="#" title="{{ t('out') }}">{{ m.ic('cast') }}</a><a id="npq" href="#">{{ t('queue') }}</a><a id="npl" href="#">{{ t('lyrics') }}</a></div>
  <div id="npbody">
   <div id="npart"><img alt=""></div>
   <div id="npside"><div id="nplyr"></div><div id="npqueue"></div></div>
  </div>
  <div id="npctl">
-  <div id="npt"><b></b><a id="npa" href="#"></a></div>
+  <div id="npt"><b></b><a id="npa" href="#"></a><div id="npdev"></div></div>
   <div id="npseek"><span id="npc">0:00</span><div id="npbar"><i></i><b></b></div><span id="npd">0:00</span></div>
   <div id="npbtn"><a id="npshuf" href="#">{{ m.ic('shuffle') }}</a><a id="npprev" href="#">{{ m.ic('prev') }}</a><a id="nppp" href="#">{{ m.ic('play') }}{{ m.ic('pause') }}</a><a id="npnext" href="#">{{ m.ic('next') }}</a><a id="nprep" href="#">{{ m.ic('repeat') }}{{ m.ic('repeat1') }}</a></div>
  </div>
 </div>
 <div id="menu" class="off"></div>
+<div id="outs" class="off"></div>
 <audio id="au" preload="auto"></audio>
-<script>window.D={P:"{{ P }}",U:"{{ uid }}",T:{{ {'play_next': t('play_next'), 'add_queue': t('add_queue'), 'go_album': t('go_album'), 'go_artist': t('go_artist'), 'queue_empty': t('queue_empty'), 'clear': t('clear'), 'no_lyrics': t('no_lyrics'), 'loading': t('loading'), 'play': t('play'), 'pause': t('pause')}|tojson }}};</script>
+<script>window.D={P:"{{ P }}",U:"{{ uid }}",T:{{ {'play_next': t('play_next'), 'add_queue': t('add_queue'), 'go_album': t('go_album'), 'go_artist': t('go_artist'), 'queue_empty': t('queue_empty'), 'clear': t('clear'), 'no_lyrics': t('no_lyrics'), 'loading': t('loading'), 'play': t('play'), 'pause': t('pause'), 'out': t('out'), 'this_dev': t('this_dev'), 'playing_on': t('playing_on'), 'no_devs': t('no_devs'), 'volume': t('volume'), 'cast': t('k_cast'), 'airplay': t('k_airplay'), 'squeeze': t('k_squeeze'), 'bt': t('k_bt'), 'e_error': t('e_error'), 'e_nostart': t('e_nostart'), 'e_refused': t('e_refused'), 'e_noconn': t('e_noconn'), 'e_format': t('e_format')}|tojson }},
+ I:{{ {'cast': m.ic('tv')|string, 'airplay': m.ic('airplay')|string, 'squeeze': m.ic('speaker')|string, 'bt': m.ic('bt')|string, 'this': m.ic('phone')|string, 'vol': m.ic('vol')|string}|tojson }}};</script>
 <script src="{{ static('app.js') }}"></script>
 </body></html>

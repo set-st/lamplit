@@ -1,0 +1,8 @@
+# music-out: plays the library on devices in the network (Google Cast, AirPlay, Squeezebox players, Bluetooth)
+FROM python:3.12-slim
+# ffmpeg decodes for AirPlay / Bluetooth / Squeezebox; BlueZ + bluez-alsa: Bluetooth speakers through the host's adapter
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg tini dbus bluez bluez-alsa-utils \
+      libasound2-plugin-bluez && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir pyatv==0.18.0 pychromecast==14.1.1 mutagen==1.47.0
+ENV PYTHONDONTWRITEBYTECODE=1
+CMD ["tini", "--", "sh", "/app/out_start.sh"]

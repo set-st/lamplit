@@ -51,6 +51,38 @@ None of them needs a key. A background worker goes through the missing covers, p
 (MusicBrainz at most one request a second) and retries failures after a week; biographies and lyrics are fetched
 when first shown and then kept in the database. Settings shows how far it got and can start it again.
 
+## Playing on devices in the network
+
+The cast button in the player (and in the now-playing view) lists where the music can play: this device, or a device
+in the home network. Picking a device moves the playback there (the queue, the song and the position, playing or
+paused); picking "This device" brings it back. The device keeps the queue on the server, so it plays on with every
+browser closed; any browser or the Android app can take control (a browser that picks a device which already plays
+takes over its queue). Plays count for the profile that started the queue.
+
+- **Google Cast** (Chromecast, Android TV / Google TV, Cast speakers and the speaker groups made in Google Home): found
+  by themselves. The device fetches the file itself and seeks in it; ALAC, WMA, APE go as MP3. The volume is the
+  device's own.
+- **AirPlay** (Mac, Apple TV, HomePod, AirPlay speakers, Squeezelite-ESP32 in AirPlay mode): found by themselves; the
+  server decodes the song and streams it. A Mac takes it only with System Settings → General → AirDrop & Handoff →
+  "Allow AirPlay for": "Anyone on the same network" (the default "Current user" turns us away).
+- **Squeezebox players** (Squeezelite, Squeezelite-ESP32, piCorePlayer): the server is a small Logitech Media Server
+  of its own (SlimProto, port 3483). A player finds it by a broadcast, or set its server to this server's address (in
+  Squeezelite-ESP32: the server setting / `-s <address>`). A player talks to one server at a time: if it is attached
+  to Music Assistant or LMS, point it here. Songs go as 16-bit FLAC, the next one is sent ahead (no gaps).
+- **Bluetooth** speakers and headphones, through the server's adapter: Settings → Bluetooth speakers → "Find
+  speakers" (put the speaker into pairing mode), then "Pair". BlueZ and bluez-alsa run inside the container, the
+  pairings are kept in `music-data/bluetooth`.
+
+Not yet: one song on several devices at once (in sync).
+
+How it is built: a separate service, `music-out` (`outputs.py` with the queue per device and the HTTP API,
+`out_cast.py` pychromecast, `out_airplay.py` pyatv, `out_squeeze.py` the SlimProto server, `out_bt.py` BlueZ). It runs
+on the host network (mDNS, AirPlay's UDP channels, port 3483, the Bluetooth adapter). nginx talks to it through a unix
+socket (`music-data/out/out.sock`, `/music/api/out/`); the devices fetch the audio through nginx as well
+(`/music/api/out/s/<track>`). The firewall has to let in, from the home network only: TCP and UDP 3483 (Squeezebox)
+and UDP 6000–6031 (AirPlay timing and resend requests), e.g.
+`ufw allow from 192.168.1.0/24 to any port 3483` and `ufw allow from 192.168.1.0/24 to any port 6000:6031 proto udp`.
+
 ## How it works
 
 - `lib.py`: SQLite (`music-data/music.db`), the scanner, albums and artists, covers. Albums are the tracks of one
@@ -70,4 +102,4 @@ when first shown and then kept in the database. Settings shows how far it got an
 
 `docker-compose.yml` mounts the music folder read-only: `MUSIC_DIR` in `.env` (default `/media/blackbox_music`).
 nginx passes `/music/` to the `music` service. `tools/manage.sh` / `./manage` restart it after a change in `music/`
-and rebuild it after a change of `music/Dockerfile`.
+and rebuild it after a change of `music/Dockerfile`; the same for `music-out` (`music/out*`, `music/Dockerfile.out`).
