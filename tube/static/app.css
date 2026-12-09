@@ -58,7 +58,6 @@ body.light{background:#fff;color:#0f0f0f}
 .plbox .card.row .dur{font-size:11px;padding:0 3px;right:3px;bottom:3px}
 .plbox .cur{background:#3a3a3a!important}.light .plbox .cur{background:#ddd!important}
 .card.row small,.card.row .t{overflow:hidden}
-h2{font-size:18px;margin:16px 12px 8px}
 h2 a.all{float:right;font-size:14px;font-weight:normal;color:#3ea6ff}
 .grid{padding:0 6px;font-size:0}
 .card{display:inline-block;vertical-align:top;width:25%;padding:6px;font-size:14px;position:relative}
@@ -148,8 +147,6 @@ select.btn{-webkit-appearance:none;padding-right:14px}
 .cm .r{margin-left:46px}
 .cm .rb{color:#3ea6ff;font-size:13px}
 .pin{font-size:12px;color:#aaa}
-form.set{padding:4px 12px}
-form.set label{display:block;margin:12px 0 4px;font-weight:600}
 textarea{width:100%;height:140px;font:13px monospace;background:#121212;color:inherit;border:1px solid #333;border-radius:8px;padding:8px}
 .light textarea{background:#fff;border-color:#ccc}
 input[type=text]{font-size:16px;padding:7px 10px;border-radius:8px;border:1px solid #444;background:#121212;color:inherit;-webkit-appearance:textfield}

@@ -141,12 +141,14 @@ services:
       - "8097"
     environment:
       - MUSIC_RESCAN_HOURS=${MUSIC_RESCAN_HOURS:-6}
+      - MUSIC_ROOT=${MUSIC_ROOT:-/host/blackbox_music}   # first start only; then Settings → Library folder
     volumes:
       - ./music:/app:ro
       - ./shared:/shared:ro          # styles and templates shared by Movies, Music and Tube
       - ./music-data:/data
-      # the music folder, only read; rslave: a network share mounted later appears too
-      - ${MUSIC_DIR:-/media/blackbox_music}:/music:ro,rslave
+      # the host folder in which the library folder is picked in Settings (/host inside, only read); rslave: network
+      # shares mounted later appear too. The choice is kept in music-data/config.json.
+      - ${MUSIC_HOST_DIR:-/media}:/host:ro,rslave
 
   # Music on devices in the network: Google Cast, AirPlay, Squeezebox players (port 3483), Bluetooth (the host's adapter).
   # Host network: mDNS discovery, AirPlay's UDP channels and the Squeezebox players connecting need it. nginx talks to it
@@ -162,11 +164,12 @@ services:
     cap_add: [NET_ADMIN, NET_RAW]   # Bluetooth (BlueZ inside the container)
     environment:
       - HTTP_PORT=${HTTP_PORT:-8080}
+      - MUSIC_ROOT=${MUSIC_ROOT:-/host/blackbox_music}
     volumes:
       - ./music:/app:ro
       - ./music-data:/data
       - ./music-data/bluetooth:/var/lib/bluetooth   # the pairings
-      - ${MUSIC_DIR:-/media/blackbox_music}:/music:ro,rslave
+      - ${MUSIC_HOST_DIR:-/media}:/host:ro,rslave     # as in music (the library folder is read from music-data/config.json)
 
   # Local movies and TV shows: http://<server>:8080/movies/
   media:

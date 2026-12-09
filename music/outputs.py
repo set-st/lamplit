@@ -86,7 +86,7 @@ def tjson(rows):
 
 
 def fpath(t):
-    return os.path.join(lib.ROOT, t['path'])
+    return lib.path_of(t['path'])
 
 
 def cover_file(t):

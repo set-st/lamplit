@@ -1,9 +1,45 @@
 """The music library: SQLite, the scanner (tags by mutagen, folder names when tags are missing) and album covers."""
-import hashlib, os, re, sqlite3, subprocess, threading, time
+import hashlib, json, os, re, sqlite3, subprocess, threading, time
 import mutagen
 
-ROOT = os.environ.get('MUSIC_ROOT', '/music')
 DATA = os.environ.get('DATA', '/data')
+HOST = os.environ.get('MUSIC_HOST', '/host')          # the host folder in which the library folder is picked (Settings)
+CONFIG = os.path.join(DATA, 'config.json')            # {"root": "/host/…"}: set in Settings, read by music and music-out
+_cfg = {'mtime': None, 'root': ''}
+
+
+def root():
+    """The library folder: Settings' choice, else MUSIC_ROOT (the first start). Track paths are kept relative to it, so
+    the same music in another place keeps its plays, covers and queues."""
+    try:
+        mt = os.path.getmtime(CONFIG)
+    except OSError:
+        mt = 0
+    if mt != _cfg['mtime']:
+        try:
+            with open(CONFIG) as f:
+                _cfg['root'] = json.load(f).get('root') or ''
+        except (OSError, ValueError):
+            _cfg['root'] = ''
+        _cfg['mtime'] = mt
+    return _cfg['root'] or os.environ.get('MUSIC_ROOT', '/host/blackbox_music')
+
+
+def set_root(path):
+    try:
+        with open(CONFIG) as f:
+            c = json.load(f)
+    except (OSError, ValueError):
+        c = {}
+    c['root'] = path
+    with open(CONFIG + '.tmp', 'w') as f:
+        json.dump(c, f)
+    os.replace(CONFIG + '.tmp', CONFIG)
+
+
+def path_of(rel):
+    return os.path.join(root(), rel)
+
 ART = os.path.join(DATA, 'art')
 CACHE = os.path.join(DATA, 'cache')
 AUDIO = ('.mp3', '.flac', '.m4a', '.mp4', '.aac', '.ogg', '.oga', '.opus', '.wav', '.wma', '.ape', '.wv')
@@ -13,7 +49,7 @@ RESCAN_HOURS = float(os.environ.get('MUSIC_RESCAN_HOURS', '6'))
 _db = threading.local()
 LOCK = threading.Lock()                 # writers
 ON_SCAN = []                            # called after a scan that changed something
-STATE = {'scanning': False, 'done': 0, 'total': 0, 'last': 0, 'changed': 0}
+STATE = {'scanning': False, 'done': 0, 'total': 0, 'last': 0, 'changed': 0, 'err': ''}
 
 
 def con():
@@ -322,10 +358,10 @@ def ensure_local_cover(al):
     dest = art_path('al', al['id'])
     rows = q('SELECT path FROM tracks WHERE album_id=? AND pic=1 ORDER BY disc, track LIMIT 1', (al['id'],))
     if rows:
-        data = embedded_picture(os.path.join(ROOT, rows[0]['path']))
+        data = embedded_picture(path_of(rows[0]['path']))
         if data and save_image(data, dest):
             return 'tag'
-    d = os.path.join(ROOT, al['dir'])
+    d = path_of(al['dir'])
     cands = [d]
     try:
         cands += [os.path.join(d, n) for n in sorted(os.listdir(d)) if os.path.isdir(os.path.join(d, n))
@@ -367,6 +403,12 @@ def scan():
 
 def _scan():
     files = []
+    ROOT = root()
+    if not os.path.isdir(ROOT):
+        print('music: the music folder %s is not there (not mounted?), nothing changed' % ROOT)
+        STATE['err'] = 'missing'
+        return
+    STATE['err'] = ''
     for d, dirs, fs in os.walk(ROOT):
         dirs[:] = sorted(x for x in dirs if not x.startswith('.') and x != '@eaDir')
         for f in fs:

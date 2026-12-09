@@ -105,6 +105,9 @@ pychromecast, `out_airplay.py` — pyatv, `out_squeeze.py` — сервер Slim
 
 ## Налаштування
 
-`docker-compose.yml` підключає папку з музикою лише для читання: `MUSIC_DIR` у `.env` (типово `/media/blackbox_music`).
+`docker-compose.yml` підключає папку хоста лише для читання як `/host` (`MUSIC_HOST_DIR` у `.env`, типово `/media`, як
+у Фільмах). Папка медіатеки в ній вибирається в Налаштування → Папка медіатеки (зберігається в
+`music-data/config.json`; перший запуск бере `MUSIC_ROOT`, типово `/host/blackbox_music`). Шляхи до пісень
+зберігаються відносно цієї папки, тож та сама музика в іншому місці зберігає прослуховування, обкладинки й черги.
 nginx передає `/music/` сервісу `music`. `tools/manage.sh` / `./manage` перезапускають його після змін у `music/` і
 перезбирають після зміни `music/Dockerfile`; так само `music-out` (`music/out*`, `music/Dockerfile.out`).

@@ -1,19 +1,27 @@
-{# Settings: language (a cookie), the library (counts, rescan), where metadata comes from and how far it got. #}
+{# Settings (app.py p_settings), laid out as in Movies (the styles are shared/static/base.css): language, the library
+   folder (picked in settings/browse), the library and its scan, metadata, playback devices, Bluetooth speakers. #}
 {% extends 'base.html' %}
-{% block body %}{% import 'parts/m.html' as m %}
-<h1>{{ t('settings') }}</h1>
-<form class="set" method="post" action="{{ P }}settings"><label>{{ t('lang') }}</label>
-<p class="chips">{% for l in langs %}<button name="lg" value="{{ l }}" class="{{ 'on' if l == lg else '' }}">{{ lang_names[l] }}</button>{% endfor %}</p></form>
+{% block body %}{% import 'parts/m.html' as m %}{% import 'shared/ui.html' as ui %}
+{% if msg %}<p class="pad" style="color:#ff9e40">{{ msg }}</p>{% endif %}
+{#- #}<form class="set" method="post" action="{{ P }}settings"><label>{{ t('lang') }}</label>{{ ui.sel('lg', langs, lg) }}<p><button class="btn red">{{ t('save') }}</button></p></form>
+{#- the library folder #}
+<div class="set"><label>{{ t('root_h') }}</label>
+{#- #}<div class="srow"><b>{{ root.name }}</b> <span class="muted">{{ root.path }}</span><br><small>
+{%- if root.ok %}{{ t('root_ok') }}{% else %}<span style="color:#f66">{{ t('root_down') }}</span>{% endif %} · {{ n.tracks }} {{ t('n_songs') }}</small></div>
+{#- #}<p><a class="btn red" href="{{ P }}settings/browse">{{ t('root_change') }}</a></p><p class="muted help">{{ t('root_help') }}</p></div>
+{#- the library and its scan #}
 <form class="set" method="post" action="{{ P }}settings"><label>{{ t('library') }}</label>
-<p>{{ t('stats')|format(n.artists, n.albums, n.tracks) }}</p>
-{% if scan.scanning %}<p class="muted" id="scanst">{{ t('scanning')|format(scan.done, scan.total) }}</p>{% endif %}
-<p><button class="btn" name="rescan" value="1">{{ t('rescan') }}</button></p></form>
+{#- #}<p>{{ t('stats')|format(n.artists, n.albums, n.tracks) }}<br><span class="muted">{{ t('last_scan') }}: {{ last }}
+{%- if scan.scanning %} · {{ t('scanning')|format(scan.done, scan.total) }}{% endif %}</span></p>
+{#- #}<p><button class="btn red" name="rescan" value="1">{{ t('rescan') }}</button></p><p class="muted help">{{ t('rescan_help') }}</p></form>
+{#- metadata from the internet #}
 <form class="set" method="post" action="{{ P }}settings"><label>{{ t('meta_h') }}</label>
-<p>{{ t('meta_t')|format(mt.cov, n.albums, mt.pic, n.artists, mt.bio) }}</p>
-<p class="muted">{{ t('meta_src') }}</p>
-<p><button class="btn" name="meta" value="1">{{ t('rescan') }}</button></p></form>
+{#- #}<p>{{ t('meta_t')|format(mt.cov, n.albums, mt.pic, n.artists, mt.bio) }}</p><p class="muted help">{{ t('meta_src') }}</p>
+{#- #}<p><button class="btn" name="meta" value="1">{{ t('rescan') }}</button></p></form>
+{#- playback devices in the network (music-out) #}
 <div class="set" id="outset"><label>{{ t('outs_h') }}</label>
-<p class="muted">{{ t('outs_t')|e|format(m.ic('cast'), ('<b id="sqhost">%s</b>'|safe)|format(host)) }}</p>
-<div id="outlist" data-t='{{ {'found': t('outs_found'), 'none': t('outs_none'), 'off': t('outs_off'), 'play': t('st_play'), 'pause': t('st_pause'), 'load': t('st_play'), 'gone': t('st_off'), 'cast': t('k_cast'), 'airplay': t('k_airplay'), 'squeeze': t('k_squeeze'), 'bt': t('k_bt')}|tojson }}'></div></div>
+{#- #}<div id="outlist" data-t='{{ {'found': t('outs_found'), 'none': t('outs_none'), 'off': t('outs_off'), 'play': t('st_play'), 'pause': t('st_pause'), 'load': t('st_play'), 'gone': t('st_off'), 'cast': t('k_cast'), 'airplay': t('k_airplay'), 'squeeze': t('k_squeeze'), 'bt': t('k_bt')}|tojson }}'><p class="muted">{{ t('loading') }}</p></div>
+{#- #}<p class="muted help">{{ t('outs_t')|e|format(m.ic('cast'), ('<b id="sqhost">%s</b>'|safe)|format(host)) }}</p></div>
+{#- Bluetooth speakers through the server's adapter #}
 <div class="set" id="btset"><label>{{ t('bt_h') }}</label><div id="btbox" data-t='{{ {'none': t('bt_none'), 'paired': t('bt_paired'), 'empty': t('bt_empty'), 'scan': t('bt_scan'), 'scanning': t('bt_scanning'), 'found': t('bt_found'), 'nofound': t('bt_nofound'), 'pair': t('bt_pair'), 'forget': t('bt_forget'), 'pairing': t('bt_pairing'), 'failed': t('bt_failed')}|tojson }}'><p class="muted">{{ t('loading') }}</p></div></div>
 {% endblock %}

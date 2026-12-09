@@ -27,7 +27,6 @@ html.sa #thp .bx{margin-top:46px}
 .pb{display:block;height:4px;background:#444;border-radius:2px;margin-top:5px;overflow:hidden}
 .pb i{display:block;height:4px;background:#3ea6ff}
 @media (max-width:420px){#actp{left:6px;right:6px;width:auto}}
-h2{font-size:18px;margin:16px 12px 8px}
 .crumbs{padding:12px 12px 0;font-size:14px;color:#aaa;white-space:normal}
 .crumbs a{color:#3ea6ff}.crumbs b{color:#f1f1f1;font-size:20px;display:block;margin-top:4px}
 .muted{color:#aaa}.pad{padding:8px 12px}
@@ -81,7 +80,6 @@ form.psrch span{display:block}
 .hrow .card{width:260px;white-space:normal}
 @media (max-width:640px){.hrow .card{width:200px}}
 .btn.red{background:#00897b;color:#fff}
-select.btn{-webkit-appearance:none;padding-right:14px;max-width:100%}
 #pw{position:relative;background:#000;width:100%}
 /* TV mode (the Android app on a TV, or ?tv=1): a visible focus for the remote, the player over the whole screen */
 .tv a:focus,.tv button:focus,.tv select:focus,.tv input:focus,.tv textarea:focus{outline:3px solid #fff;outline-offset:2px}
@@ -178,9 +176,3 @@ form.ed .row{display:-webkit-flex;display:flex}form.ed .row>div{-webkit-flex:1;f
 .info .fl a{color:#ddd}
 .info .fl .cv{color:#3ea6ff;font-weight:600}
 .nav2{margin-top:6px}
-form.set{padding:8px 12px;max-width:640px}
-form.set label{display:block;margin:14px 0 6px;color:#aaa;font-size:14px}
-.srow{padding:8px 0;border-bottom:1px solid #272727}.srow small{color:#aaa}.srow form{margin-left:6px}
-.lrow{display:block;padding:9px 4px;border-bottom:1px solid #272727;font-size:15px;word-wrap:break-word}
-textarea{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:14px;font-family:inherit}
-div.set{padding:8px 12px;max-width:640px}div.set label{display:block;margin:14px 0 6px;color:#aaa;font-size:14px}

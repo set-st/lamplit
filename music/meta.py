@@ -192,7 +192,7 @@ def lyrics(tid):
     if not t:
         return {'synced': '', 'plain': ''}
     synced, plain, src = '', '', ''
-    base = os.path.splitext(os.path.join(lib.ROOT, t['path']))[0]
+    base = os.path.splitext(lib.path_of(t['path']))[0]
     for ext in ('.lrc', '.LRC', '.txt'):
         try:
             with open(base + ext, 'rb') as f:

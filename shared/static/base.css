@@ -55,5 +55,17 @@ html.sa #hd{padding-top:26px}
 .tabs a.on{background:#f1f1f1;color:#0f0f0f}
 .chips a{display:inline-block;padding:5px 12px;border-radius:16px;background:#272727;margin:3px 4px 3px 0;font-size:13.5px;line-height:1.35}
 .btn{display:inline-block;padding:8px 14px;border-radius:18px;background:#272727;border:0;color:inherit;font-size:14px;font-family:inherit;margin:3px 4px 3px 0;vertical-align:middle;cursor:pointer}
+select.btn{-webkit-appearance:none;appearance:none;padding-right:14px;max-width:100%}
 button[disabled]{opacity:.4}
 input[type=text],input[type=number]{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:15px;-webkit-appearance:none}
+h2{font-size:18px;margin:16px 12px 8px}
+/* settings pages (as in Movies): sections with a small grey caption, rows of folders/devices, the folder picker */
+form.set,div.set{padding:8px 12px;max-width:640px}
+form.set label,div.set label{display:block;margin:14px 0 6px;color:#aaa;font-size:14px;font-weight:normal}
+.set .help{font-size:13px;margin:6px 0}
+.srow{padding:8px 0;border-bottom:1px solid #272727}.srow small{color:#aaa}.srow form{margin-left:6px}
+.lrow{display:block;padding:9px 4px;border-bottom:1px solid #272727;font-size:15px;word-wrap:break-word}
+.crumbs{padding:12px 12px 0;font-size:14px;color:#aaa;white-space:normal}
+.crumbs b{color:#f1f1f1;font-size:20px;display:block;margin-top:4px}
+.muted{color:#aaa}.pad{padding:8px 12px}
+textarea{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:14px;font-family:inherit}

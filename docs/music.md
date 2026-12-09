@@ -102,6 +102,9 @@ and UDP 6000–6031 (AirPlay timing and resend requests), e.g.
 
 ## Setup
 
-`docker-compose.yml` mounts the music folder read-only: `MUSIC_DIR` in `.env` (default `/media/blackbox_music`).
+`docker-compose.yml` mounts a host folder read-only as `/host` (`MUSIC_HOST_DIR` in `.env`, default `/media`, as in
+Movies). The library folder inside it is picked in Settings → Library folder (kept in `music-data/config.json`; the
+first start takes `MUSIC_ROOT`, default `/host/blackbox_music`). Song paths are kept relative to that folder, so the
+same music in another place keeps its plays, covers and queues.
 nginx passes `/music/` to the `music` service. `tools/manage.sh` / `./manage` restart it after a change in `music/`
 and rebuild it after a change of `music/Dockerfile`; the same for `music-out` (`music/out*`, `music/Dockerfile.out`).

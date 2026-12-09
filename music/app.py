@@ -283,14 +283,57 @@ def p_search(h, s, qs):
     return page('search.html', qv or T(s, 'search'), '', **ctx)
 
 
+def ago(s, ts):
+    """'5 min ago' in the interface language."""
+    d = max(0, time.time() - ts)
+    if d < 90:
+        return T(s, 'just_now')
+    for sec, key in ((86400, 'ago_d'), (3600, 'ago_h'), (60, 'ago_m')):
+        if d >= sec:
+            return T(s, key) % int(d // sec)
+
+
 def p_settings(h, s, qs):
+    """Settings, laid out as in Movies: language, the library folder, the library, metadata, playback devices,
+    Bluetooth speakers."""
     n = {k: lib.q1('SELECT COUNT(*) c FROM %s' % k)['c'] for k in ('artists', 'albums', 'tracks')}
     m = {'cov': lib.q1('SELECT COUNT(*) c FROM albums WHERE cover=1')['c'],
          'pic': lib.q1('SELECT COUNT(*) c FROM artists WHERE pic=1')['c'],
          'bio': lib.q1("SELECT COUNT(*) c FROM artists WHERE qid!=''")['c']}
     host = (h.headers.get('Host') or '').split(':')[0]
-    return page('settings.html', T(s, 'settings'), 'settings', n=n, mt=m, scan=lib.STATE, langs=LANGS, host=host,
-                lang_names={'uk': 'Українська', 'en': 'English', 'ru': 'Русский'})
+    r = lib.root()
+    st = lib.STATE
+    return page('settings.html', T(s, 'settings'), 'settings', n=n, mt=m, scan=st, host=host, msg=qs.get('msg', ''),
+                langs=(('uk', 'Українська'), ('en', 'English'), ('ru', 'Русский')),
+                root={'path': r, 'name': os.path.basename(r.rstrip('/')) or r, 'ok': os.path.isdir(r)},
+                last=ago(s, st['last']) if st['last'] else '—')
+
+
+def inside(path, base):
+    rp = os.path.realpath(path)
+    return rp == base or rp.startswith(base.rstrip('/') + '/')
+
+
+def natkey(x):
+    return [int(p) if p.isdigit() else p.casefold() for p in re.split(r'(\d+)', x)]
+
+
+def p_browse(h, s, qs):
+    """The folder picker for the library folder (as in Movies), inside the host folder."""
+    base = os.path.realpath(lib.HOST)
+    cur = qs.get('p') or lib.root()
+    if not inside(cur, base) or not os.path.isdir(cur):
+        cur = base
+    cur = os.path.realpath(cur)
+    try:
+        subs = sorted((x for x in os.listdir(cur) if not x.startswith('.') and x != '@eaDir' and os.path.isdir(os.path.join(cur, x))),
+                      key=natkey)
+    except OSError:
+        subs = []
+    up = os.path.dirname(cur) if cur != base else ''
+    q = urllib.parse.quote
+    return page('browse.html', T(s, 'root_pick'), 'settings', cur=cur, up=q(up) if up else '', base={'path': base, 'q': q(base)},
+                subs=[{'name': x, 'q': q(os.path.join(cur, x))} for x in subs])
 
 
 # ---------------------------------------------------------------- audio
@@ -308,7 +351,7 @@ def transcoded(t):
         lk = _tc_locks.setdefault(t['id'], threading.Lock())
     with lk:
         if not os.path.exists(out):
-            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', os.path.join(lib.ROOT, t['path']), '-map', '0:a:0',
+            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', lib.path_of(t['path']), '-map', '0:a:0',
                             '-codec:a', 'libmp3lame', '-q:a', '2', '-map_metadata', '-1', out + '.tmp.mp3'],
                            capture_output=True, timeout=600)
             if os.path.exists(out + '.tmp.mp3'):
@@ -444,6 +487,8 @@ class H(BaseHTTPRequestHandler):
             if lib.q1('SELECT 1 FROM users WHERE id=?', (uid,)):
                 raise R(303, b'', headers={'Location': P, 'Set-Cookie': 'mp=%s; Path=%s; Max-Age=315360000; SameSite=Lax' % (uid, P)})
             raise R(303, b'', headers={'Location': P + 'who'})
+        if p == 'settings/browse':
+            self.html(p_browse(self, s, qs))
         if p in ('albums', 'artists', 'songs', 'genres', 'search', 'settings'):
             self.html({'albums': p_albums, 'artists': p_artists, 'songs': p_songs, 'genres': p_genres, 'search': p_search,
                        'settings': p_settings}[p](self, s, qs))
@@ -467,7 +512,7 @@ class H(BaseHTTPRequestHandler):
             t = lib.q1('SELECT * FROM tracks WHERE id=?', (m.group(1),))
             if not t:
                 raise R(404, b'')
-            fp = os.path.join(lib.ROOT, t['path'])
+            fp = lib.path_of(t['path'])
             ext = os.path.splitext(fp)[1].lower()
             if qs.get('mp3') or ext not in MIME or t['codec'] == 'alac':
                 fp = transcoded(t)
@@ -553,6 +598,12 @@ class H(BaseHTTPRequestHandler):
                 hdr['Set-Cookie'] = 'mu=lg-%s; Path=%s; Max-Age=315360000; SameSite=Lax' % (f['lg'], P)
             if f.get('rescan'):
                 threading.Thread(target=lib.scan, daemon=True).start()
+            if f.get('root'):
+                path = os.path.realpath(f['root'])
+                if inside(path, os.path.realpath(lib.HOST)) and os.path.isdir(path):
+                    lib.set_root(path)
+                    threading.Thread(target=lib.scan, daemon=True).start()
+                    hdr['Location'] = P + 'settings?msg=' + urllib.parse.quote(T(REQ.s, 'root_set'))
             if f.get('meta'):
                 lib.ex('UPDATE albums SET cover_try=0 WHERE cover=0')
                 lib.ex('UPDATE artists SET pic_try=0 WHERE pic=0')

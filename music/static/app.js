@@ -231,20 +231,20 @@ function outsList(){var box=$('outlist');if(!box)return;var L={};try{L=JSON.pars
  xhr('GET',P+'api/out/devices',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
   if(!r){box.innerHTML='<p class="muted">'+esc(L.off)+'</p>';return}var ds=r.devices||[];
   if(!ds.length){box.innerHTML='<p class="muted">'+esc(L.none)+'</p>';return}
-  var h=['<p>'+esc(L.found)+'</p>'];
+  var h=[];
   for(var i=0;i<ds.length;i++){var d=ds[i],st=d.alive===false?L.gone:(L[d.st]?L[d.st]+(d.title?': '+d.title:''):'');
-   h.push('<div class="dv">'+(I[d.kind]||'')+'<span>'+esc(d.name)+' <small>'+esc([L[d.kind]||d.kind,d.model,d.addr].filter(function(x){return x}).join(' · '))+'</small></span>'+(st?'<small class="st">'+esc(st)+'</small>':'')+'</div>')}
+   h.push('<div class="srow">'+(I[d.kind]||'')+'<b>'+esc(d.name)+'</b> <span class="muted">'+esc(d.addr||'')+'</span><br><small>'+esc([L[d.kind]||d.kind,d.model].filter(function(x){return x}).join(' · '))+(st?' · <span class="st">'+esc(st)+'</span>':'')+'</small></div>')}
   box.innerHTML=h.join('')})}
 
 /* Settings → Bluetooth speakers (music-out): the paired ones (forget), a 12 s search for new ones (pair) */
 function btInit(){var box=$('btbox');if(!box)return;var B={};try{B=JSON.parse(box.getAttribute('data-t'))}catch(e){}
- function row(d,act,label){return '<div class="dv"><span>'+esc(d.name)+' <small>'+esc(d.mac)+'</small></span><a href="#" class="btn" data-a="'+act+'" data-m="'+esc(d.mac)+'">'+esc(label)+'</a></div>'}
+ function row(d,act,label){return '<div class="srow">'+I.bt+'<b>'+esc(d.name)+'</b> <span class="muted">'+esc(d.mac)+'</span> <a href="#" class="btn" data-a="'+act+'" data-m="'+esc(d.mac)+'">'+esc(label)+'</a></div>'}
  function list(extra){xhr('GET',P+'api/out/bt/list',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
   if(!r||!r.adapter){box.innerHTML='<p class="muted">'+esc(B.none)+'</p>';return}
   if(r.host&&$('sqhost'))$('sqhost').innerHTML=esc(r.host);
-  var h=['<p>'+esc(B.paired)+'</p>'];for(var i=0;i<r.paired.length;i++)h.push(row(r.paired[i],'forget',B.forget));
+  var h=[];for(var i=0;i<r.paired.length;i++)h.push(row(r.paired[i],'forget',B.forget));
   if(!r.paired.length)h.push('<p class="muted">'+esc(B.empty)+'</p>');
-  box.innerHTML=h.join('')+'<div id="btfound">'+(extra||'')+'</div><p><a href="#" class="btn" data-a="scan">'+esc(B.scan)+'</a></p>'})}
+  box.innerHTML=h.join('')+'<div id="btfound">'+(extra||'')+'</div><p><a href="#" class="btn red" data-a="scan">'+esc(B.scan)+'</a></p>'})}
  box.onclick=function(e){var a=e.target;while(a&&a!=box&&a.nodeName!='A')a=a.parentNode;if(!a||a==box)return;e.preventDefault();
   var act=a.getAttribute('data-a'),m=a.getAttribute('data-m');if(a.getAttribute('data-busy'))return;a.setAttribute('data-busy','1');
   if(act=='scan'){a.innerHTML=esc(B.scanning);xhr('GET',P+'api/out/bt/scan',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
