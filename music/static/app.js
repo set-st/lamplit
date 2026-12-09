@@ -285,8 +285,15 @@ function outsList(){var box=$('outlist');if(!box)return;var L={};try{L=JSON.pars
   if(!ds.length){box.innerHTML='<p class="muted">'+esc(L.none)+'</p>';return}
   var h=[];
   for(var i=0;i<ds.length;i++){var d=ds[i],st=d.alive===false?L.gone:(L[d.st]?L[d.st]+(d.title?': '+d.title:''):'');
-   h.push('<div class="srow">'+(I[d.kind]||'')+'<b>'+esc(d.name)+'</b> <span class="muted">'+esc(d.addr||'')+'</span><br><small>'+esc([L[d.kind]||d.kind,d.model].filter(function(x){return x}).join(' · '))+(st?' · <span class="st">'+esc(st)+'</span>':'')+'</small></div>')}
-  box.innerHTML=h.join('')})}
+   var q='';
+   if(d.brs){q='<select class="btn obr" data-d="'+esc(d.d)+'"><option value="0">'+esc(d.kind=='squeeze'?L.q_flac:L.q_orig)+'</option>';
+    for(var j=0;j<BRS.length;j++)q+='<option value="'+BRS[j]+'"'+(d.br==BRS[j]?' selected':'')+'>MP3 '+BRS[j]+' kbps</option>';q+='</select>'}
+   else q='<span class="muted">'+esc(d.kind=='airplay'?L.q_ap:L.q_bt)+'</span>';
+   h.push('<div class="srow">'+(I[d.kind]||'')+'<b>'+esc(d.name)+'</b> <span class="muted">'+esc(d.addr||'')+'</span><br><small>'+esc([L[d.kind]||d.kind,d.model].filter(function(x){return x}).join(' · '))+(st?' · <span class="st">'+esc(st)+'</span>':'')+'</small>'+
+    '<div class="oq"><small>'+esc(L.q_h)+':</small> '+q+'</div></div>')}
+  box.innerHTML=h.join('');
+  var sels=box.querySelectorAll('select.obr');for(var k=0;k<sels.length;k++)sels[k].onchange=function(){xhr('POST',P+'api/out/cmd','d='+encodeURIComponent(this.getAttribute('data-d'))+'&c=br&v='+this.value,function(){})}})}
+var BRS=[320,256,192,128,96];
 
 /* Settings → Bluetooth speakers (music-out): the paired ones (forget), a 12 s search for new ones (pair) */
 function btInit(){var box=$('btbox');if(!box)return;var B={};try{B=JSON.parse(box.getAttribute('data-t'))}catch(e){}
@@ -334,6 +341,14 @@ document.addEventListener('click',function(e){var a=e.target;while(a&&a!=documen
   xhr('POST',P+'api/radio','a=addall&d='+encodeURIComponent('['+a.getAttribute('data-d')+']'),function(){nav(P+'radio',true)})}},true);
 document.addEventListener('submit',function(e){var f=e.target;if(!f.className||f.className.indexOf('rcat')<0)return;e.preventDefault();
  nav(f.getAttribute('action')+'?q='+encodeURIComponent(f.q.value)+'&cc='+encodeURIComponent(f.cc.value)+'&tag='+encodeURIComponent(f.tag.value),true)},false);
+
+/* a playlist's cover (Edit): automatic, an album's, or a picture of one's own (sent as it is) */
+document.addEventListener('click',function(e){var a=e.target;while(a&&a!=document&&!(a.getAttribute&&a.getAttribute('data-plcov')!=null))a=a.parentNode;
+ if(!a||a==document)return;e.preventDefault();e.stopPropagation();
+ xhr('POST',P+'api/pl','a=cover&pl='+a.getAttribute('data-pl')+'&album='+a.getAttribute('data-plcov'),function(){nav(location.pathname+location.search,false,window.pageYOffset)})},true);
+document.addEventListener('change',function(e){var f=e.target;if(!f.getAttribute||!f.getAttribute('data-plup')||!f.files||!f.files[0])return;
+ var x=new XMLHttpRequest();x.open('POST',P+'api/plcover?pl='+f.getAttribute('data-plup'),true);
+ x.onreadystatechange=function(){if(x.readyState==4)nav(location.pathname+location.search,false,window.pageYOffset)};x.send(f.files[0])},false);
 
 /* "Show more": the next cards or rows */
 function more(a){if(a.getAttribute('data-busy'))return;a.setAttribute('data-busy','1');var p=a.parentNode,txt=a.innerHTML;a.innerHTML='…';

@@ -58,11 +58,12 @@
 
 {# a playlist's card: a mosaic of up to four covers #}
 {% macro pl_card(p) -%}
-<div class="card pl"><a class="th" href="{{ P }}playlist/{{ p.id }}">{{ mosaic(p.covers, p.id) }}<span class="pa" data-pl="{{ p.id }}">{{ ic('play') }}</span></a>
+<div class="card pl"><a class="th" href="{{ P }}playlist/{{ p.id }}">{{ mosaic(p.covers, p.id, p.own) }}<span class="pa" data-pl="{{ p.id }}">{{ ic('play') }}</span></a>
 <a class="nm" href="{{ P }}playlist/{{ p.id }}">{{ p.name }}</a><span class="sub">{{ p.n }} {{ t('n_songs') }}</span></div>
 {%- endmacro %}
-{% macro mosaic(covers, id) -%}
-{% if covers|length >= 4 %}<span class="mos">{% for c in covers[:4] %}<img src="{{ P }}art/al/{{ c }}_s.jpg" alt="">{% endfor %}</span>
+{% macro mosaic(covers, id, own=False) -%}
+{% if own %}<img src="{{ P }}art/pl/{{ id }}.jpg?{{ range(100000)|random }}" alt="">
+{%- elif covers|length >= 4 %}<span class="mos">{% for c in covers[:4] %}<img src="{{ P }}art/al/{{ c }}_s.jpg" alt="">{% endfor %}</span>
 {%- elif covers %}<img src="{{ P }}art/al/{{ covers[0] }}.jpg" alt="">
 {%- else %}<span class="ph h{{ (id[:2]|int(0, 16)) % 6 }}">{{ ic('plist') }}</span>{% endif %}
 {%- endmacro %}

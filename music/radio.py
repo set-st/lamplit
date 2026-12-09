@@ -179,10 +179,10 @@ def open_upstream(st):
     return x, ct
 
 
-def ffmpeg_mp3(st):
+def ffmpeg_mp3(st, kbps=192):
     return subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-reconnect', '1', '-reconnect_streamed', '1',
                              '-reconnect_delay_max', '5', '-user_agent', UA, '-i', resolve(st['url']), '-vn',
-                             '-c:a', 'libmp3lame', '-b:a', '192k', '-f', 'mp3', '-'],
+                             '-c:a', 'libmp3lame', '-b:a', '%dk' % kbps, '-f', 'mp3', '-'],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
 

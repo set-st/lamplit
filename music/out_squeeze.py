@@ -48,11 +48,17 @@ class Squeeze(O.Device):
 
     def stream(self, t, at):
         if O.live(t):                             # a station: its MP3 stream
-            self.strm(b's', b'm', 0, ('GET /music/radio/%s/stream?fmt=mp3 HTTP/1.0\r\n\r\n' % t['id']).encode(),
+            self.strm(b's', b'm', 0, ('GET /music/radio/%s/stream?fmt=mp3%s HTTP/1.0\r\n\r\n'
+                                      % (t['id'], '&b=%d' % self.br if self.br else '')).encode(),
                       threshold=24)         # it comes in real time: start after 24 KB (~1 s), not 255 KB
             return
-        q = '%s/s/%s?f=flac%s' % (O.PREFIX, t['id'], '&ss=%.1f' % at if at > 0.5 else '')
-        self.strm(b's', b'f', 0, ('GET %s HTTP/1.0\r\n\r\n' % q).encode())
+        ss = '&ss=%.1f' % at if at > 0.5 else ''
+        if self.br:                               # a chosen bitrate: MP3 (lighter for weak Wi-Fi / small players)
+            q = '%s/s/%s?f=mp3&b=%d%s' % (O.PREFIX, t['id'], self.br, ss)
+            self.strm(b's', b'm', 0, ('GET %s HTTP/1.0\r\n\r\n' % q).encode())
+        else:                                     # FLAC 16-bit / 44.1 kHz, lossless
+            q = '%s/s/%s?f=flac%s' % (O.PREFIX, t['id'], ss)
+            self.strm(b's', b'f', 0, ('GET %s HTTP/1.0\r\n\r\n' % q).encode())
 
     async def _play(self, t, at, gen):
         self.queued, self.started, self.base = None, False, at

@@ -39,6 +39,10 @@ into playlists like songs.
   asked every 15 s. A stream that drops is opened again.
 - On network devices (Cast, AirPlay, Squeezebox, Bluetooth) stations play as MP3 (`?fmt=mp3`); no seeking.
 
+Settings → Playback devices sets each device's quality: Google Cast gets the original file or MP3 at 320–96 kbps,
+Squeezebox players lossless FLAC or MP3 at 320–96 kbps (also for radio); AirPlay and Bluetooth have their protocol's
+own (uncompressed, SBC).
+
 ## Favourites, playlists, statistics
 
 Each profile has its own (as its plays):
@@ -47,7 +51,8 @@ Each profile has its own (as its plays):
   shuffled) and "Favourites mix" (the liked songs and other songs by the same artists). Mixes open as a list first (Play, Shuffle,
   Refresh); a mix stays the same for a day.
 - **Playlists**: made on the Playlists tab or with "Add to playlist" (a song's menu, an album page: the whole album).
-  "Edit" renames or deletes a playlist, moves songs up and down, removes them.
+  "Edit" renames or deletes a playlist, moves songs up and down, removes them, adds songs by a search, sets the
+  cover (automatic: the albums' covers; an album's; or a picture of one's own).
 - **Statistics**: for a week, a month, a year or all time: plays, hours of music, different songs and artists, a chart
   per day (per month for a year or more) and the top artists, albums, songs and genres. A song counts after 30
   seconds or half of it, in the browser or on a network device.

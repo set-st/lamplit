@@ -219,7 +219,8 @@ def pl_cards(cid):
         al = lib.q('''SELECT DISTINCT t.album_id FROM pl_items i JOIN tracks t ON t.id=i.track_id JOIN albums a ON a.id=t.album_id
                       WHERE i.pl=? AND a.cover=1 ORDER BY i.pos LIMIT 4''', (p['id'],))
         n = lib.q1('SELECT COUNT(*) c FROM pl_items WHERE pl=?', (p['id'],))['c']
-        out.append({'id': p['id'], 'name': p['name'], 'n': n, 'covers': [r['album_id'] for r in al]})
+        out.append({'id': p['id'], 'name': p['name'], 'n': n, 'covers': [r['album_id'] for r in al],
+                    'own': os.path.exists(lib.art_path('pl', p['id']))})
     return out
 
 
@@ -245,7 +246,9 @@ def p_playlist(h, s, pid, qs):
                 'have': {r['id'] for r in rows}}
     return page('playlist.html', pl['name'], 'pls', pl=pl, tracks=rows, tj=tjson(rows), covers=covered({r['album_id'] for r in rows}),
                 total=sum(int(r['dur'] or 0) for r in rows), edit=qs.get('e') == '1', find=find, fq=fq,
-                mosaic=pl_cards(REQ.cid) and next((c['covers'] for c in pl_cards(REQ.cid) if c['id'] == pid), []))
+                card=next((c for c in pl_cards(REQ.cid) if c['id'] == pid), {'covers': [], 'own': False}),
+                choices=[r['album_id'] for r in lib.q('''SELECT DISTINCT t.album_id FROM pl_items i JOIN tracks t ON t.id=i.track_id
+                         JOIN albums a ON a.id=t.album_id WHERE i.pl=? AND a.cover=1 LIMIT 24''', (pid,))] if qs.get('e') == '1' else [])
 
 
 def pl_renumber(pid):
@@ -289,9 +292,28 @@ def pl_post(f):
             lib.ex('DELETE FROM pl_items WHERE pl=?', (pid,))
             for k, tid in enumerate(rows):
                 lib.ex('INSERT INTO pl_items(pl, pos, track_id) VALUES (?,?,?)', (pid, k, tid))
+    elif a == 'cover':                    # the cover: an album's (album=id), or back to automatic (album empty)
+        dest = lib.art_path('pl', pid)
+        al = f.get('album', '')
+        if re.match(r'^\w{12}$', al) and os.path.exists(lib.art_path('al', al)):
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            for small in (False, True):
+                with open(lib.art_path('al', al, small), 'rb') as src, open(lib.art_path('pl', pid, small), 'wb') as out:
+                    out.write(src.read())
+        else:
+            for small in (False, True):
+                try:
+                    os.unlink(lib.art_path('pl', pid, small))
+                except OSError:
+                    pass
     elif a == 'ren' and name:
         lib.ex('UPDATE playlists SET name=? WHERE id=?', (name, pid))
     elif a == 'del':
+        for small in (False, True):
+            try:
+                os.unlink(lib.art_path('pl', pid, small))
+            except OSError:
+                pass
         lib.ex('DELETE FROM pl_items WHERE pl=?', (pid,))
         lib.ex('DELETE FROM playlists WHERE id=?', (pid,))
     return pid
@@ -819,7 +841,7 @@ class H(BaseHTTPRequestHandler):
             self.html(p_artist(self, s, m.group(1)))
         if p.startswith('genre/'):
             self.html(p_genre(self, s, p[6:]))
-        m = re.match(r'^art/(al|ar|st)/(\w{10,12})(_s)?\.jpg$', p)
+        m = re.match(r'^art/(al|ar|st|pl)/(\w{10,12})(_s)?\.jpg$', p)
         if m:
             fp = lib.art_path(m.group(1), m.group(2), bool(m.group(3)))
             if os.path.exists(fp):
@@ -852,7 +874,8 @@ class H(BaseHTTPRequestHandler):
             st = radio.get(m.group(1))
             if not st:
                 raise R(404, b'')
-            self.send_radio(st, qs.get('fmt') == 'mp3')
+            b = qs.get('b') or ''
+            self.send_radio(st, qs.get('fmt') == 'mp3' or b.isdigit(), max(32, min(320, int(b))) if b.isdigit() else 192)
             return
         if p == 'api/radio/now':
             i = qs.get('id', '')
@@ -901,6 +924,14 @@ class H(BaseHTTPRequestHandler):
 
     def post(self, p, qs):
         n = int(self.headers.get('Content-Length') or 0)
+        if p == 'api/plcover':               # a picture sent as it is (the playlist's own cover), at most 15 MB
+            pl = my_pl(qs.get('pl', ''))
+            data = self.rfile.read(n) if 0 < n <= 15 * 1024 * 1024 else b''
+            ok = False
+            if pl and data:
+                os.makedirs(os.path.dirname(lib.art_path('pl', pl['id'])), exist_ok=True)
+                ok = lib.save_image(data, lib.art_path('pl', pl['id']))
+            self.jsn({'ok': bool(ok)})
         body = self.rfile.read(n).decode('utf-8', 'replace') if n else ''
         f = {k: v[-1] for k, v in urllib.parse.parse_qs(body).items()}
         if p == 'api/radio':
@@ -970,6 +1001,11 @@ class H(BaseHTTPRequestHandler):
                 lib.ex('DELETE FROM likes WHERE cid=?', (uid,))
                 for r in lib.q('SELECT id FROM playlists WHERE cid=?', (uid,)):
                     lib.ex('DELETE FROM pl_items WHERE pl=?', (r['id'],))
+                    for small in (False, True):
+                        try:
+                            os.unlink(lib.art_path('pl', r['id'], small))
+                        except OSError:
+                            pass
                 lib.ex('DELETE FROM playlists WHERE cid=?', (uid,))
             raise R(303, b'', headers={'Location': P + 'who?m=1'})
         if p == 'settings':
@@ -993,13 +1029,13 @@ class H(BaseHTTPRequestHandler):
             raise R(303, b'', headers=hdr)
         raise R(404, b'')
 
-    def send_radio(self, st, mp3):
+    def send_radio(self, st, mp3, kbps=192):
         """A station's live stream through us: as it comes (MP3 / AAC), or MP3 made by ffmpeg (other codecs, HLS, or
         ?fmt=mp3 for the network devices). Until the listener goes away."""
         proc = up = None
         try:
             if mp3 or radio.needs_mp3(st):
-                proc = radio.ffmpeg_mp3(st)
+                proc = radio.ffmpeg_mp3(st, kbps)
                 src, ct = proc.stdout, 'audio/mpeg'
             else:
                 up, ct = radio.open_upstream(st)

@@ -84,12 +84,12 @@ class Cast(O.Device):
     async def _play(self, t, at, gen):
         host = O.lan_ip(self.info.host)
         ext = os.path.splitext(t['path'])[1].lower()
-        self.piped = ext not in CTYPE or t['codec'] == 'alac'
+        self.piped = ext not in CTYPE or t['codec'] == 'alac' or self.br > 0      # a chosen bitrate: MP3 made by ffmpeg
         stype = 'BUFFERED'
         if O.live(t):                             # a station: its MP3 stream, live
-            self.url, self.base, ctype, start, stype, self.piped = O.live_url(t, host), 0.0, 'audio/mpeg', 0, 'LIVE', False
+            self.url, self.base, ctype, start, stype, self.piped = O.live_url(t, host, self.br), 0.0, 'audio/mpeg', 0, 'LIVE', False
         elif self.piped:
-            self.url = '%s/s/%s?f=mp3%s' % (O.base_url(host), t['id'], '&ss=%d' % at if at else '')
+            self.url = '%s/s/%s?f=mp3%s%s' % (O.base_url(host), t['id'], '&b=%d' % self.br if self.br else '', '&ss=%d' % at if at else '')
             self.base, ctype, start = float(int(at)), 'audio/mpeg', 0
         else:
             self.url = '%s/s/%s' % (O.base_url(host), t['id'])

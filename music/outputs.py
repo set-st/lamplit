@@ -45,6 +45,7 @@ def load_state():
 
 def save_state():
     _saved['vol'] = {**_saved.get('vol', {}), **{d.id: d.vol for d in DEVICES.values()}}
+    _saved['br'] = {**_saved.get('br', {}), **{d.id: d.br for d in DEVICES.values()}}
     try:
         with open(STATE_FILE + '.tmp', 'w') as f:
             json.dump(_saved, f)
@@ -86,8 +87,8 @@ def live(t):
     return bool(t and t.get('live'))
 
 
-def live_url(t, host):
-    return 'http://%s:%d/music/radio/%s/stream?fmt=mp3' % (host, HTTP_PORT, t['id'])
+def live_url(t, host, kbps=0):
+    return 'http://%s:%d/music/radio/%s/stream?fmt=mp3%s' % (host, HTTP_PORT, t['id'], '&b=%d' % kbps if kbps else '')
 
 
 def tjson(rows):
@@ -127,14 +128,17 @@ def cover_url(t, host):
     return 'http://%s:%d/music/art/al/%s.jpg' % (host, HTTP_PORT, t['album_id']) if cover_file(t) else ''
 
 
-def ffmpeg_args(t, at=0.0, fmt='wav', rate=44100, out='-'):
+BITRATES = (320, 256, 192, 128, 96)          # what a device may ask for (MP3); 0: the file itself / lossless
+
+
+def ffmpeg_args(t, at=0.0, fmt='wav', rate=44100, out='-', kbps=256):
     """ffmpeg decoding a track from `at` seconds into fmt (wav / flac / mp3 / alsa) on stdout (or the ALSA device out)."""
     a = ['ffmpeg', '-nostdin', '-v', 'error']
     if at > 0.5:
         a += ['-ss', '%.2f' % at]
     a += ['-i', t['src'] if live(t) else fpath(t), '-vn', '-map', '0:a:0', '-ac', '2', '-ar', str(rate)]
     if fmt == 'mp3':
-        a += ['-c:a', 'libmp3lame', '-b:a', '256k', '-f', 'mp3']
+        a += ['-c:a', 'libmp3lame', '-b:a', '%dk' % kbps, '-f', 'mp3']
     elif fmt == 'flac':
         a += ['-sample_fmt', 's16', '-c:a', 'flac', '-f', 'flac']
     elif fmt == 'alsa':
@@ -153,6 +157,7 @@ class Device:
     def __init__(self, did, name):
         self.id, self.name = did, name
         self.vol = int(_saved.get('vol', {}).get(did, 40))
+        self.br = int(_saved.get('br', {}).get(did, 0))      # output bitrate (MP3 kbps), 0: as is (Cast) / FLAC (Squeezebox)
         self.ids, self.pos, self.rep = [], 0, 0
         self.state = 'stop'           # stop | load | play | pause
         self.off, self.t0 = 0.0, 0.0  # the position at t0 (while playing it grows with the clock)
@@ -281,6 +286,9 @@ class Device:
             self.vol = max(0, min(100, int(float(v))))
             await self.safe(self._volume(self.vol))
             save_state()
+        elif c == 'br':
+            self.br = int(v) if int(v) in BITRATES else 0
+            save_state()
         elif c == 'rep':
             self.rep = int(v) % 3
         elif c == 'stop':
@@ -293,7 +301,7 @@ class Device:
         t = self.cur()
         return {'d': self.id, 'name': self.name, 'kind': self.kind, 'st': self.state, 'pos': self.pos, 'n': len(self.ids),
                 'id': t['id'] if t else '', 'at': round(self.at(), 1), 'dur': int(t['dur'] or 0) if t else 0,
-                'vol': self.vol, 'qv': self.qv, 'rep': self.rep, 'err': self.err,
+                'vol': self.vol, 'br': self.br, 'brs': self.kind in ('cast', 'squeeze'), 'qv': self.qv, 'rep': self.rep, 'err': self.err,
                 'title': t['title'] if t else '', 'artist': t['artist'] if t else '', 'addr': self.where(), 'alive': self.alive,
                 'model': self.model_name()}
 
@@ -403,7 +411,7 @@ async def h_cmd(req):
     f = await req.post()
     d = device(req, f)
     c = f.get('c', '')
-    if c not in ('pause', 'resume', 'toggle', 'next', 'prev', 'jump', 'seek', 'vol', 'rep', 'stop'):
+    if c not in ('pause', 'resume', 'toggle', 'next', 'prev', 'jump', 'seek', 'vol', 'rep', 'stop', 'br'):
         raise web.HTTPBadRequest(text='bad command')
     try:
         await asyncio.wait_for(d.cmd(c, f.get('v', '0')), 20)
@@ -423,7 +431,9 @@ async def h_stream(req):
         ext = os.path.splitext(t['path'])[1].lower()
         return web.FileResponse(fpath(t), headers={'Cache-Control': 'no-store', 'Content-Type': MIME.get(ext, 'application/octet-stream')})
     fmt = f if f in ('flac', 'mp3', 'wav') else 'flac'
-    proc = await asyncio.create_subprocess_exec(*ffmpeg_args(t, ss, fmt), stdout=asyncio.subprocess.PIPE,
+    b = req.query.get('b') or ''
+    kbps = int(b) if b.isdigit() and int(b) in BITRATES else 256
+    proc = await asyncio.create_subprocess_exec(*ffmpeg_args(t, ss, fmt, kbps=kbps), stdout=asyncio.subprocess.PIPE,
                                                 stderr=asyncio.subprocess.DEVNULL)
     resp = web.StreamResponse(headers={'Content-Type': {'flac': 'audio/flac', 'mp3': 'audio/mpeg', 'wav': 'audio/wav'}[fmt],
                                        'Cache-Control': 'no-store'})
