@@ -26,6 +26,19 @@ browser down to iOS 8 Safari, and a tab of the [Android app](android.md).
 - The header is the same as in Movies and Tube (sizes, icons, the search field, breakpoints).
 - Interface languages: Ukrainian, English, Russian (Settings).
 
+## Radio
+
+The Radio tab: the library's stations (shared by the profiles, as the songs) and the catalogue to add them from
+(radio-browser.info: open, about 50,000 stations, no key; by name, genre, country, the most voted first). ▶ in the
+catalogue listens before adding, + adds, "Add all found" adds the page; a station can also be added by its stream
+address. A tap on a station plays it; the queue is all the stations, so Next / Previous switch the station. Stations go
+into playlists like songs.
+- The stream goes through the server (`/music/radio/<id>/stream`): an https page plays http stations, old Safari gets
+  MP3 and AAC as they come, other codecs and HLS come as MP3 made by ffmpeg.
+- What plays now (the stream's ICY title) and what the stream is (codec, kbps, kHz, stereo, genre) show in the player,
+  asked every 15 s. A stream that drops is opened again.
+- On network devices (Cast, AirPlay, Squeezebox, Bluetooth) stations play as MP3 (`?fmt=mp3`); no seeking.
+
 ## Favourites, playlists, statistics
 
 Each profile has its own (as its plays):

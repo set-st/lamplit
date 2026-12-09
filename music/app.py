@@ -5,7 +5,7 @@ import gzip, hashlib, json, os, random, re, secrets, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from markupsafe import escape
 import jinja2
-import lib, meta
+import lib, meta, radio
 from texts import LANGS, T
 
 PORT = int(os.environ.get('PORT', '8097'))
@@ -75,17 +75,28 @@ def p_who(h, s, qs):
 
 
 NAV = (('home', ''), ('artists', 'artists'), ('albums', 'albums'), ('songs', 'songs'), ('genres', 'genres'), ('pls', 'playlists'),
-       ('stats', 'stats'))
+       ('radio', 'radio'), ('stats', 'stats'))
 
 
 # ---------------------------------------------------------------- data for the pages
+CODEC = {'easymp3': 'MP3', 'mp3': 'MP3', 'mp4': 'AAC', 'm4a': 'AAC', 'aac': 'AAC', 'alac': 'ALAC', 'flac': 'FLAC',
+         'oggvorbis': 'Ogg Vorbis', 'ogg': 'Ogg', 'oggopus': 'Opus', 'opus': 'Opus', 'wave': 'WAV', 'wav': 'WAV', 'asf': 'WMA',
+         'wma': 'WMA', 'monkeysaudio': 'APE', 'ape': 'APE', 'wavpack': 'WavPack', 'wv': 'WavPack'}     # mutagen's names → usual ones
+
+
 def tjson(rows):
     """Tracks as the player wants them."""
     out = []
     for r in rows:
+        if r['id'][:1] == 'r' and 'live' in r.keys():       # a radio station (playlists hold both)
+            out.append(radio.tj(r))
+            continue
         ext = os.path.splitext(r['path'])[1].lower()
         out.append({'i': r['id'], 't': r['title'], 'a': r['artist'], 'r': r['artist_id'] or '', 'l': lib.clean_album(r['album']),
                     'b': r['album_id'] or '', 'd': int(r['dur'] or 0),
+                    'q': ' · '.join(x for x in (CODEC.get((r['codec'] or ext[1:]).lower(), (r['codec'] or ext[1:]).upper()),
+                                                '%d kbps' % r['bitrate'] if r['bitrate'] else '') if x)
+                    if 'bitrate' in r.keys() else '',
                     'x': 0 if ext in NATIVE and r['codec'] != 'alac' else (1 if ext in ('.flac', '.ogg', '.oga', '.opus', '.wav') else 2)})
     return out
 
@@ -174,8 +185,31 @@ def my_pl(pid):
     return lib.q1('SELECT * FROM playlists WHERE id=? AND cid=?', (pid, REQ.cid))
 
 
+class Row(dict):
+    """A dict that answers .keys() and [] like sqlite3.Row (the templates and tjson take both)."""
+
+
+def station_row(st, pos=None):
+    """A station in the shape of a track row (title, artist…), live=1."""
+    return Row(id=st['id'], path='', title=st['name'], artist=' · '.join(x for x in (st['tags'], st['country']) if x), artist_id='',
+               album='', album_id='', dur=0, codec='', track=0, disc=0, year=0, pos=pos, live=1, icon=st['icon'], name=st['name'],
+               tags=st['tags'], country=st['country'], codec_s=st['codec'], bitrate=st['bitrate'])
+
+
 def pl_rows(pid):
-    return lib.q('SELECT %s, i.pos FROM pl_items i JOIN tracks t ON t.id=i.track_id WHERE i.pl=? ORDER BY i.pos' % TRACK_COLS_T, (pid,))
+    """A playlist's songs and stations, in order."""
+    items = lib.q('SELECT pos, track_id FROM pl_items WHERE pl=? ORDER BY pos', (pid,))
+    ids = [i['track_id'] for i in items]
+    tr = {r['id']: r for r in lib.q('SELECT %s FROM tracks WHERE id IN (%s)' % (TRACK_COLS, ','.join('?' * len(ids))), ids)} if ids else {}
+    stn = {r['id']: r for r in lib.q('SELECT %s FROM stations WHERE id IN (%s)' % (radio.COLS, ','.join('?' * len(ids))), ids)} if ids else {}
+    out = []
+    for i in items:
+        t = tr.get(i['track_id'])
+        if t:
+            out.append(Row(dict(zip(t.keys(), tuple(t))), pos=i['pos']))
+        elif i['track_id'] in stn:
+            out.append(station_row(stn[i['track_id']], i['pos']))
+    return out
 
 
 def pl_cards(cid):
@@ -223,7 +257,8 @@ def pl_add(pid, ids):
     top = lib.q1('SELECT MAX(pos) m FROM pl_items WHERE pl=?', (pid,))['m']
     k = -1 if top is None else top
     for tid in ids:
-        if re.match(r'^\w{12}$', tid) and lib.q1('SELECT 1 FROM tracks WHERE id=?', (tid,)):
+        if re.match(r'^\w{12}$', tid) and (lib.q1('SELECT 1 FROM tracks WHERE id=?', (tid,)) or
+                                            lib.q1('SELECT 1 FROM stations WHERE id=?', (tid,))):
             k += 1
             lib.ex('INSERT INTO pl_items(pl, pos, track_id) VALUES (?,?,?)', (pid, k, tid))
 
@@ -298,6 +333,30 @@ def p_mix(h, s, qs):
     rows = mix_rows(REQ.cid, k, qs.get('new') == '1')
     return page('mix.html', T(s, 'fav_mix' if k == 'fav' else 'lucky'), 'pls' if k == 'fav' else 'home', k=k, tracks=rows,
                 tj=tjson(rows), covers=covered({r['album_id'] for r in rows}), total=sum(int(r['dur'] or 0) for r in rows))
+
+
+# ---------------------------------------------------------------- radio
+def p_radio(h, s, qs):
+    rows = [station_row(r) for r in lib.q('SELECT %s FROM stations ORDER BY name COLLATE NOCASE' % radio.COLS)]
+    return page('radio.html', T(s, 'radio'), 'radio', stations=rows, tj=tjson(rows))
+
+
+def p_radio_catalog(h, s, qs):
+    """The catalogue (radio-browser.info): by name, genre (tag), country; the most voted first."""
+    q, tag, cc = (qs.get('q') or '').strip(), (qs.get('tag') or '').strip(), (qs.get('cc') or '').strip().upper()
+    err, res, tags, ccs = '', [], [], []
+    try:
+        tags, ccs = radio.tags(), radio.countries()
+        res = radio.search(q, tag, cc, limit=60)
+    except Exception as e:
+        err = str(e) or 'error'
+    have = {r['id'] for r in lib.q('SELECT id FROM stations')}
+    for r in res:
+        r['id'] = radio.sid(r['uuid'] or r['url'])
+        r['have'] = r['id'] in have
+        r['j'] = json.dumps({k: r[k] for k in ('uuid', 'name', 'url', 'homepage', 'favicon', 'tags', 'country', 'cc', 'codec',
+                                                 'bitrate', 'hls')}, ensure_ascii=False)
+    return page('radio_catalog.html', T(s, 'radio_cat'), 'radio', q=q, tag=tag, cc=cc, res=res, tags=tags, ccs=ccs, err=err)
 
 
 PERIODS = (('week', 7), ('month', 30), ('year', 365), ('all', 0))
@@ -407,7 +466,7 @@ def p_artists(h, s, qs):
     return page('artists.html', T(s, 'artists'), 'artists', **ctx)
 
 
-TRACK_COLS = 'id, path, title, artist, artist_id, album, album_id, dur, codec, track, disc, year'
+TRACK_COLS = 'id, path, title, artist, artist_id, album, album_id, dur, codec, bitrate, track, disc, year'
 TRACK_COLS_T = ', '.join('t.' + c.strip() for c in TRACK_COLS.split(','))
 
 
@@ -528,6 +587,9 @@ def suggest(qv):
             'k': T(s, 'k_artist')} for a in ars]
     out += [{'u': P + 'album/' + a['id'], 't': lib.clean_album(a['title']), 's': ' · '.join(str(x) for x in (a['artist'], a['year']) if x),
              'img': P + 'art/al/%s_s.jpg' % a['id'] if a['cover'] else '', 'k': T(s, 'album_one')} for a in als]
+    for st in lib.q('SELECT %s FROM stations WHERE fold(name) LIKE ?' % radio.COLS + E + ' ORDER BY name LIMIT 2', (like,)):
+        out.append({'u': P + 'radio', 't': st['name'], 's': ' · '.join(x for x in (st['tags'], st['country']) if x),
+                    'img': P + 'art/st/%s_s.jpg' % st['id'] if st['icon'] else '', 'k': T(s, 'k_station'), 'p': radio.tj(st)})
     cov = covered({r['album_id'] for r in trs})
     for r, tj in zip(trs, tjson(trs)):
         out.append({'u': P + 'album/' + (r['album_id'] or ''), 't': r['title'], 's': ' · '.join(x for x in (r['artist'], tj['l']) if x),
@@ -757,7 +819,7 @@ class H(BaseHTTPRequestHandler):
             self.html(p_artist(self, s, m.group(1)))
         if p.startswith('genre/'):
             self.html(p_genre(self, s, p[6:]))
-        m = re.match(r'^art/(al|ar)/(\w{10,12})(_s)?\.jpg$', p)
+        m = re.match(r'^art/(al|ar|st)/(\w{10,12})(_s)?\.jpg$', p)
         if m:
             fp = lib.art_path(m.group(1), m.group(2), bool(m.group(3)))
             if os.path.exists(fp):
@@ -781,6 +843,21 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r'^api/lyrics/(\w{12})$', p)
         if m:
             self.jsn(meta.lyrics(m.group(1)))
+        if p == 'radio':
+            self.html(p_radio(self, s, qs))
+        if p == 'radio/catalog':
+            self.html(p_radio_catalog(self, s, qs))
+        m = re.match(r'^radio/(r[0-9a-f]{11})/stream$', p)
+        if m:
+            st = radio.get(m.group(1))
+            if not st:
+                raise R(404, b'')
+            self.send_radio(st, qs.get('fmt') == 'mp3')
+            return
+        if p == 'api/radio/now':
+            i = qs.get('id', '')
+            ok = radio.is_station(i)
+            self.jsn({'title': radio.now(i) if ok else '', 'info': radio._info.get(i, {}) if ok else {}})
         if p == 'api/suggest':
             self.jsn(suggest(qs.get('q')))
         if p == 'api/tracks':
@@ -810,6 +887,8 @@ class H(BaseHTTPRequestHandler):
             ids = [a['id'] for a in genre_albums(qs['genre'])]
             rows = lib.q('SELECT %s FROM tracks WHERE album_id IN (%s) ORDER BY artist, year, album_id, disc, track'
                          % (TRACK_COLS, ','.join('?' * len(ids))), ids) if ids else []
+        elif qs.get('radio'):
+            return [radio.tj(r) for r in lib.q('SELECT %s FROM stations ORDER BY name COLLATE NOCASE' % radio.COLS)]
         elif qs.get('pl'):
             rows = pl_rows(qs['pl']) if my_pl(qs['pl']) else []
         elif qs.get('fav'):
@@ -824,6 +903,34 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         body = self.rfile.read(n).decode('utf-8', 'replace') if n else ''
         f = {k: v[-1] for k, v in urllib.parse.parse_qs(body).items()}
+        if p == 'api/radio':
+            a = f.get('a')
+            if a == 'add':                   # one station from the catalogue (its JSON) or a typed one (name + url)
+                try:
+                    d = json.loads(f['d']) if f.get('d') else {'name': (f.get('name') or '').strip()[:120], 'url': (f.get('url') or '').strip()}
+                except ValueError:
+                    raise R(400, b'')
+                if not d.get('name') or not re.match(r'^https?://', d.get('url') or ''):
+                    raise R(400, b'')
+                i = radio.add(d)
+                if f.get('back'):
+                    raise R(303, b'', headers={'Location': P + 'radio'})
+                self.jsn({'ok': 1, 'id': i})
+            if a == 'addall':                # everything the catalogue page found
+                try:
+                    lst = json.loads(f.get('d') or '[]')
+                except ValueError:
+                    lst = []
+                n = 0
+                for d in lst[:100]:
+                    if d.get('name') and re.match(r'^https?://', d.get('url') or ''):
+                        radio.add(d)
+                        n += 1
+                self.jsn({'ok': 1, 'n': n})
+            if a == 'del' and radio.is_station(f.get('id', '')):
+                radio.remove(f['id'])
+                self.jsn({'ok': 1})
+            raise R(400, b'')
         if p == 'api/pl':
             pid = pl_post(f)
             if f.get('back'):               # a form on the playlist pages: back to the page
@@ -886,6 +993,42 @@ class H(BaseHTTPRequestHandler):
             raise R(303, b'', headers=hdr)
         raise R(404, b'')
 
+    def send_radio(self, st, mp3):
+        """A station's live stream through us: as it comes (MP3 / AAC), or MP3 made by ffmpeg (other codecs, HLS, or
+        ?fmt=mp3 for the network devices). Until the listener goes away."""
+        proc = up = None
+        try:
+            if mp3 or radio.needs_mp3(st):
+                proc = radio.ffmpeg_mp3(st)
+                src, ct = proc.stdout, 'audio/mpeg'
+            else:
+                up, ct = radio.open_upstream(st)
+                src = up
+        except Exception:
+            raise R(502, b'the station does not answer')
+        self.send_response(200)
+        self.send_header('Content-Type', ct)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        if self.command == 'HEAD':
+            return
+        try:
+            while True:
+                b = src.read1(16384) if hasattr(src, 'read1') else src.read(16384)
+                if not b:
+                    break
+                self.wfile.write(b)
+        except (OSError, ValueError):
+            pass
+        finally:
+            if proc:
+                proc.kill()
+                proc.wait()
+            if up:
+                up.close()
+            self.close_connection = True
+
     def send_file(self, fp, ctype, extra=None):
         try:
             size = os.path.getsize(fp)
@@ -926,6 +1069,7 @@ class H(BaseHTTPRequestHandler):
 
 def main():
     lib.init()
+    radio.init()
     lib.ON_SCAN.append(meta.wake)
     threading.Thread(target=lib.scanner_loop, daemon=True).start()
     threading.Thread(target=meta.worker, daemon=True).start()

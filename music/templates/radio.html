@@ -1,0 +1,11 @@
+{# Radio (app.py p_radio): the library's stations (a tap plays them, the queue is all of them: next / previous switch
+   the station), the catalogue, a station by its stream address. #}
+{% extends 'base.html' %}
+{% block body %}{% import 'parts/m.html' as m %}
+<div class="chips"><a href="{{ P }}radio" class="on">{{ t('radio_my') }}</a><a href="{{ P }}radio/catalog">{{ t('radio_cat') }}</a></div>
+{% if stations %}<p class="acts pad"><a class="btn red" href="#" data-play="0">{{ m.ic('play') }}{{ t('play') }}</a></p>
+{{ m.tracks(stations, tj, []) }}{% else %}<p class="empty">{{ t('radio_none') }}</p>{% endif %}
+<form class="set" method="post" action="{{ P }}api/radio"><input type="hidden" name="a" value="add"><input type="hidden" name="back" value="1">
+<label>{{ t('radio_url') }}</label><input type="text" name="name" placeholder="{{ t('radio_name') }}" maxlength="120">
+<input type="text" name="url" placeholder="https://…" style="width:320px;max-width:100%"> <button class="btn">{{ t('radio_add') }}</button></form>
+{% endblock %}

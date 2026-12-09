@@ -92,14 +92,17 @@ class AirPlay(O.PipeDevice):
             await atv.audio.set_volume(self.vol)
             # pyatv cannot read a piped stream (its tag reader and decoder need a seekable file): ffmpeg writes the song
             # from the position into a temporary WAV first (a few seconds), pyatv plays that file
-            tmp = '/tmp/%s-%d.wav' % (self.id, gen)
-            args = O.ffmpeg_args(t, at, 'wav', out=tmp)
-            args.insert(1, '-y')
-            proc = self.proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.DEVNULL,
-                                                                    stderr=asyncio.subprocess.PIPE)
-            _, err = await proc.communicate()
-            if proc.returncode != 0:
-                raise RuntimeError('ffmpeg: ' + (err.decode('utf-8', 'replace').strip().splitlines() or ['failed'])[-1])
+            if O.live(t):                         # a station: pyatv reads its MP3 stream by the URL itself
+                source = t['src']
+            else:
+                tmp = source = '/tmp/%s-%d.wav' % (self.id, gen)
+                args = O.ffmpeg_args(t, at, 'wav', out=tmp)
+                args.insert(1, '-y')
+                proc = self.proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.DEVNULL,
+                                                                        stderr=asyncio.subprocess.PIPE)
+                _, err = await proc.communicate()
+                if proc.returncode != 0:
+                    raise RuntimeError('ffmpeg: ' + (err.decode('utf-8', 'replace').strip().splitlines() or ['failed'])[-1])
             if gen != self.gen:
                 return
             art = None
@@ -107,10 +110,10 @@ class AirPlay(O.PipeDevice):
             if cf:
                 with open(cf, 'rb') as f:
                     art = f.read()
-            meta = MediaMetadata(title=t['title'], artist=t['artist'], album=O.lib.clean_album(t['album']), artwork=art,
+            meta = MediaMetadata(title=t['title'], artist=t['artist'], album=O.lib.clean_album(t['album'] or ''), artwork=art,
                                  duration=float(t['dur'] or 0) or None)
             O.LOOP.call_later(LATENCY, lambda: gen == self.gen and self.state == 'load' and self.playing(at))
-            await atv.stream.stream_file(tmp, metadata=meta)
+            await atv.stream.stream_file(source, metadata=meta)
             if gen == self.gen:
                 self.finished(gen)
         except asyncio.CancelledError:

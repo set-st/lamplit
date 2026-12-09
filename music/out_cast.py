@@ -85,7 +85,10 @@ class Cast(O.Device):
         host = O.lan_ip(self.info.host)
         ext = os.path.splitext(t['path'])[1].lower()
         self.piped = ext not in CTYPE or t['codec'] == 'alac'
-        if self.piped:
+        stype = 'BUFFERED'
+        if O.live(t):                             # a station: its MP3 stream, live
+            self.url, self.base, ctype, start, stype, self.piped = O.live_url(t, host), 0.0, 'audio/mpeg', 0, 'LIVE', False
+        elif self.piped:
             self.url = '%s/s/%s?f=mp3%s' % (O.base_url(host), t['id'], '&ss=%d' % at if at else '')
             self.base, ctype, start = float(int(at)), 'audio/mpeg', 0
         else:
@@ -99,7 +102,7 @@ class Cast(O.Device):
         def run():
             cc = self.connect()          # the volume stays the device's own (it is the TV's / speaker's volume)
             cc.media_controller.play_media(self.url, ctype, title=t['title'], thumb=thumb or None, current_time=start,
-                                           metadata=meta, stream_type='BUFFERED')
+                                           metadata=meta, stream_type=stype)
         await asyncio.to_thread(run)
 
     async def _pause(self):
@@ -113,7 +116,7 @@ class Cast(O.Device):
         return True
 
     async def _seek(self, at):
-        if self.piped or not self.cc:
+        if self.piped or not self.cc or O.live(self.cur()):
             return False
         await asyncio.to_thread(self.cc.media_controller.seek, at)
         return True

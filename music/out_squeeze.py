@@ -47,6 +47,10 @@ class Squeeze(O.Device):
         self.send(b'strm', hdr + req)
 
     def stream(self, t, at):
+        if O.live(t):                             # a station: its MP3 stream
+            self.strm(b's', b'm', 0, ('GET /music/radio/%s/stream?fmt=mp3 HTTP/1.0\r\n\r\n' % t['id']).encode(),
+                      threshold=24)         # it comes in real time: start after 24 KB (~1 s), not 255 KB
+            return
         q = '%s/s/%s?f=flac%s' % (O.PREFIX, t['id'], '&ss=%.1f' % at if at > 0.5 else '')
         self.strm(b's', b'f', 0, ('GET %s HTTP/1.0\r\n\r\n' % q).encode())
 
@@ -83,6 +87,8 @@ class Squeeze(O.Device):
     # what the player says
     def stat(self, p):
         ev = p[:4]
+        if ev != b'STMt' and O.os.environ.get('SQ_DEBUG'):
+            O.log('squeeze:', self.name, ev, p[51:53].hex() if len(p) >= 53 else '')
         elapsed_ms = struct.unpack('>I', p[43:47])[0] if len(p) >= 47 else 0
         if ev == b'STMs':                                   # a stream started playing
             if self.started and self.queued:                # the one sent ahead: the next song
@@ -161,6 +167,8 @@ async def client(reader, writer):
                 nm = p[1:].split(b'\x00')[0].decode('utf-8', 'replace').strip()
                 if nm:
                     dev.name, dev.named = nm, True
+            elif op in (b'DSCO', b'RESP') and O.os.environ.get('SQ_DEBUG'):
+                O.log('squeeze:', op, p[:120])
             elif op == b'BYE!':
                 break
     except (asyncio.IncompleteReadError, ConnectionError, OSError):

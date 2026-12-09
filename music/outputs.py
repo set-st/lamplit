@@ -70,13 +70,33 @@ TCOLS = 'id, title, artist, artist_id, album, album_id, dur, path, codec'
 
 
 def track(tid):
-    return lib.q1('SELECT %s FROM tracks WHERE id=?' % TCOLS, (tid,))
+    """A song, or a radio station in the same shape (live=1, src: its MP3 stream through nginx)."""
+    if tid[:1] == 'r':
+        st = lib.q1('SELECT id, name, tags, country, icon FROM stations WHERE id=?', (tid,))
+        if not st:
+            return None
+        return {'id': st['id'], 'title': st['name'], 'artist': ' · '.join(x for x in (st['tags'], st['country']) if x),
+                'artist_id': '', 'album': '', 'album_id': '', 'dur': 0, 'path': '', 'codec': 'mp3', 'live': 1,
+                'icon': st['icon'], 'src': 'http://127.0.0.1:%d/music/radio/%s/stream?fmt=mp3' % (HTTP_PORT, st['id'])}
+    r = lib.q1('SELECT %s FROM tracks WHERE id=?' % TCOLS, (tid,))
+    return dict(r) if r else None
+
+
+def live(t):
+    return bool(t and t.get('live'))
+
+
+def live_url(t, host):
+    return 'http://%s:%d/music/radio/%s/stream?fmt=mp3' % (host, HTTP_PORT, t['id'])
 
 
 def tjson(rows):
     """Tracks as the browser's player wants them (the same shape as app.tjson)."""
     out = []
     for r in rows:
+        if live(r):
+            out.append({'i': r['id'], 't': r['title'], 'a': r['artist'], 'r': '', 'l': '', 'b': '', 'd': 0, 'x': 0, 'live': 1})
+            continue
         ext = os.path.splitext(r['path'])[1].lower()
         out.append({'i': r['id'], 't': r['title'], 'a': r['artist'], 'r': r['artist_id'] or '', 'l': lib.clean_album(r['album']),
                     'b': r['album_id'] or '', 'd': int(r['dur'] or 0),
@@ -90,6 +110,9 @@ def fpath(t):
 
 
 def cover_file(t):
+    if live(t):
+        fp = lib.art_path('st', t['id']) if t.get('icon') else ''
+        return fp if fp and os.path.exists(fp) else ''
     fp = lib.art_path('al', t['album_id']) if t['album_id'] else ''
     return fp if fp and os.path.exists(fp) else ''
 
@@ -99,6 +122,8 @@ def base_url(host):
 
 
 def cover_url(t, host):
+    if live(t):
+        return 'http://%s:%d/music/art/st/%s.jpg' % (host, HTTP_PORT, t['id']) if cover_file(t) else ''
     return 'http://%s:%d/music/art/al/%s.jpg' % (host, HTTP_PORT, t['album_id']) if cover_file(t) else ''
 
 
@@ -107,7 +132,7 @@ def ffmpeg_args(t, at=0.0, fmt='wav', rate=44100, out='-'):
     a = ['ffmpeg', '-nostdin', '-v', 'error']
     if at > 0.5:
         a += ['-ss', '%.2f' % at]
-    a += ['-i', fpath(t), '-vn', '-map', '0:a:0', '-ac', '2', '-ar', str(rate)]
+    a += ['-i', t['src'] if live(t) else fpath(t), '-vn', '-map', '0:a:0', '-ac', '2', '-ar', str(rate)]
     if fmt == 'mp3':
         a += ['-c:a', 'libmp3lame', '-b:a', '256k', '-f', 'mp3']
     elif fmt == 'flac':
@@ -240,6 +265,8 @@ class Device:
                 await self.go(max(0, self.pos - 1))
         elif c == 'jump':
             await self.go(int(v))
+        elif c == 'seek' and live(self.cur()):
+            pass                                  # a station: no seeking
         elif c == 'seek':
             t = self.cur()
             at = max(0.0, min(float(v), (t['dur'] or 1e9) - 1 if t else 0))
@@ -355,8 +382,8 @@ async def h_status(req):
 
 async def h_queue(req):
     d = device(req)
-    rows = {r['id']: r for r in lib.q('SELECT %s FROM tracks WHERE id IN (%s)' % (TCOLS, ','.join('?' * len(d.ids))), d.ids)} if d.ids else {}
-    return web.json_response({**d.status(), 'tracks': tjson([rows[i] for i in d.ids if i in rows])},
+    rows = {i: track(i) for i in d.ids}
+    return web.json_response({**d.status(), 'tracks': tjson([rows[i] for i in d.ids if rows.get(i)])},
                              headers={'Cache-Control': 'no-store'})
 
 
@@ -428,7 +455,7 @@ async def tick():
             if d.state != 'play':
                 continue
             t = d.cur()
-            if t and d.reported != t['id'] and d.cid:
+            if t and not live(t) and d.reported != t['id'] and d.cid:
                 at = d.at()
                 if at > 30 or (t['dur'] and at > t['dur'] / 2):
                     d.reported = t['id']

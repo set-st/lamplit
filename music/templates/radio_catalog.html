@@ -1,0 +1,20 @@
+{# The station catalogue (app.py p_radio_catalog, radio-browser.info): search by name, genre, country; ▶ listens
+   right away, + adds the station to the library, "Add all found" adds the whole page. #}
+{% extends 'base.html' %}
+{% block body %}{% import 'parts/m.html' as m %}{% import 'shared/ui.html' as ui %}
+<div class="chips"><a href="{{ P }}radio">{{ t('radio_my') }}</a><a href="{{ P }}radio/catalog" class="on">{{ t('radio_cat') }}</a></div>
+<form class="set rcat" method="get" action="{{ P }}radio/catalog"><input type="search" name="q" value="{{ q }}" placeholder="{{ t('radio_q') }}" autocomplete="off">
+<select class="btn" name="cc"><option value="">{{ t('radio_any_cc') }}</option>{% for c, n, k in ccs %}<option value="{{ c }}"{% if c == cc %} selected{% endif %}>{{ n }} ({{ k }})</option>{% endfor %}</select>
+<input type="hidden" name="tag" value="{{ tag }}"> <button class="btn red">{{ t('search') }}</button>
+<p class="muted help">{{ t('radio_src') }}</p></form>
+{% if tags %}<div class="chips">{% if tag %}<a href="{{ P }}radio/catalog?q={{ q|urlencode }}&amp;cc={{ cc }}" class="on">{{ tag }} &times;</a>{% endif %}
+{%- for g in tags if g != tag %}<a href="{{ P }}radio/catalog?tag={{ g|urlencode }}&amp;q={{ q|urlencode }}&amp;cc={{ cc }}">{{ g }}</a>{% endfor %}</div>{% endif %}
+{% if err %}<p class="empty">{{ t('radio_err')|format(err) }}</p>{% endif %}
+{% if res %}<p class="pad"><a class="btn" href="#" id="raddall" data-d='{{ res|map(attribute="j")|list|join(",") }}'>+ {{ t('radio_addall') }}</a></p>
+<div class="rlist">{% for r in res %}<div class="tr rrow" data-j='{{ r.j }}' data-id="{{ r.id }}">
+<span class="tc">{% if r.favicon %}<img src="{{ r.favicon }}" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">{% else %}<span class="ph h{{ (r.id[1:3]|int(0, 16)) % 6 }}">{{ m.ic('radio') }}</span>{% endif %}</span>
+<span class="tt"><b>{{ r.name }}</b><span>{{ [r.tags, r.country, (r.codec ~ (' ' ~ r.bitrate ~ ' kbps' if r.bitrate else '')) if r.codec else '']|select|join(' · ') }}</span></span>
+<a href="#" class="rplay" title="{{ t('play') }}">{{ m.ic('play') }}</a>
+{%- if r.have %}<span class="plp in">{{ m.ic('check') }}</span>{% else %}<a href="#" class="radd" title="{{ t('radio_add') }}">{{ m.ic('add') }}</a>{% endif %}</div>{% endfor %}</div>
+{% elif not err %}<p class="empty">{{ t('nothing') }}</p>{% endif %}
+{% endblock %}

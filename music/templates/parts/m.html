@@ -30,6 +30,7 @@
  'plist': 'M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z',
  'add': 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
  'check': 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
+ 'radio': 'M3.24 6.15C2.51 6.43 2 7.17 2 8v12c0 1.1.89 2 2 2h16c1.11 0 2-.9 2-2V8c0-1.11-.89-2-2-2H8.3l8.26-3.34L15.88 1 3.24 6.15zM7 20c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-8h-2v-2h-2v2H4V8h16v4z',
  'lucky': 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z',
 } %}
 {% macro ic(n) %}<svg viewBox="0 0 24 24" class="i-{{ n }}"><path d="{{ IC[n] }}"/></svg>{% endmacro %}
@@ -75,9 +76,10 @@
 {% for r in rows %}
 {% if discs and r.disc != ns.disc %}{% set ns.disc = r.disc %}<div class="disc">{{ t('disc') }} {{ r.disc or 1 }}</div>{% endif %}
 <div class="tr" data-i="{{ loop.index0 }}" data-id="{{ r.id }}">
-{% if numbers %}<span class="no">{{ r.track or loop.index }}</span>{% elif covers is not none %}<span class="tc">{% if r.album_id in covers %}<img src="{{ P }}art/al/{{ r.album_id }}_s.jpg" alt="">{% else %}<span class="ph h{{ ((r.album_id or '00')[:2]|int(0, 16)) % 6 }}">{{ ic('note') }}</span>{% endif %}</span>{% endif %}
-<span class="tt"><b>{{ r.title }}</b>{% if show_artist or show_album %}<span>{% if show_artist %}{{ r.artist }}{% endif %}{% if show_artist and show_album and r.album %} · {% endif %}{% if show_album %}{{ r.album|alb }}{% endif %}</span>{% endif %}</span>
-<a class="lh" href="#" title="{{ t('fav_add') }}">{{ ic('heart_o') }}{{ ic('heart') }}</a><span class="du">{{ r.dur|dur }}</span>
+{% if r.live %}<span class="tc">{% if r.icon %}<img src="{{ P }}art/st/{{ r.id }}_s.jpg" alt="">{% else %}<span class="ph h{{ (r.id[1:3]|int(0, 16)) % 6 }}">{{ ic('radio') }}</span>{% endif %}</span>
+{%- elif numbers %}<span class="no">{{ r.track or loop.index }}</span>{% elif covers is not none %}<span class="tc">{% if r.album_id in covers %}<img src="{{ P }}art/al/{{ r.album_id }}_s.jpg" alt="">{% else %}<span class="ph h{{ ((r.album_id or '00')[:2]|int(0, 16)) % 6 }}">{{ ic('note') }}</span>{% endif %}</span>{% endif %}
+<span class="tt"><b>{{ r.title }}</b>{% if r.live %}<span>{{ [r.artist, ((r.codec_s or '') ~ (' ' ~ r.bitrate ~ ' kbps' if r.bitrate else ''))|trim]|select|join(' · ') }}</span>{% elif show_artist or show_album %}<span>{% if show_artist %}{{ r.artist }}{% endif %}{% if show_artist and show_album and r.album %} · {% endif %}{% if show_album %}{{ r.album|alb }}{% endif %}</span>{% endif %}</span>
+<a class="lh" href="#" title="{{ t('fav_add') }}">{{ ic('heart_o') }}{{ ic('heart') }}</a><span class="du">{% if r.live %}<i class="onair">{{ t('live') }}</i>{% else %}{{ r.dur|dur }}{% endif %}</span>
 {%- if edit %}<span class="ed"><a href="#" data-plm="{{ edit }}" data-pos="{{ r.pos }}" data-to="{{ r.pos - 1 }}"{% if loop.first %} class="off"{% endif %}>{{ ic('up') }}</a><a href="#" data-plm="{{ edit }}" data-pos="{{ r.pos }}" data-to="{{ r.pos + 1 }}"{% if loop.last %} class="off"{% endif %}>{{ ic('down') }}</a><a href="#" data-plr="{{ edit }}" data-pos="{{ r.pos }}" title="{{ t('pl_rm') }}">{{ ic('close') }}</a></span>
 {%- else %}<a class="mo" href="#">{{ ic('more') }}</a>{% endif %}</div>
 {% endfor %}

@@ -239,3 +239,12 @@ html.sa #nphd{padding-top:28px}   /* iOS home-screen app: the status bar is draw
 .plres{padding:0 0 8px;border-bottom:1px solid #272727;margin-bottom:8px}
 .tr.pr{cursor:default}.tr .plp{padding:6px;color:#ff9e40;margin-left:8px}.tr .plp svg{width:22px;height:22px;fill:currentColor;display:block}
 .tr .plp.in{color:#4caf50}.tr a.btn.plp{color:#f1f1f1;padding:6px 12px;font-size:13px}
+/* radio: the on-air mark, the catalogue */
+.onair{font-style:normal;color:#ff6d00;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+.lk-b.na{display:none!important}
+.rlist{padding-bottom:10px}.rrow{cursor:default}
+.rrow .rplay,.rrow .radd{padding:6px;color:#f1f1f1;margin-left:6px}.rrow .radd{color:#ff9e40}
+.rrow .rplay svg,.rrow .radd svg{width:24px;height:24px;fill:currentColor;display:block}
+.rcat input[type=search]{width:260px;max-width:100%;background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:15px;-webkit-appearance:none}
+.rcat select.btn{max-width:220px}
+#npinfo{color:#888;font-size:12.5px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
