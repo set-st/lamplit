@@ -529,6 +529,14 @@ class H(BaseHTTPRequestHandler):
             if re.match(r'^\w{12}$', tid) and lib.q1('SELECT 1 FROM tracks WHERE id=?', (tid,)):
                 lib.ex('INSERT INTO plays(cid, track_id, ts) VALUES (?,?,?)', (REQ.cid, tid, time.time()))
             self.jsn({'ok': 1})
+        if p == 'api/meta':
+            if re.match(r'^\w{12}$', f.get('album', '')):
+                found = meta.album_now(f['album'])
+            elif re.match(r'^\w{10}$', f.get('artist', '')):
+                found = meta.artist_now(f['artist'])
+            else:
+                raise R(400, b'')
+            self.jsn({'ok': found is not None, 'found': found or []})
         if p == 'api/profile':
             a, uid, name = f.get('a'), f.get('u', ''), (f.get('name') or '').strip()[:40]
             if a == 'add' and name:
@@ -549,6 +557,7 @@ class H(BaseHTTPRequestHandler):
                 lib.ex('UPDATE albums SET cover_try=0 WHERE cover=0')
                 lib.ex('UPDATE artists SET pic_try=0 WHERE pic=0')
                 lib.ex("UPDATE artists SET meta_try=0 WHERE qid=''")
+                lib.ex("UPDATE albums SET mb_try=0 WHERE cover=0 OR year=0 OR genre=''")
                 meta.wake()
             raise R(303, b'', headers=hdr)
         raise R(404, b'')

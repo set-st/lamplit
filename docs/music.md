@@ -49,7 +49,9 @@ tags and names say nothing.
 
 None of them needs a key. A background worker goes through the missing covers, photos and Wikidata links slowly
 (MusicBrainz at most one request a second) and retries failures after a week; biographies and lyrics are fetched
-when first shown and then kept in the database. Settings shows how far it got and can start it again.
+when first shown and then kept in the database. Settings shows how far it got and can start it again (MusicBrainz
+included). An album or artist page that lacks something has a "Find missing metadata" button: the server looks right
+away, whatever the earlier attempts were, and the page shows what was found.
 
 ## Playing on devices in the network
 

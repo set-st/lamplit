@@ -229,6 +229,49 @@ def lyrics(tid):
     return {'synced': synced, 'plain': plain}
 
 
+# ---------------------------------------------------------------- on request (the button on an album / artist page)
+def album_now(aid):
+    """Looks for what the album lacks right now (MusicBrainz + Cover Art Archive, then Deezer for the cover), whatever
+    the earlier attempts were. What was found: a list of 'cover' / 'year' / 'genre'; None: the services did not answer."""
+    before = lib.q1('SELECT id, title, artist, genre, cover, year FROM albums WHERE id=?', (aid,))
+    if not before:
+        return []
+    ok = album_mb(before)
+    lib.fill_from_mb()
+    al = lib.q1('SELECT id, title, artist, genre, cover, year FROM albums WHERE id=?', (aid,))
+    if not al['cover'] and al['artist']:
+        got = album_cover(al)
+        lib.ex('UPDATE albums SET cover=?, cover_src=?, cover_try=? WHERE id=?',
+               (1 if got else 0, 'deezer' if got else 'none', time.time(), aid))
+        ok = ok or got
+        al = lib.q1('SELECT id, title, artist, genre, cover, year FROM albums WHERE id=?', (aid,))
+    found = [k for k in ('cover', 'year', 'genre') if al[k] and not before[k]]
+    return found if (found or ok) else None
+
+
+def artist_now(arid):
+    """The same for an artist: the photo (Deezer), the MusicBrainz / Wikidata link (for the biography)."""
+    ar = lib.q1('SELECT * FROM artists WHERE id=?', (arid,))
+    if not ar:
+        return []
+    found, answered = [], False
+    if not ar['pic']:
+        ok = artist_photo(ar)
+        lib.ex('UPDATE artists SET pic=?, pic_try=? WHERE id=?', (1 if ok else 0, time.time(), arid))
+        if ok:
+            found.append('photo')
+        answered = True
+    if not ar['qid']:
+        mbid, qid = find_qid(ar)
+        if mbid is not None:
+            answered = True
+            lib.ex('UPDATE artists SET mbid=?, qid=?, meta_try=? WHERE id=?', (mbid or '', qid or '', time.time(), arid))
+            if qid:
+                found.append('bio')
+    lib.ex("DELETE FROM bios WHERE artist_id=? AND text=''", (arid,))      # fetched again when the page is shown
+    return found if (found or answered) else None
+
+
 # ---------------------------------------------------------------- the background worker
 STATE = {'busy': False}
 _wake = threading.Event()

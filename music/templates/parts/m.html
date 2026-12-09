@@ -22,11 +22,16 @@
  'bt': 'M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z',
  'phone': 'M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z',
  'vol': 'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
+ 'sync': 'M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z',
  'lucky': 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z',
 } %}
 {% macro ic(n) %}<svg viewBox="0 0 24 24" class="i-{{ n }}"><path d="{{ IC[n] }}"/></svg>{% endmacro %}
 
 {% import 'shared/ui.html' as ui %}
+{# "Find missing metadata": a button that asks the server now (album or artist) and shows the page again #}
+{% macro meta_btn(kind, id) -%}
+<a class="btn mmore" href="#" data-meta="{{ kind }}={{ id }}" data-busy-t="{{ t('meta_busy') }}" data-none-t="{{ t('meta_none') }}" data-fail-t="{{ t('meta_fail') }}">{{ ic('sync') }}{{ t('meta_more') }}</a>
+{%- endmacro %}
 {% macro avatar(a) %}{{ ui.avatar(a) }}{% endmacro %}
 
 {% macro cover(al, small=True) -%}

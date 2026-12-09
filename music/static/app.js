@@ -217,6 +217,7 @@ document.addEventListener('click',function(e){
   if(a.getAttribute('data-shuffle')){e.preventDefault();playList(firstList(),null,true);return}
   if(a.getAttribute('data-mix')){e.preventDefault();playList(api('mix=1'),0);return}
   if(a.getAttribute('data-u')&&closest(a,'more')){e.preventDefault();more(a);return}
+  if(a.getAttribute('data-meta')){e.preventDefault();findMeta(a);return}
   var h=a.getAttribute('href');
   if(h&&h.indexOf(P)==0&&!a.target&&!a.getAttribute('data-full')&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&h.indexOf('/stream/')<0&&h.indexOf('/settings')<0){e.preventDefault();npClose();nav(h,true)}
   return}
@@ -254,12 +255,25 @@ function btInit(){var box=$('btbox');if(!box)return;var B={};try{B=JSON.parse(bo
   else if(act=='forget'){xhr('POST',P+'api/out/bt/forget','m='+encodeURIComponent(m),function(){list()})}};
  list()}
 
+/* "Find missing metadata" on an album / artist page: the server looks now (a few seconds: MusicBrainz is slow on
+   purpose), then the page is shown again with what was found */
+function findMeta(a){if(a.getAttribute('data-busy'))return;a.setAttribute('data-busy','1');var lbl=a.lastChild;
+ var txt=lbl.nodeValue;lbl.nodeValue=a.getAttribute('data-busy-t');setCls(a,'spin',true);
+ xhr('POST',P+'api/meta',a.getAttribute('data-meta'),function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}setCls(a,'spin',false);
+  if(r&&r.found&&r.found.length){nav(location.pathname+location.search,false,window.pageYOffset);return}
+  lbl.nodeValue=a.getAttribute(r&&r.ok?'data-none-t':'data-fail-t');setTimeout(function(){lbl.nodeValue=txt;a.removeAttribute('data-busy')},4000)})}
+
 /* "Show more": the next cards or rows */
 function more(a){if(a.getAttribute('data-busy'))return;a.setAttribute('data-busy','1');var p=a.parentNode,txt=a.innerHTML;a.innerHTML='…';
  xhr('GET',a.getAttribute('data-u'),null,function(s,t){if(s!=200){a.innerHTML=txt;a.removeAttribute('data-busy');return}
   var parts=t.split('<!--more-->'),prev=p.previousElementSibling;
   if(prev&&hasCls(prev,'grid'))prev.insertAdjacentHTML('beforeend',parts[0]);else p.insertAdjacentHTML('beforebegin',parts[0]);
-  p.insertAdjacentHTML('afterend',parts[1]||'');p.parentNode.removeChild(p);marks()})}
+  p.insertAdjacentHTML('afterend',parts[1]||'');p.parentNode.removeChild(p);marks();watchMore()})}
+/* as in Movies: the next part comes by itself a screen before the end of the list (current browsers and the Android
+   app); without IntersectionObserver (old iPads) the button stays to be pressed */
+var io=window.IntersectionObserver?new IntersectionObserver(function(es){for(var i=0;i<es.length;i++)if(es[i].isIntersecting){
+ io.unobserve(es[i].target);more(es[i].target)}},{rootMargin:'0px 0px 1000px 0px'}):null;
+function watchMore(){if(!io)return;var b=document.querySelectorAll('#main .more a[data-u]');for(var i=0;i<b.length;i++)if(!b[i].getAttribute('data-busy'))io.observe(b[i])}
 
 /* ================================================================ pages swapped in place */
 var navX=null;
@@ -271,7 +285,7 @@ function nav(u,push,scroll){if(navX)navX.abort();
   if(push)history.pushState({y:0},'',u);
   var tabs=$('tabs').childNodes;for(var i=0;i<tabs.length;i++)if(tabs[i].getAttribute)setCls(tabs[i],'on',tabs[i].getAttribute('data-k')==r.n);
   var q=/[?&]q=([^&]*)/.exec(u);$('sf').q.value=q?decodeURIComponent(q[1].replace(/\+/g,' ')):'';
-  window.scrollTo(0,scroll||0);marks();menuOff();outsOff();btInit();outsList();if(TV)tvFirst()})}
+  window.scrollTo(0,scroll||0);marks();menuOff();outsOff();btInit();outsList();watchMore();if(TV)tvFirst()})}
 window.addEventListener('popstate',function(e){npClose();nav(location.pathname+location.search,false,e.state&&e.state.y)});
 $('sf').addEventListener('submit',function(e){e.preventDefault();var v=$('sf').q.value.replace(/^\s+|\s+$/g,'');if(!v)return;
  if($('sf').q.blur)$('sf').q.blur();nav(P+'search?q='+encodeURIComponent(v),true)});
@@ -301,5 +315,5 @@ if(window.navigator.standalone)document.addEventListener('click',function(e){var
 volView();
 if(OUT){show();devLine();startPoll()}
 else if(Q.list.length&&cur()){au.src=src(cur());au.preload='metadata';show()}else show();
-playing();btInit();outsList();
+playing();btInit();outsList();watchMore();
 })();
