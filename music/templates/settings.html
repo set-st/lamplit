@@ -11,7 +11,7 @@
 {#- #}<p><a class="btn red" href="{{ P }}settings/browse">{{ t('root_change') }}</a></p><p class="muted help">{{ t('root_help') }}</p></div>
 {#- the library and its scan #}
 <form class="set" method="post" action="{{ P }}settings"><label>{{ t('library') }}</label>
-{#- #}<p>{{ t('stats')|format(n.artists, n.albums, n.tracks) }}<br><span class="muted">{{ t('last_scan') }}: {{ last }}
+{#- #}<p>{{ t('lib_stats')|format(n.artists, n.albums, n.tracks) }}<br><span class="muted">{{ t('last_scan') }}: {{ last }}
 {%- if scan.scanning %} · {{ t('scanning')|format(scan.done, scan.total) }}{% endif %}</span></p>
 {#- #}<p><button class="btn red" name="rescan" value="1">{{ t('rescan') }}</button></p><p class="muted help">{{ t('rescan_help') }}</p></form>
 {#- metadata from the internet #}
