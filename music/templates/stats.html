@@ -1,0 +1,28 @@
+{# Listening statistics of this profile (app.py p_stats): the period, totals, the chart, the tops with their counts. #}
+{% extends 'base.html' %}
+{% block body %}{% import 'parts/m.html' as m %}
+<div class="chips">{% for k in periods %}<a href="{{ P }}stats?p={{ k }}" class="{{ 'on' if k == per else '' }}">{{ t('per_' + k) }}</a>{% endfor %}</div>
+<div class="stot">
+ <div><b>{{ tot.plays }}</b><span>{{ t('st_plays') }}</span></div>
+ <div><b>{{ '%.1f'|format(tot.hours) if tot.hours < 10 else tot.hours|round|int }}</b><span>{{ t('st_hours') }}</span></div>
+ <div><b>{{ tot.songs }}</b><span>{{ t('st_songs') }}</span></div>
+ <div><b>{{ tot.artists }}</b><span>{{ t('st_artists') }}</span></div>
+</div>
+{% if not tot.plays %}<p class="empty">{{ t('st_empty') }}</p>{% else %}
+<h2>{{ t('st_chart') }}</h2>
+<div class="chart">{% for b in bars %}<div title="{{ b.label }}: {{ b.n }}"><i style="height:{{ b.h }}%"></i><small>{{ b.label if b.show else '' }}</small></div>{% endfor %}</div>
+<h2>{{ t('st_top_ar') }}</h2>
+<div class="rank">{% for ar, n in artists %}<a class="rk" href="{{ P }}artist/{{ ar.id }}"><span class="no">{{ loop.index }}</span>
+ <span class="ri round">{% if ar.pic %}<img src="{{ P }}art/ar/{{ ar.id }}.jpg" alt="">{% elif ar.alc %}<img src="{{ P }}art/al/{{ ar.alc }}_s.jpg" alt="">{% else %}<span class="ph h{{ (ar.id[:2]|int(0, 16)) % 6 }}">{{ m.ic('person') }}</span>{% endif %}</span>
+ <span class="rt"><b>{{ ar.name }}</b><i class="bar"><i style="width:{{ (n * 100 / amax)|round|int }}%"></i></i></span><span class="rn">{{ n }}</span></a>{% endfor %}</div>
+<h2>{{ t('st_top_al') }}</h2>
+<div class="rank">{% for al, n in albums %}<a class="rk" href="{{ P }}album/{{ al.id }}"><span class="no">{{ loop.index }}</span>
+ <span class="ri">{{ m.cover(al) }}</span><span class="rt"><b>{{ al.title|alb }}</b><small>{{ al.artist }}{% if al.year %} · {{ al.year }}{% endif %}</small></span><span class="rn">{{ n }}</span></a>{% endfor %}</div>
+<h2>{{ t('st_top_songs') }}</h2>
+<div class="tl" data-q='{{ tj|tojson }}'>{% for r, n in songs %}<div class="tr" data-i="{{ loop.index0 }}" data-id="{{ r.id }}"><span class="no">{{ loop.index }}</span>
+ <span class="tc">{% if r.album_id in covers %}<img src="{{ P }}art/al/{{ r.album_id }}_s.jpg" alt="">{% else %}<span class="ph h{{ ((r.album_id or '00')[:2]|int(0, 16)) % 6 }}">{{ m.ic('note') }}</span>{% endif %}</span>
+ <span class="tt"><b>{{ r.title }}</b><span>{{ r.artist }}{% if r.album %} · {{ r.album|alb }}{% endif %}</span></span><a class="lh" href="#" title="{{ t('fav_add') }}">{{ m.ic('heart_o') }}{{ m.ic('heart') }}</a><span class="rn">{{ n }}</span><a class="mo" href="#">{{ m.ic('more') }}</a></div>{% endfor %}</div>
+{% if genres %}<h2>{{ t('st_genres') }}</h2>
+<div class="rank">{% for g, n in genres %}<a class="rk" href="{{ P }}genre/{{ g|urlencode }}"><span class="rt"><b>{{ g }}</b><i class="bar"><i style="width:{{ (n * 100 / gmax)|round|int }}%"></i></i></span><span class="rn">{{ n }}</span></a>{% endfor %}</div>{% endif %}
+{% endif %}
+{% endblock %}

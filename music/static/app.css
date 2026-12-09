@@ -190,3 +190,43 @@ html.sa #nphd{padding-top:28px}   /* iOS home-screen app: the status bar is draw
 #outlist .st{color:#ff9e40}
 #btbox .srow .btn{margin-left:8px}
 #outset .help svg{width:16px;height:16px;fill:currentColor;vertical-align:-3px}
+/* favourites: the heart in the player and the now-playing view, a small heart on liked rows, the card on Home */
+.lk-b .i-heart{display:none}.lk-b.lk .i-heart{display:inline}.lk-b.lk .i-heart_o{display:none}.lk-b.lk{color:#ff6d00}
+#npt{position:relative;padding-right:44px}
+#nplike{position:absolute;right:0;top:2px;padding:6px;color:#ccc}#nplike svg{width:26px;height:26px;fill:currentColor}#nplike.lk{color:#ff6d00}
+.mixes{display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;margin:6px}
+.mixes .lucky{-webkit-flex:1 1 300px;flex:1 1 300px;margin:6px}
+.lucky.fav{background:-webkit-linear-gradient(left,#d81b60,#8e24aa);background:linear-gradient(90deg,#d81b60,#8e24aa)}
+@media(max-width:700px){#like{display:none}}
+/* statistics: totals, the chart, the tops */
+.stot{display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;padding:6px 6px 0}
+.stot div{-webkit-flex:1 1 140px;flex:1 1 140px;margin:6px;padding:14px 16px;background:#1c1c1c;border-radius:10px}
+.stot b{display:block;font-size:28px;font-weight:700;color:#ff9e40}.stot span{color:#aaa;font-size:14px}
+.chart{display:-webkit-flex;display:flex;-webkit-align-items:flex-end;align-items:flex-end;height:150px;padding:0 12px 22px;position:relative}
+.chart div{-webkit-flex:1;flex:1;height:100%;position:relative;margin:0 1px}
+.chart i{position:absolute;left:0;right:0;bottom:0;background:#ff6d00;border-radius:3px 3px 0 0;min-height:1px;opacity:.85}
+.chart div:hover i{opacity:1}
+.chart small{position:absolute;top:100%;left:50%;margin-left:-20px;width:40px;text-align:center;color:#888;font-size:11px;padding-top:4px;white-space:nowrap}
+.rank{padding:0 12px;max-width:760px}
+.rk{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:6px 0;color:#f1f1f1}
+.rk .no{width:26px;color:#888;font-size:14px;-webkit-flex-shrink:0;flex-shrink:0}
+.rk .ri{width:44px;height:44px;border-radius:4px;overflow:hidden;background:#222;margin-right:12px;-webkit-flex-shrink:0;flex-shrink:0}
+.rk .ri.round{border-radius:50%}.rk .ri img,.rk .ri .ph{width:100%;height:100%;object-fit:cover}.rk .ri img{display:block}
+.rk .rt{-webkit-flex:1;flex:1;min-width:0}.rk .rt b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rk .rt small{display:block;color:#aaa;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rk .bar{display:block;height:4px;background:#2a2a2a;border-radius:2px;margin-top:6px;overflow:hidden}.rk .bar i{display:block;height:100%;background:#ff6d00}
+.rk .rn,.tr .rn{color:#aaa;font-size:14px;margin-left:12px;min-width:28px;text-align:right}
+/* the heart on a row: on hover (or focus), always when liked */
+.tr .lh{visibility:hidden;color:#aaa;padding:6px;margin-right:4px}.tr .lh svg{width:18px;height:18px;fill:currentColor;vertical-align:-4px;display:block}
+.tr .lh .i-heart{display:none}.tr.lk .lh .i-heart{display:block}.tr.lk .lh .i-heart_o{display:none}
+.tr:hover .lh,.tr:focus .lh,.tr.lk .lh{visibility:visible}.tr.lk .lh{color:#ff6d00}.tr .lh:hover{color:#fff}.tr.lk .lh:hover{color:#ff9e40}
+/* playlists: the mosaic, the edit controls, the menu's caption, the toast */
+.mos{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+.mos img{position:static!important;float:left;width:50%!important;height:50%!important;object-fit:cover}
+.hero .big .mos{position:relative}
+.tr .ed{display:-webkit-flex;display:flex;margin-left:6px}.tr .ed a{padding:6px;color:#aaa}.tr .ed a.off{visibility:hidden}
+.tr .ed svg{width:20px;height:20px;fill:currentColor;display:block}.tr .ed a:hover{color:#fff}
+#menu .mh{margin:4px 18px 6px;color:#aaa;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+#menu small{color:#888;margin-left:6px}
+#toast{position:fixed;left:50%;bottom:90px;-webkit-transform:translateX(-50%);transform:translateX(-50%);background:#323232;color:#fff;padding:10px 18px;border-radius:8px;z-index:50;box-shadow:0 4px 14px rgba(0,0,0,.5);font-size:14px;max-width:90%}
+#toast.off{display:none}

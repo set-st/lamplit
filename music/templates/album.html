@@ -6,7 +6,7 @@
  <div class="info"><h1>{{ al.title }}</h1>
   <p>{% if al.artist_id %}<a href="{{ P }}artist/{{ al.artist_id }}">{{ al.artist }}</a>{% else %}{{ al.artist or t('unknown') }}{% endif %}</p>
   <p class="muted">{% if al.year %}{{ al.year }} · {% endif %}{% if al.genre %}{{ al.genre }} · {% endif %}{{ al.n }} {{ t('n_songs') }} · {{ al.dur|total }}</p>
-  <p class="acts"><a class="btn red" href="#" data-play="0">{{ m.ic('play') }}{{ t('play') }}</a><a class="btn" href="#" data-shuffle="1">{{ m.ic('shuffle') }}{{ t('shuffle') }}</a>{% if not al.cover or not al.year or not al.genre %}{{ m.meta_btn('album', al.id) }}{% endif %}</p>
+  <p class="acts"><a class="btn red" href="#" data-play="0">{{ m.ic('play') }}{{ t('play') }}</a><a class="btn" href="#" data-shuffle="1">{{ m.ic('shuffle') }}{{ t('shuffle') }}</a><a class="btn" href="#" data-pladd="album" data-album="{{ al.id }}">{{ m.ic('plist') }}{{ t('pl_add') }}</a>{% if not al.cover or not al.year or not al.genre %}{{ m.meta_btn('album', al.id) }}{% endif %}</p>
  </div>
 </div>
 {{ m.tracks(tracks, tj, None, show_album=False, show_artist=various, numbers=True, discs=discs) }}

@@ -26,6 +26,18 @@ browser down to iOS 8 Safari, and a tab of the [Android app](android.md).
 - The header is the same as in Movies and Tube (sizes, icons, the search field, breakpoints).
 - Interface languages: Ukrainian, English, Russian (Settings).
 
+## Favourites, playlists, statistics
+
+Each profile has its own (as its plays):
+- **Favourites**: the heart in the player, in the now-playing view, on a song row (on hover; always on liked songs) or
+  "Add to favourites" in a song's menu. Playlists → Favourite songs; the automatic playlists "Favourites" (on Home,
+  shuffled) and "Favourites mix" (the liked songs and other songs by the same artists).
+- **Playlists**: made on the Playlists tab or with "Add to playlist" (a song's menu, an album page: the whole album).
+  "Edit" renames or deletes a playlist, moves songs up and down, removes them.
+- **Statistics**: for a week, a month, a year or all time: plays, hours of music, different songs and artists, a chart
+  per day (per month for a year or more) and the top artists, albums, songs and genres. A song counts after 30
+  seconds or half of it, in the browser or on a network device.
+
 ## Where the metadata comes from
 
 1. **The files**: tags read by [mutagen](https://mutagen.readthedocs.io/) (ID3, MP4, Vorbis comments, APE): title,

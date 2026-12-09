@@ -64,7 +64,9 @@ def avatar(u, size=30):
 def page(tpl, title, nav, **ctx):
     s = REQ.s
     me = lib.q1('SELECT * FROM users WHERE id=?', (REQ.uid,))
-    return ENV.get_template(tpl).render(title=title, nav=nav, lg=s['lg'], s=s, nav_items=NAV, me=avatar(me), uid=REQ.uid, **ctx)
+    liked = [r['track_id'] for r in lib.q('SELECT track_id FROM likes WHERE cid=?', (REQ.uid,))]
+    return ENV.get_template(tpl).render(title=title, nav=nav, lg=s['lg'], s=s, nav_items=NAV, me=avatar(me), uid=REQ.uid,
+                                        liked=liked, **ctx)
 
 
 def p_who(h, s, qs):
@@ -72,7 +74,8 @@ def p_who(h, s, qs):
     return page('who.html', T(s, 'who'), 'who', users=us, manage=qs.get('m') == '1', can_del=len(us) > 1)
 
 
-NAV = (('home', ''), ('artists', 'artists'), ('albums', 'albums'), ('songs', 'songs'), ('genres', 'genres'))
+NAV = (('home', ''), ('artists', 'artists'), ('albums', 'albums'), ('songs', 'songs'), ('genres', 'genres'), ('pls', 'playlists'),
+       ('stats', 'stats'))
 
 
 # ---------------------------------------------------------------- data for the pages
@@ -143,6 +146,177 @@ def p_home(h, s, qs):
                 artists=artist_cards(top_ar), disc=album_cards(disc), genres=genres, empty=empty, scan=lib.STATE)
 
 
+# ---------------------------------------------------------------- favourites and statistics (per profile)
+def liked_rows(cid):
+    return lib.q('SELECT %s FROM likes l JOIN tracks t ON t.id=l.track_id WHERE l.cid=? ORDER BY l.ts DESC' % TRACK_COLS_T, (cid,))
+
+
+def p_favorites(h, s, qs):
+    rows = liked_rows(REQ.cid)
+    return page('favorites.html', T(s, 'favs'), 'pls', tracks=rows, tj=tjson(rows), covers=covered({r['album_id'] for r in rows}),
+                total=sum(int(r['dur'] or 0) for r in rows))
+
+
+def fav_mix(cid):
+    """The mix by the favourites: the liked songs and as many unheard-of ones by the same artists, shuffled."""
+    liked = liked_rows(cid)
+    ids = {r['id'] for r in liked}
+    ars = list({r['artist_id'] for r in liked if r['artist_id']})
+    more = lib.q('SELECT %s FROM tracks WHERE artist_id IN (%s) ORDER BY random() LIMIT 120' % (TRACK_COLS, ','.join('?' * len(ars))),
+                 ars) if ars else []
+    rows = random.sample(liked, min(len(liked), 30)) + [r for r in more if r['id'] not in ids][:30]
+    random.shuffle(rows)
+    return rows
+
+
+# ---------------------------------------------------------------- playlists (this profile's, editable)
+def my_pl(pid):
+    return lib.q1('SELECT * FROM playlists WHERE id=? AND cid=?', (pid, REQ.cid))
+
+
+def pl_rows(pid):
+    return lib.q('SELECT %s, i.pos FROM pl_items i JOIN tracks t ON t.id=i.track_id WHERE i.pl=? ORDER BY i.pos' % TRACK_COLS_T, (pid,))
+
+
+def pl_cards(cid):
+    """The playlists with how many songs and up to four covers (a mosaic)."""
+    out = []
+    for p in lib.q('SELECT * FROM playlists WHERE cid=? ORDER BY ts DESC', (cid,)):
+        al = lib.q('''SELECT DISTINCT t.album_id FROM pl_items i JOIN tracks t ON t.id=i.track_id JOIN albums a ON a.id=t.album_id
+                      WHERE i.pl=? AND a.cover=1 ORDER BY i.pos LIMIT 4''', (p['id'],))
+        n = lib.q1('SELECT COUNT(*) c FROM pl_items WHERE pl=?', (p['id'],))['c']
+        out.append({'id': p['id'], 'name': p['name'], 'n': n, 'covers': [r['album_id'] for r in al]})
+    return out
+
+
+def p_playlists(h, s, qs):
+    nf = lib.q1('SELECT COUNT(*) c FROM likes WHERE cid=?', (REQ.cid,))['c']
+    return page('playlists.html', T(s, 'pls'), 'pls', pls=pl_cards(REQ.cid), nfav=nf)
+
+
+def p_playlist(h, s, pid, qs):
+    pl = my_pl(pid)
+    if not pl:
+        return None
+    rows = pl_rows(pid)
+    return page('playlist.html', pl['name'], 'pls', pl=pl, tracks=rows, tj=tjson(rows), covers=covered({r['album_id'] for r in rows}),
+                total=sum(int(r['dur'] or 0) for r in rows), edit=qs.get('e') == '1',
+                mosaic=pl_cards(REQ.cid) and next((c['covers'] for c in pl_cards(REQ.cid) if c['id'] == pid), []))
+
+
+def pl_renumber(pid):
+    for k, r in enumerate(lib.q('SELECT rowid FROM pl_items WHERE pl=? ORDER BY pos, rowid', (pid,))):
+        lib.ex('UPDATE pl_items SET pos=? WHERE rowid=?', (k, r['rowid']))
+
+
+def pl_add(pid, ids):
+    top = lib.q1('SELECT MAX(pos) m FROM pl_items WHERE pl=?', (pid,))['m']
+    k = -1 if top is None else top
+    for tid in ids:
+        if re.match(r'^\w{12}$', tid) and lib.q1('SELECT 1 FROM tracks WHERE id=?', (tid,)):
+            k += 1
+            lib.ex('INSERT INTO pl_items(pl, pos, track_id) VALUES (?,?,?)', (pid, k, tid))
+
+
+def pl_post(f):
+    """api/pl: new (name, ids), add (pl, ids), rm (pl, pos), move (pl, pos, to), ren (pl, name), del (pl)."""
+    a, name = f.get('a'), (f.get('name') or '').strip()[:80]
+    ids = [x for x in (f.get('ids') or '').split(',') if x]
+    if a == 'new' and name:
+        pid = secrets.token_hex(6)
+        lib.ex('INSERT INTO playlists(id, cid, name, ts) VALUES (?,?,?,?)', (pid, REQ.cid, name, time.time()))
+        pl_add(pid, ids)
+        return pid
+    pl = my_pl(f.get('pl', ''))
+    if not pl:
+        return None
+    pid = pl['id']
+    if a == 'add':
+        pl_add(pid, ids)
+    elif a == 'rm':
+        lib.ex('DELETE FROM pl_items WHERE pl=? AND pos=?', (pid, int(f.get('pos') or -1)))
+        pl_renumber(pid)
+    elif a == 'move':
+        rows = [r['track_id'] for r in lib.q('SELECT track_id FROM pl_items WHERE pl=? ORDER BY pos', (pid,))]
+        i, j = int(f.get('pos') or 0), int(f.get('to') or 0)
+        if 0 <= i < len(rows) and 0 <= j < len(rows):
+            rows.insert(j, rows.pop(i))
+            lib.ex('DELETE FROM pl_items WHERE pl=?', (pid,))
+            for k, tid in enumerate(rows):
+                lib.ex('INSERT INTO pl_items(pl, pos, track_id) VALUES (?,?,?)', (pid, k, tid))
+    elif a == 'ren' and name:
+        lib.ex('UPDATE playlists SET name=? WHERE id=?', (name, pid))
+    elif a == 'del':
+        lib.ex('DELETE FROM pl_items WHERE pl=?', (pid,))
+        lib.ex('DELETE FROM playlists WHERE id=?', (pid,))
+    return pid
+
+
+PERIODS = (('week', 7), ('month', 30), ('year', 365), ('all', 0))
+
+
+def p_stats(h, s, qs):
+    """Listening statistics of this profile for a period: totals, plays per day (per month for a year or more), the top
+    artists, albums, songs and genres."""
+    per = qs.get('p') if qs.get('p') in dict(PERIODS) else 'month'
+    days = dict(PERIODS)[per]
+    now = time.time()
+    since = now - days * 86400 if days else 0
+    pl = lib.q('''SELECT p.ts, t.id, t.dur, t.artist_id, t.album_id, t.genre FROM plays p JOIN tracks t ON t.id=p.track_id
+                  WHERE p.cid=? AND p.ts>=? ORDER BY p.ts''', (REQ.cid, since))
+    tot = {'plays': len(pl), 'hours': sum(int(r['dur'] or 0) for r in pl) / 3600, 'songs': len({r['id'] for r in pl}),
+           'artists': len({r['artist_id'] for r in pl if r['artist_id']})}
+    # the chart: days for a week or a month, months for a year or all time
+    bars = []
+    if days and days <= 30:
+        for k in range(days - 1, -1, -1):
+            d = time.localtime(now - k * 86400)
+            bars.append({'key': time.strftime('%Y-%m-%d', d), 'label': '%d.%02d' % (d.tm_mday, d.tm_mon), 'n': 0})
+        keyf = lambda ts: time.strftime('%Y-%m-%d', time.localtime(ts))
+    else:
+        first = time.localtime(pl[0]['ts'] if pl else now) if not days else time.localtime(now - 334 * 86400)
+        y, m = first.tm_year, first.tm_mon
+        last = time.localtime(now)
+        while (y, m) <= (last.tm_year, last.tm_mon):
+            bars.append({'key': '%d-%02d' % (y, m), 'label': '%02d.%d' % (m, y % 100), 'n': 0})
+            y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+        keyf = lambda ts: time.strftime('%Y-%m', time.localtime(ts))
+    idx = {b['key']: b for b in bars}
+    for r in pl:
+        b = idx.get(keyf(r['ts']))
+        if b:
+            b['n'] += 1
+    mx = max([b['n'] for b in bars] or [0]) or 1
+    for b in bars:
+        b['h'] = round(b['n'] * 100 / mx)
+    step = max(1, len(bars) // 10)              # a label under every few bars
+    for i, b in enumerate(bars):
+        b['show'] = (len(bars) - 1 - i) % step == 0
+
+    def top(key, n):
+        c = {}
+        for r in pl:
+            if r[key]:
+                c[r[key]] = c.get(r[key], 0) + 1
+        return sorted(c.items(), key=lambda kv: -kv[1])[:n]
+    ta = top('artist_id', 10)
+    arows = {r['id']: r for r in artist_cards(lib.q('SELECT * FROM artists WHERE id IN (%s)' % ','.join('?' * len(ta)), [k for k, _ in ta]))} if ta else {}
+    tb = top('album_id', 10)
+    brows = {r['id']: r for r in lib.q('SELECT * FROM albums WHERE id IN (%s)' % ','.join('?' * len(tb)), [k for k, _ in tb])} if tb else {}
+    tt = top('id', 20)
+    trows = {r['id']: r for r in lib.q('SELECT %s FROM tracks WHERE id IN (%s)' % (TRACK_COLS, ','.join('?' * len(tt))), [k for k, _ in tt])} if tt else {}
+    songs = [(trows[k], n) for k, n in tt if k in trows]
+    gc = {}
+    for r in pl:
+        for g in genre_split(r['genre']):
+            gc[g] = gc.get(g, 0) + 1
+    genres = sorted(gc.items(), key=lambda kv: -kv[1])[:10]
+    return page('stats.html', T(s, 'stats'), 'stats', per=per, periods=[k for k, _ in PERIODS], tot=tot, bars=bars,
+                artists=[(arows[k], n) for k, n in ta if k in arows], albums=[(brows[k], n) for k, n in tb if k in brows],
+                songs=songs, tj=tjson([r for r, _ in songs]), covers=covered({r['album_id'] for r, _ in songs}), genres=genres,
+                amax=ta[0][1] if ta else 1, gmax=genres[0][1] if genres else 1)
+
+
 SORTS = {
     'albums': {'name': 'title COLLATE NOCASE', 'artist': 'artist COLLATE NOCASE, year', 'year': 'year DESC, title COLLATE NOCASE',
                'added': 'added DESC, title COLLATE NOCASE'},
@@ -186,6 +360,7 @@ def p_artists(h, s, qs):
 
 
 TRACK_COLS = 'id, path, title, artist, artist_id, album, album_id, dur, codec, track, disc, year'
+TRACK_COLS_T = ', '.join('t.' + c.strip() for c in TRACK_COLS.split(','))
 
 
 def p_songs(h, s, qs):
@@ -518,9 +693,14 @@ class H(BaseHTTPRequestHandler):
             raise R(303, b'', headers={'Location': P + 'who'})
         if p == 'settings/browse':
             self.html(p_browse(self, s, qs))
-        if p in ('albums', 'artists', 'songs', 'genres', 'search', 'settings'):
+        if p in ('albums', 'artists', 'songs', 'genres', 'search', 'settings', 'favorites', 'stats', 'playlists'):
             self.html({'albums': p_albums, 'artists': p_artists, 'songs': p_songs, 'genres': p_genres, 'search': p_search,
-                       'settings': p_settings}[p](self, s, qs))
+                       'settings': p_settings, 'favorites': p_favorites, 'stats': p_stats, 'playlists': p_playlists}[p](self, s, qs))
+        m = re.match(r'^playlist/(\w{12})$', p)
+        if m:
+            self.html(p_playlist(self, s, m.group(1), qs))
+        if p == 'api/playlists':
+            self.jsn([{'id': c['id'], 'name': c['name'], 'n': c['n']} for c in pl_cards(REQ.cid)])
         m = re.match(r'^album/(\w{12})$', p)
         if m:
             self.html(p_album(self, s, m.group(1)))
@@ -582,6 +762,12 @@ class H(BaseHTTPRequestHandler):
             ids = [a['id'] for a in genre_albums(qs['genre'])]
             rows = lib.q('SELECT %s FROM tracks WHERE album_id IN (%s) ORDER BY artist, year, album_id, disc, track'
                          % (TRACK_COLS, ','.join('?' * len(ids))), ids) if ids else []
+        elif qs.get('pl'):
+            rows = pl_rows(qs['pl']) if my_pl(qs['pl']) else []
+        elif qs.get('fav'):
+            rows = liked_rows(REQ.cid)
+        elif qs.get('favmix'):
+            rows = fav_mix(REQ.cid)
         elif qs.get('mix'):
             fav = lib.q('''SELECT t.artist_id, COUNT(*) c FROM plays p JOIN tracks t ON t.id=p.track_id WHERE p.cid=?
                            GROUP BY t.artist_id ORDER BY c DESC LIMIT 15''', (REQ.cid,))
@@ -600,6 +786,20 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         body = self.rfile.read(n).decode('utf-8', 'replace') if n else ''
         f = {k: v[-1] for k, v in urllib.parse.parse_qs(body).items()}
+        if p == 'api/pl':
+            pid = pl_post(f)
+            if f.get('back'):               # a form on the playlist pages: back to the page
+                go = P + 'playlists' if f.get('a') == 'del' or not pid else P + 'playlist/' + pid + ('?e=1' if f.get('a') in ('ren', 'rm', 'move') else '')
+                raise R(303, b'', headers={'Location': go})
+            self.jsn({'ok': pid is not None, 'id': pid or ''})
+        if p == 'api/like':
+            tid = f.get('id', '')
+            if re.match(r'^\w{12}$', tid) and lib.q1('SELECT 1 FROM tracks WHERE id=?', (tid,)):
+                if f.get('on') == '1':
+                    lib.ex('INSERT OR REPLACE INTO likes(cid, track_id, ts) VALUES (?,?,?)', (REQ.cid, tid, time.time()))
+                else:
+                    lib.ex('DELETE FROM likes WHERE cid=? AND track_id=?', (REQ.cid, tid))
+            self.jsn({'ok': 1})
         if p == 'api/played':
             tid = f.get('id', '')
             if re.match(r'^\w{12}$', tid) and lib.q1('SELECT 1 FROM tracks WHERE id=?', (tid,)):
@@ -622,6 +822,10 @@ class H(BaseHTTPRequestHandler):
             elif a == 'del' and len(lib.users()) > 1:
                 lib.ex('DELETE FROM users WHERE id=?', (uid,))
                 lib.ex('DELETE FROM plays WHERE cid=?', (uid,))
+                lib.ex('DELETE FROM likes WHERE cid=?', (uid,))
+                for r in lib.q('SELECT id FROM playlists WHERE cid=?', (uid,)):
+                    lib.ex('DELETE FROM pl_items WHERE pl=?', (r['id'],))
+                lib.ex('DELETE FROM playlists WHERE cid=?', (uid,))
             raise R(303, b'', headers={'Location': P + 'who?m=1'})
         if p == 'settings':
             hdr = {'Location': P + 'settings'}

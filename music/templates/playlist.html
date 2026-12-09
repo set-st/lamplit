@@ -1,0 +1,17 @@
+{# A playlist (app.py p_playlist): its songs; "Edit" (?e=1): rename, delete, move songs up / down, remove them. #}
+{% extends 'base.html' %}
+{% block body %}{% import 'parts/m.html' as m %}
+<div class="hero al">
+ <div class="big">{{ m.mosaic(mosaic, pl.id) }}</div>
+ <div class="info"><h1>{{ pl.name }}</h1>
+  <p class="muted">{{ tracks|length }} {{ t('n_songs') }}{% if total %} · {{ total|total }}{% endif %}</p>
+  <p class="acts">{% if tracks %}<a class="btn red" href="#" data-plplay="{{ pl.id }}">{{ m.ic('play') }}{{ t('play') }}</a><a class="btn" href="#" data-plplay="{{ pl.id }}" data-shuffle="1">{{ m.ic('shuffle') }}{{ t('shuffle') }}</a>{% endif %}
+  {%- if edit %}<a class="btn" href="{{ P }}playlist/{{ pl.id }}">{{ t('done') }}</a>{% else %}<a class="btn" href="{{ P }}playlist/{{ pl.id }}?e=1">{{ t('pl_edit') }}</a>{% endif %}</p>
+ </div>
+</div>
+{% if edit %}<form class="set" method="post" action="{{ P }}api/pl"><input type="hidden" name="a" value="ren"><input type="hidden" name="pl" value="{{ pl.id }}"><input type="hidden" name="back" value="1">
+<label>{{ t('name') }}</label><input type="text" name="name" value="{{ pl.name }}" maxlength="80"> <button class="btn">{{ t('save') }}</button></form>
+<form class="set" method="post" action="{{ P }}api/pl"><input type="hidden" name="a" value="del"><input type="hidden" name="pl" value="{{ pl.id }}"><input type="hidden" name="back" value="1">
+<button class="btn" onclick="return confirm('{{ t('pl_del_q') }}')">{{ t('pl_del') }}</button></form>{% endif %}
+{% if tracks %}{{ m.tracks(tracks, tj, covers, edit=pl.id if edit else None) }}{% else %}<p class="empty">{{ t('pl_empty') }}</p>{% endif %}
+{% endblock %}

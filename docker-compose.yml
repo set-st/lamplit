@@ -145,6 +145,7 @@ services:
     volumes:
       - ./music:/app:ro
       - ./shared:/shared:ro          # styles and templates shared by Movies, Music and Tube
+      - /etc/localtime:/etc/localtime:ro   # the server's time zone: statistics by local days
       - ./music-data:/data
       # the host folder in which the library folder is picked in Settings (/host inside, only read); rslave: network
       # shares mounted later appear too. The choice is kept in music-data/config.json.

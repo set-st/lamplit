@@ -100,6 +100,10 @@ def init():
     CREATE TABLE IF NOT EXISTS bios(artist_id TEXT, lang TEXT, text TEXT, url TEXT, PRIMARY KEY(artist_id, lang));
     CREATE TABLE IF NOT EXISTS lyrics(track_id TEXT PRIMARY KEY, synced TEXT, plain TEXT, src TEXT, tried REAL);
     CREATE TABLE IF NOT EXISTS plays(cid TEXT, track_id TEXT, ts REAL);
+    CREATE TABLE IF NOT EXISTS playlists(id TEXT PRIMARY KEY, cid TEXT, name TEXT, ts REAL);
+    CREATE TABLE IF NOT EXISTS pl_items(pl TEXT, pos INTEGER, track_id TEXT);
+    CREATE INDEX IF NOT EXISTS pli ON pl_items(pl, pos);
+    CREATE TABLE IF NOT EXISTS likes(cid TEXT, track_id TEXT, ts REAL, PRIMARY KEY(cid, track_id));
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT, color TEXT, ord INTEGER);
     CREATE INDEX IF NOT EXISTS p_cid ON plays(cid, ts);
     CREATE INDEX IF NOT EXISTS p_track ON plays(track_id);

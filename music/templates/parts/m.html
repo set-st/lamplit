@@ -23,6 +23,11 @@
  'phone': 'M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z',
  'vol': 'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
  'sync': 'M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z',
+ 'heart': 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z',
+ 'heart_o': 'M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z',
+ 'up': 'M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z',
+ 'close': 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+ 'plist': 'M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z',
  'lucky': 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z',
 } %}
 {% macro ic(n) %}<svg viewBox="0 0 24 24" class="i-{{ n }}"><path d="{{ IC[n] }}"/></svg>{% endmacro %}
@@ -48,11 +53,21 @@
 <a class="nm" href="{{ P }}artist/{{ ar.id }}">{{ ar.name }}</a></div>
 {%- endmacro %}
 
+{# a playlist's card: a mosaic of up to four covers #}
+{% macro pl_card(p) -%}
+<div class="card pl"><a class="th" href="{{ P }}playlist/{{ p.id }}">{{ mosaic(p.covers, p.id) }}<span class="pa" data-pl="{{ p.id }}">{{ ic('play') }}</span></a>
+<a class="nm" href="{{ P }}playlist/{{ p.id }}">{{ p.name }}</a><span class="sub">{{ p.n }} {{ t('n_songs') }}</span></div>
+{%- endmacro %}
+{% macro mosaic(covers, id) -%}
+{% if covers|length >= 4 %}<span class="mos">{% for c in covers[:4] %}<img src="{{ P }}art/al/{{ c }}_s.jpg" alt="">{% endfor %}</span>
+{%- elif covers %}<img src="{{ P }}art/al/{{ covers[0] }}.jpg" alt="">
+{%- else %}<span class="ph h{{ (id[:2]|int(0, 16)) % 6 }}">{{ ic('plist') }}</span>{% endif %}
+{%- endmacro %}
 {% macro albums_grid(albums) %}<div class="grid">{% for al in albums %}{{ album_card(al) }}{% endfor %}</div>{% endmacro %}
 {% macro artists_grid(artists) %}<div class="grid round">{% for ar in artists %}{{ artist_card(ar) }}{% endfor %}</div>{% endmacro %}
 
 {# a list of tracks: the player gets them all (data-q) and starts at the row tapped #}
-{% macro tracks(rows, tj, covers=None, show_album=True, show_artist=True, numbers=False, discs=False, base=0) -%}
+{% macro tracks(rows, tj, covers=None, show_album=True, show_artist=True, numbers=False, discs=False, base=0, edit=None) -%}
 <div class="tl" data-q='{{ tj|tojson }}'>
 {% set ns = namespace(disc=None) %}
 {% for r in rows %}
@@ -60,7 +75,9 @@
 <div class="tr" data-i="{{ loop.index0 }}" data-id="{{ r.id }}">
 {% if numbers %}<span class="no">{{ r.track or loop.index }}</span>{% elif covers is not none %}<span class="tc">{% if r.album_id in covers %}<img src="{{ P }}art/al/{{ r.album_id }}_s.jpg" alt="">{% else %}<span class="ph h{{ ((r.album_id or '00')[:2]|int(0, 16)) % 6 }}">{{ ic('note') }}</span>{% endif %}</span>{% endif %}
 <span class="tt"><b>{{ r.title }}</b>{% if show_artist or show_album %}<span>{% if show_artist %}{{ r.artist }}{% endif %}{% if show_artist and show_album and r.album %} · {% endif %}{% if show_album %}{{ r.album|alb }}{% endif %}</span>{% endif %}</span>
-<span class="du">{{ r.dur|dur }}</span><a class="mo" href="#">{{ ic('more') }}</a></div>
+<a class="lh" href="#" title="{{ t('fav_add') }}">{{ ic('heart_o') }}{{ ic('heart') }}</a><span class="du">{{ r.dur|dur }}</span>
+{%- if edit %}<span class="ed"><a href="#" data-plm="{{ edit }}" data-pos="{{ r.pos }}" data-to="{{ r.pos - 1 }}"{% if loop.first %} class="off"{% endif %}>{{ ic('up') }}</a><a href="#" data-plm="{{ edit }}" data-pos="{{ r.pos }}" data-to="{{ r.pos + 1 }}"{% if loop.last %} class="off"{% endif %}>{{ ic('down') }}</a><a href="#" data-plr="{{ edit }}" data-pos="{{ r.pos }}" title="{{ t('pl_rm') }}">{{ ic('close') }}</a></span>
+{%- else %}<a class="mo" href="#">{{ ic('more') }}</a>{% endif %}</div>
 {% endfor %}
 </div>
 {%- endmacro %}
