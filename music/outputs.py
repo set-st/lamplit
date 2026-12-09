@@ -333,6 +333,41 @@ class Device:
         pass
 
 
+class Group(Device):
+    """Several devices playing the same queue ("simple groups": each with its own delay, so for different rooms).
+    Every member gets the queue and the commands; each advances by itself; the first one stands for the group in the
+    status. Only the first counts plays. The volume stays each member's own (the browser sets them one by one)."""
+    kind = 'group'
+
+    def __init__(self, gid, members):
+        super().__init__(gid, ' + '.join(m.name for m in members))
+        self.members = members
+
+    def lead(self):
+        return next((m for m in self.members if m.alive), self.members[0])
+
+    async def load(self, ids, pos, at, rep, play, cid):
+        self.ids, self.rep, self.cid = ids, rep, cid or self.cid
+        self.qv += 1
+        await asyncio.gather(*(m.load(list(ids), pos, at, rep, play, cid if k == 0 else '') for k, m in enumerate(self.members)),
+                             return_exceptions=True)
+
+    async def cmd(self, c, v):
+        if c == 'vol':                            # the same volume to all (the browser sets members one by one)
+            for m in self.members:
+                await m.cmd(c, v)
+            return
+        await asyncio.gather(*(m.cmd(c, v) for m in self.members), return_exceptions=True)
+
+    def status(self):
+        st = dict(self.lead().status())
+        self.name = ' + '.join(m.name for m in self.members)
+        st.update(d=self.id, name=self.name, kind='group', qv=self.qv, ids_n=len(self.ids),
+                  members=[{'d': m.id, 'name': m.name, 'kind': m.kind, 'vol': m.vol, 'st': m.state, 'err': m.err} for m in self.members],
+                  err=next((m.err for m in self.members if m.err), ''))
+        return st
+
+
 class PipeDevice(Device):
     """A driver that plays a local ffmpeg process (AirPlay, Bluetooth): pausing stops it, resuming starts it again at
     the position."""
@@ -379,9 +414,21 @@ def device(req, form=None):
 
 async def h_devices(req):
     order = {'cast': 0, 'airplay': 1, 'squeeze': 2, 'bt': 3}
-    ds = sorted((d for d in DEVICES.values() if d.alive or d.state in ('play', 'load')),
+    ds = sorted((d for d in DEVICES.values() if d.kind != 'group' and (d.alive or d.state in ('play', 'load'))),
                 key=lambda d: (order.get(d.kind, 9), d.name.lower()))
     return web.json_response({'devices': [d.status() for d in ds]}, headers={'Cache-Control': 'no-store'})
+
+
+async def h_group(req):
+    """A group of devices (ids, comma): made once, then the same id for the same set."""
+    f = await req.post()
+    ms = [DEVICES[i] for i in (f.get('ids') or '').split(',') if i in DEVICES and DEVICES[i].kind != 'group']
+    if len(ms) < 2:
+        raise web.HTTPBadRequest(text='a group needs two devices')
+    gid = 'g-' + lib.hid(','.join(sorted(m.id for m in ms)), 10)
+    if gid not in DEVICES:
+        DEVICES[gid] = Group(gid, ms)
+    return web.json_response(DEVICES[gid].status())
 
 
 async def h_status(req):
@@ -492,6 +539,7 @@ async def main():
     app.router.add_get('/out/queue', h_queue)
     app.router.add_post('/out/play', h_play)
     app.router.add_post('/out/cmd', h_cmd)
+    app.router.add_post('/out/group', h_group)
     out_bt.routes(app)
     app.router.add_get(r'/out/s/{tid:\w{12}}', h_stream)
     runner = web.AppRunner(app, access_log=None)

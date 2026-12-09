@@ -230,6 +230,8 @@ TEXT = {
     'q_flac': ('FLAC без втрат', 'FLAC, lossless', 'FLAC без потерь'),
     'q_ap': ('нестиснений потік (AirPlay)', 'uncompressed stream (AirPlay)', 'несжатый поток (AirPlay)'),
     'q_bt': ('SBC (Bluetooth)', 'SBC (Bluetooth)', 'SBC (Bluetooth)'),
+    'grp_in': ('Грати й тут теж', 'Play here too', 'Играть и здесь тоже'),
+    'grp_out': ('Більше не грати тут', 'Stop playing here', 'Больше не играть здесь'),
     'bt_h': ('Bluetooth-колонки', 'Bluetooth speakers', 'Bluetooth-колонки'),
     'bt_none': ('Адаптера Bluetooth на сервері немає або служба виводу не запущена.',
                 'The server has no Bluetooth adapter, or the output service is not running.',

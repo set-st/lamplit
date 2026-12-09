@@ -106,7 +106,10 @@ takes over its queue). Plays count for the profile that started the queue.
   speakers" (put the speaker into pairing mode), then "Pair". BlueZ and bluez-alsa run inside the container, the
   pairings are kept in `music-data/bluetooth`.
 
-Not yet: one song on several devices at once (in sync).
+Several at once: + on a row of the device list adds that device (✓ takes it away), "This device" too; they play one
+queue with the same buttons, each with its own volume (a slider per device). Each keeps its own delay (0.5–2 s
+apart), so this is for different rooms. With this browser in the group it leads: each song change brings the devices
+to the same song.
 
 How it is built: a separate service, `music-out` (`outputs.py` with the queue per device and the HTTP API,
 `out_cast.py` pychromecast, `out_airplay.py` pyatv, `out_squeeze.py` the SlimProto server, `out_bt.py` BlueZ). It runs

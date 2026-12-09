@@ -33,15 +33,16 @@ function playList(list,start,shuf){if(!list||!list.length)return;Q.list=list;Q.s
 function src(t){if(t.live)return P+'radio/'+t.i+'/stream';return P+'stream/'+t.i+(t.x==2||(t.x==1&&!canFlac)?'?mp3=1':'')}
 var reported='',errs=0;
 function go(play){var t=cur();if(!t)return;reported='';
- if(OUT){rsend(play,Q.t||0);show();lyrics(null);save();return}
+ if(OUT){rsend(play,Q.t||0);if(!OUT.local){show();lyrics(null);save();return}}   /* a group with this browser: both */
  au.src=src(t);if(play){var p=au.play();if(p&&p.catch)p.catch(function(){})}
  show();lyrics(null);save()}
-function next(auto){if(!Q.list.length)return;if(OUT&&!auto){rcmd('next');return}
+function next(auto){if(!Q.list.length)return;if(REM()&&!auto){rcmd('next');return}
  if(auto&&Q.rep==2){au.currentTime=0;au.play();return}
  if(Q.pos<Q.order.length-1)Q.pos++;else if(Q.rep==1||!auto)Q.pos=0;else{au.pause();Q.pos=0;Q.t=0;go(false);return}
  Q.t=0;go(true)}
-function prev(){if(OUT){rcmd('prev');return}if(au.currentTime>4){au.currentTime=0;return}if(Q.pos>0)Q.pos--;Q.t=0;go(true)}
-function toggle(){if(!cur())return;if(OUT){rcmd('toggle');return}if(au.paused){var p=au.play();if(p&&p.catch)p.catch(function(){})}else au.pause()}
+function prev(){if(REM()){rcmd('prev');return}if(au.currentTime>4){au.currentTime=0;return}if(Q.pos>0)Q.pos--;Q.t=0;go(true)}
+function toggle(){if(!cur())return;if(REM()){rcmd('toggle');return}var on=au.paused;if(on){var p=au.play();if(p&&p.catch)p.catch(function(){})}else au.pause();
+ if(OUT)rcmd(on?'resume':'pause')}
 function insertNext(t){if(!Q.list.length){playList([t],0);return}Q.list.push(t);Q.order.splice(Q.pos+1,0,Q.list.length-1);save();queueView();resend()}
 function append(t){if(!Q.list.length){playList([t],0);return}Q.list.push(t);Q.order.push(Q.list.length-1);save();queueView();resend()}
 window.M$={play:playList};
@@ -54,12 +55,14 @@ var OK='mo-'+D.U,OUT=load(OK),RO=null,rseq=0,pollT=null,I=D.I;
 function ids(){var a=[];for(var i=0;i<Q.order.length;i++)a.push(Q.list[Q.order[i]].i);return a.join(',')}
 function rpost(path,body,cb){var seq=++rseq;xhr('POST',P+'api/out/'+path,body,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
  if(cb)cb(r);if(r&&r.d)rstat(r,seq)})}
+function REM(){return !!(OUT&&!OUT.local)}      /* playing only on devices (this browser silent) */
 function rsend(play,at){if(!OUT||!Q.order.length)return;
- rpost('play','d='+encodeURIComponent(OUT.d)+'&ids='+ids()+'&pos='+Q.pos+'&at='+Math.floor(at||0)+'&rep='+Q.rep+'&play='+(play?1:0)+'&u='+encodeURIComponent(D.U),
+ rpost('play','d='+encodeURIComponent(OUT.d)+'&ids='+ids()+'&pos='+Q.pos+'&at='+Math.floor(at||0)+'&rep='+Q.rep+'&play='+(play?1:0)+'&u='+encodeURIComponent(OUT.local?'':D.U),
   function(r){if(r&&OUT&&r.d==OUT.d){OUT.qv=r.qv;store(OK,OUT)}})}
 function resend(){if(OUT&&RO&&(RO.st=='play'||RO.st=='load'||RO.st=='pause'))rsend(RO.st!='pause',RO.at)}
 function rcmd(c,v){if(!OUT)return;rpost('cmd','d='+encodeURIComponent(OUT.d)+'&c='+c+(v!=null?'&v='+v:''))}
 function rstat(r,seq){if(!OUT||r.d!=OUT.d||seq!=rseq)return;RO=r;
+ if(OUT.local){devLine();return}            /* this browser leads: the devices follow it */
  if(OUT.qv!=null&&r.qv!=OUT.qv&&r.n){adopt();return}
  if(r.n==Q.order.length&&r.pos!=Q.pos){Q.pos=r.pos;Q.t=0;save();show();lyrics(null)}
  progress(r.at,r.dur);playing();devLine()}
@@ -73,8 +76,8 @@ function stopPoll(){if(pollT){clearInterval(pollT);pollT=null}}
 /* volume: the device's when playing on one, else this browser's (iOS does not let a page change it: no slider there) */
 var canVol=(function(){try{var v=au.volume;au.volume=0.5;var ok=Math.abs(au.volume-0.5)<0.01;au.volume=v;return ok}catch(e){return false}})();
 if(canVol){var sv=load('mvol');if(sv!=null)au.volume=sv/100}
-function volNow(){return OUT?(RO&&RO.vol!=null?RO.vol:50):Math.round(au.volume*100)}
-function setVol(v){v=+v;if(OUT){if(RO)RO.vol=v;rcmd('vol',v)}else if(canVol){au.volume=v/100;store('mvol',v)}volView()}
+function volNow(){return REM()?(RO&&RO.vol!=null?RO.vol:50):Math.round(au.volume*100)}
+function setVol(v){v=+v;if(REM()){if(RO)RO.vol=v;rcmd('vol',v)}else if(canVol){au.volume=v/100;store('mvol',v)}volView()}
 function volView(){var box=$('npvol'),on=!!OUT||canVol;setCls(box,'off',!on);var r=box.lastChild;if(on&&document.activeElement!=r&&!r.getAttribute('data-drag'))r.value=volNow()}
 (function(){var r=$('npvol').lastChild;r.addEventListener('change',function(){r.removeAttribute('data-drag');setVol(r.value)});
  r.addEventListener('input',function(){r.setAttribute('data-drag','1');if(!OUT)setVol(r.value)})})();
@@ -83,12 +86,28 @@ function devLine(){volView();var on=!!OUT;setCls($('pl'),'rem',on);setCls($('np'
  if($('pdev').innerHTML!=h){$('pdev').innerHTML=h;$('npdev').innerHTML=h}}
 /* choosing where to play: the playback moves there (position and play/pause), or this browser joins what the device
    already plays when nothing plays here */
+function sel(){return OUT?(OUT.m||[OUT.d]).concat(OUT.local&&!OUT.m?['']:[]):['']}   /* what plays now: ids, '' = this browser */
+/* several at once (+ in the list): one queue on all of them; with this browser, it leads */
+function pickSet(ids){var rem=[],loc=false,names=[];
+ for(var i=0;i<ids.length;i++){if(ids[i]==='')loc=true;else rem.push(ids[i])}
+ if(!rem.length){pick(null);return}
+ if(rem.length==1&&!loc){for(var j=0;j<outList.length;j++)if(outList[j].d==rem[0])pick(outList[j]);return}
+ var pl=isOn(),at=curTime()||Q.t||0;
+ if(loc)names.push(T.this_dev);for(var k=0;k<outList.length;k++)if(rem.indexOf(outList[k].d)>=0)names.push(outList[k].name);
+ function start(did,kind){if(OUT&&OUT.d!=did&&rem.indexOf(OUT.d)<0)rcmd('stop');
+  OUT={d:did,n:names.join(' + '),k:kind,qv:null,local:loc,m:ids.slice()};RO=null;store(OK,OUT);devLine();startPoll();
+  if(loc){if(!au.getAttribute('src')&&cur()){Q.t=at;au.src=src(cur());if(pl){var p=au.play();if(p&&p.catch)p.catch(function(){})}}}
+  else{au.pause();au.removeAttribute('src');try{au.load()}catch(e){}}
+  if(cur()){Q.t=at;rsend(pl,at)}playing()}
+ if(rem.length==1){var kd='';for(var m=0;m<outList.length;m++)if(outList[m].d==rem[0])kd=outList[m].kind;start(rem[0],kd);return}
+ xhr('POST',P+'api/out/group','ids='+rem.join(','),function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}if(r&&r.d)start(r.d,'group')})}
 function pick(d){
- if(!d){if(!OUT)return;var at=RO?RO.at:Q.t,pl=isOn();rcmd('stop');OUT=null;RO=null;store(OK,null);stopPoll();devLine();
+ if(!d){if(!OUT)return;var at=RO?RO.at:Q.t,pl=isOn(),was=OUT.local;rcmd('stop');OUT=null;RO=null;store(OK,null);stopPoll();devLine();
+  if(was){playing();return}                 /* this browser was playing already */
   Q.t=at;save();if(cur())go(pl);playing();return}
  if(OUT&&OUT.d==d.d)return;
  var pl=isOn(),at=curTime()||Q.t||0;
- if(OUT)rcmd('stop');else{au.pause();au.removeAttribute('src');try{au.load()}catch(e){}}
+ if(OUT)rcmd('stop');if(!OUT||OUT.local){au.pause();au.removeAttribute('src');try{au.load()}catch(e){}}
  OUT={d:d.d,n:d.name,k:d.kind,qv:null};RO=null;store(OK,OUT);devLine();startPoll();
  if(!pl&&d.n&&(d.st=='play'||d.st=='pause'||d.st=='load'))adopt();
  else if(cur()){Q.t=at;rsend(pl,at)}
@@ -96,21 +115,31 @@ function pick(d){
 var outList=[];
 function inside(n,box){while(n){if(n==box)return true;n=n.parentNode}return false}
 function outsOff(){setCls($('outs'),'off',true)}
-function outsOpen(btnEl){var m=$('outs');if(!hasCls(m,'off')){outsOff();return}
+function outsOpen(btnEl){var m=$('outs');if(!hasCls(m,'off')){outsOff();return}window.__outsBtn=btnEl;
  m.innerHTML='<p class="oh">'+esc(T.out)+'</p><p class="em">…</p>';setCls(m,'off',false);place();
  xhr('GET',P+'api/out/devices',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}outList=(r&&r.devices)||[];
-  var h=['<p class="oh">'+esc(T.out)+'</p><a href="#" data-o=""'+(OUT?'':' class="on"')+'>'+I['this']+'<span><b>'+esc(T.this_dev)+'</b></span></a>'];
+  var S=sel(),on=function(id){return S.indexOf(id)>=0},row=function(id,icon,name,sub){var o=on(id);
+   return '<div class="orow'+(o?' on':'')+'"><a href="#" data-o="'+esc(id)+'">'+icon+'<span><b>'+esc(name)+'</b>'+(sub?'<i>'+sub+'</i>':'')+'</span></a>'+
+    '<a href="#" class="oadd" data-om="'+esc(id)+'" title="'+esc(o?T.grp_out:T.grp_in)+'">'+(o?'&#10003;':'+')+'</a></div>'};
+  var h=['<p class="oh">'+esc(T.out)+'</p>'+row('',I['this'],T.this_dev,'')];
   for(var i=0;i<outList.length;i++){var d=outList[i],busy=(d.st=='play'||d.st=='load')&&d.title;
-   h.push('<a href="#" data-o="'+esc(d.d)+'"'+(OUT&&OUT.d==d.d?' class="on"':'')+'>'+(I[d.kind]||'')+'<span><b>'+esc(d.name)+'</b><i>'+esc(T[d.kind]||d.kind)+(busy?' · '+esc(d.title):'')+'</i></span></a>')}
+   h.push(row(d.d,I[d.kind]||'',d.name,esc(T[d.kind]||d.kind)+(busy?' · '+esc(d.title):'')))}
   if(!outList.length)h.push('<p class="em">'+esc(T.no_devs)+'</p>');
-  if(OUT){for(var j=0;j<outList.length;j++)if(outList[j].d==OUT.d&&RO)RO.vol=outList[j].vol}
-  if(OUT||canVol)h.push('<div class="ovol" title="'+esc(T.volume)+'">'+I.vol+'<input type="range" min="0" max="100" step="2" value="'+volNow()+'" id="ovol"></div>');
+  /* volume: one slider per playing device (this browser's when it can) */
+  var vs=[];for(var j=0;j<S.length;j++){var id=S[j];if(id===''){if(canVol)vs.push(['',T.this_dev,Math.round(au.volume*100)]);continue}
+   for(var k=0;k<outList.length;k++)if(outList[k].d==id)vs.push([id,outList[k].name,outList[k].vol])}
+  for(var v=0;v<vs.length;v++)h.push('<div class="ovol" title="'+esc(T.volume)+'">'+I.vol+(vs.length>1?'<small>'+esc(vs[v][1])+'</small>':'')+'<input type="range" min="0" max="100" step="2" value="'+vs[v][2]+'" data-ov="'+esc(vs[v][0])+'"></div>');
   m.innerHTML=h.join('');place();
-  var vi=$('ovol');if(vi){vi.addEventListener('change',function(){setVol(vi.value)});vi.addEventListener('input',function(){if(!OUT)setVol(vi.value)})}});
+  var rs=m.querySelectorAll('input[data-ov]');for(var q=0;q<rs.length;q++)(function(r){var id=r.getAttribute('data-ov');
+   function setv(){if(id===''){if(canVol){au.volume=r.value/100;store('mvol',+r.value);volView()}}
+    else xhr('POST',P+'api/out/cmd','d='+encodeURIComponent(id)+'&c=vol&v='+r.value,function(){})}
+   r.addEventListener('change',setv);if(id==='')r.addEventListener('input',setv)})(rs[q])});
  function place(){var r=btnEl.getBoundingClientRect(),w=m.offsetWidth,h=m.offsetHeight;
   m.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.right-w))+'px';
   m.style.top=(r.top>h+8?r.top-h-4:Math.min(r.bottom+4,window.innerHeight-h-8))+'px'}}
 $('outs').addEventListener('click',function(e){var a=e.target;while(a&&a!=this&&a.nodeName!='A')a=a.parentNode;
+ if(a&&a!=this&&a.getAttribute('data-om')!=null){e.preventDefault();var om=a.getAttribute('data-om'),S=sel(),i=S.indexOf(om);
+  if(i>=0)S.splice(i,1);else S.push(om);if(!S.length)S=[''];pickSet(S);outsOff();outsOpen(window.__outsBtn||$('outb'));return}
  if(!a||a==this||a.getAttribute('data-o')==null)return;e.preventDefault();var id=a.getAttribute('data-o'),d=null;
  for(var i=0;i<outList.length;i++)if(outList[i].d==id)d=outList[i];outsOff();pick(id?d:null)});
 
@@ -142,10 +171,10 @@ function radioNow(){var t=cur();if(!t||!t.live||!isOn())return;
    artwork:[{src:location.protocol+'//'+location.host+coverOf(t,true),sizes:'300x300',type:'image/jpeg'}]})}catch(e){}}})}
 setInterval(radioNow,15000);au.addEventListener('playing',function(){setTimeout(radioNow,1500)});
 function like(id,on){if(!id)return;if(on)LK[id]=1;else delete LK[id];xhr('POST',P+'api/like','id='+id+'&on='+(on?1:0),function(){});marks()}
-function isOn(){return OUT?!!(RO&&(RO.st=='play'||RO.st=='load')):!au.paused}
-function curTime(){return OUT?(RO?RO.at:0):(au.currentTime||0)}
+function isOn(){return REM()?!!(RO&&(RO.st=='play'||RO.st=='load')):!au.paused}
+function curTime(){return REM()?(RO?RO.at:0):(au.currentTime||0)}
 function playing(){var on=isOn();setCls($('pp'),'playing',on);setCls($('nppp'),'playing',on);
- try{if(window.MediaApp&&window.MediaApp.playing)window.MediaApp.playing(on&&!OUT)}catch(e){}}  /* the app marks its Music tab */
+ try{if(window.MediaApp&&window.MediaApp.playing)window.MediaApp.playing(on&&!REM())}catch(e){}}  /* the app marks its Music tab */
 au.addEventListener('play',playing);au.addEventListener('pause',function(){playing();save()});
 au.addEventListener('playing',function(){errs=0});
 au.addEventListener('ended',function(){if(cur()&&cur().live){go(true);return}next(true)});   /* a station that dropped: again */
@@ -155,13 +184,13 @@ var lastSave=0;
 function progress(c,d){var lt=cur();if(lt&&lt.live){$('ptime').innerHTML=esc(T.live);$('npc').innerHTML='';$('npd').innerHTML=esc(T.live);
  $('ppos').style.width='0';$('npbar').lastChild.style.width='0';return}$('ppos').style.width=(d?Math.min(100,c/d*100):0)+'%';$('npbar').lastChild.style.width=(d?Math.min(100,c/d*100):0)+'%';
  $('ptime').innerHTML=fmt(c)+' / '+fmt(d);$('npc').innerHTML=fmt(c);$('npd').innerHTML=fmt(d);lyrTick(c)}
-au.addEventListener('timeupdate',function(){if(OUT)return;var d=au.duration||0,c=au.currentTime||0,t=cur();progress(c,d);
+au.addEventListener('timeupdate',function(){if(REM())return;var d=au.duration||0,c=au.currentTime||0,t=cur();progress(c,d);
  try{if(au.buffered.length){var b=au.buffered.end(au.buffered.length-1)/d*100+'%';$('pbuf').style.width=b;$('npbar').firstChild.style.width=b}}catch(e){}
  if(t&&reported!=t.i&&(c>30||(d&&c>d/2))){reported=t.i;xhr('POST',P+'api/played','id='+t.i,function(){})}
  if(Date.now()-lastSave>5000){lastSave=Date.now();save()}});
 function seekBar(bar,e){if(cur()&&cur().live)return;var r=bar.getBoundingClientRect(),x=(e.touches?e.touches[0].clientX:e.clientX),f=Math.max(0,Math.min(1,(x-r.left)/r.width));
- if(OUT){if(RO&&RO.dur)rcmd('seek',Math.floor(f*RO.dur))}else if(au.duration)au.currentTime=f*au.duration}
-function seekBy(s){if(OUT){if(RO)rcmd('seek',Math.max(0,RO.at+s))}else au.currentTime+=s}
+ if(REM()){if(RO&&RO.dur)rcmd('seek',Math.floor(f*RO.dur))}else if(au.duration){au.currentTime=f*au.duration;if(OUT)rcmd('seek',Math.floor(f*au.duration))}}
+function seekBy(s){if(REM()){if(RO)rcmd('seek',Math.max(0,RO.at+s))}else{au.currentTime+=s;if(OUT)rcmd('seek',Math.floor(au.currentTime))}}
 $('pbar').addEventListener('click',function(e){seekBar($('pbar'),e)});
 $('npbar').addEventListener('click',function(e){seekBar($('npbar'),e)});
 function btn(id,f){$(id).addEventListener('click',function(e){e.preventDefault();f()})}
@@ -384,7 +413,7 @@ var TV=/(^| )tv( |$)/.test(document.documentElement.className);
 document.addEventListener('keydown',function(e){var tg=e.target.tagName;if(tg=='INPUT'||tg=='TEXTAREA')return;
  if(e.keyCode==32&&!TV){e.preventDefault();toggle()}
  if(e.keyCode==27&&npShown){npClose()}});
-function pause(){if(OUT){if(isOn())rcmd('pause')}else au.pause()}
+function pause(){if(REM()){if(isOn())rcmd('pause')}else{au.pause();if(OUT)rcmd('pause')}}
 window.tvKey=function(k){if(k=='playpause')toggle();else if(k=='play'){if(!isOn())toggle()}else if(k=='pause')pause();
  else if(k=='next')next(false);else if(k=='prev')prev();else if(k=='ff')seekBy(15);else if(k=='rew')seekBy(-15)};
 window.tvBack=function(){if(!hasCls($('outs'),'off')){outsOff();return true}if(!hasCls($('menu'),'off')){menuOff();return true}if(npShown){npClose();return true}return false};
@@ -402,7 +431,7 @@ if(window.navigator.standalone)document.addEventListener('click',function(e){var
 
 /* start: the queue of the last visit, paused where it stopped (or the device it plays on) */
 volView();
-if(OUT){show();devLine();startPoll()}
-else if(Q.list.length&&cur()){au.src=src(cur());au.preload='metadata';show()}else show();
+if(REM()){show();devLine();startPoll()}
+else if(Q.list.length&&cur()){if(OUT){devLine();startPoll()}au.src=src(cur());au.preload='metadata';show()}else show();
 playing();btInit();outsList();watchMore();
 })();
