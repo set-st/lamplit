@@ -183,12 +183,22 @@ function lyrics(t){var box=$('nplyr');if(!t){L={id:'',lines:[],cur:-1};box.inner
    for(var i=0;i<ls.length;i++){var m=re.exec(ls[i]);if(!m)continue;var tags=m[1].match(/\[\d+:\d+(?:[.:]\d+)?\]/g);
     for(var j=0;j<tags.length;j++){var p=/\[(\d+):(\d+)(?:[.:](\d+))?\]/.exec(tags[j]);out.push([+p[1]*60+(+p[2])+(p[3]?+('0.'+p[3]):0),m[2]])}}
    out.sort(function(a,b){return a[0]-b[0]});L.lines=out;
-   box.innerHTML=out.map(function(l){return '<p>'+(esc(l[1])||'&nbsp;')+'</p>'}).join('');lyrTick(curTime())}
+   box.innerHTML=out.map(function(l,i){return '<p data-t="'+l[0]+'">'+(esc(l[1])||'&nbsp;')+'</p>'}).join('');L.cur=-1;lyrTick(curTime())}
   else if(r.plain){box.className='plain';box.innerHTML=r.plain.split(/\r?\n/).map(function(l){return '<p>'+(esc(l)||'&nbsp;')+'</p>'}).join('')}
   else box.innerHTML='<p class="empty">'+esc(T.no_lyrics)+'</p>'})}
 function lyrTick(c){if(!L.lines.length||!npShown)return;var k=-1;for(var i=0;i<L.lines.length;i++){if(L.lines[i][0]<=c+0.2)k=i;else break}
- if(k==L.cur)return;var ps=$('nplyr').childNodes;if(L.cur>=0&&ps[L.cur])setCls(ps[L.cur],'on',false);L.cur=k;
- if(k>=0&&ps[k]){setCls(ps[k],'on',true);var side=$('npside');side.scrollTop=ps[k].offsetTop-side.clientHeight/3}}
+ if(k==L.cur)return;var ps=$('nplyr').childNodes;
+ for(var j=0;j<ps.length;j++){setCls(ps[j],'on',j==k);setCls(ps[j],'past',j<k)}   /* sung lines a little lighter */
+ L.cur=k;if(k>=0&&ps[k])glide($('npside'),ps[k].offsetTop-$('npside').clientHeight/3)}
+/* the current line comes up smoothly (unless the user is scrolling the lyrics themselves) */
+var glideT=null,userScroll=0;
+function glide(el,to){to=Math.max(0,to);if(Date.now()-userScroll<4000)return;clearInterval(glideT);var from=el.scrollTop,n=0;
+ glideT=setInterval(function(){n++;var p=n/12;el.scrollTop=from+(to-from)*(p<1?1-Math.pow(1-p,3):1);if(n>=12)clearInterval(glideT)},16)}
+$('npside').addEventListener('touchmove',function(){userScroll=Date.now()});
+$('npside').addEventListener('wheel',function(){userScroll=Date.now()});
+/* a tap on a line plays the song from there */
+$('nplyr').addEventListener('click',function(e){var p=e.target;while(p&&p.parentNode!=this)p=p.parentNode;if(!p||p.getAttribute('data-t')==null)return;
+ var t=+p.getAttribute('data-t');userScroll=0;if(OUT)rcmd('seek',Math.floor(t));else{au.currentTime=t;if(au.paused)toggle()}});
 
 /* ================================================================ track rows, cards, buttons, the "…" menu */
 function listOf(el){var tl=closest(el,'tl');if(!tl)return null;try{return JSON.parse(tl.getAttribute('data-q'))}catch(e){return null}}

@@ -122,8 +122,13 @@ h2 a:after{content:" ›";color:#888}
 @media(max-width:800px){#np.side #npart{display:none}#np.side #npside{width:100%;margin:0}}
 #nplyr,#npqueue{display:none}
 #np.lyr #nplyr,#np.que #npqueue{display:block}
-#nplyr p{margin:0;padding:6px 0;font-size:20px;line-height:1.35;color:#777;-webkit-transition:color .2s;transition:color .2s}
+#nplyr p{margin:0;padding:7px 0;font-size:21px;line-height:1.35;font-weight:600;color:#5f5f5f;cursor:pointer;-webkit-transition:color .25s;transition:color .25s}
+#nplyr p.past{color:#8a8a8a}
 #nplyr p.on{color:#fff}
+#nplyr p:hover{color:#bbb}#nplyr p.on:hover{color:#fff}
+#nplyr.plain p{cursor:auto}
+#nplyr:after{content:"";display:block;height:40%}   /* the last lines can come up to the reading place too */
+#npside{scrollbar-width:thin;scrollbar-color:#333 transparent}
 #nplyr.plain p{color:#ddd;font-size:17px}
 #npqueue .tr{padding-left:4px}
 #npqueue .clr{float:right;margin:4px}
