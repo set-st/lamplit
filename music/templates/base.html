@@ -37,6 +37,7 @@ if(navigator.standalone)document.documentElement.className+=" sa"}catch(e){}</sc
  <div id="npctl">
   <div id="npt"><b></b><a id="npa" href="#"></a><div id="npdev"></div></div>
   <div id="npseek"><span id="npc">0:00</span><div id="npbar"><i></i><b></b></div><span id="npd">0:00</span></div>
+  <div id="npvol" title="{{ t('volume') }}">{{ m.ic('vol') }}<input type="range" min="0" max="100" step="2" value="100"></div>
   <div id="npbtn"><a id="npshuf" href="#">{{ m.ic('shuffle') }}</a><a id="npprev" href="#">{{ m.ic('prev') }}</a><a id="nppp" href="#">{{ m.ic('play') }}{{ m.ic('pause') }}</a><a id="npnext" href="#">{{ m.ic('next') }}</a><a id="nprep" href="#">{{ m.ic('repeat') }}{{ m.ic('repeat1') }}</a></div>
  </div>
 </div>

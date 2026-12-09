@@ -190,3 +190,7 @@ html.sa #nphd{padding-top:28px}   /* iOS home-screen app: the status bar is draw
 #outlist .dv svg{width:22px;height:22px;fill:#aaa;margin-right:12px;-webkit-flex-shrink:0;flex-shrink:0}
 #outlist .dv span{-webkit-flex:1;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #outlist .dv small{color:#888;margin-left:6px}#outlist .dv small.st{color:#ff9e40;white-space:nowrap}
+#npvol{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;margin:0 0 8px}
+#npvol.off{display:none}
+#npvol svg{width:20px;height:20px;fill:#aaa;margin-right:12px;-webkit-flex-shrink:0;flex-shrink:0}
+#npvol input{-webkit-flex:1;flex:1;width:100%;accent-color:#ff6d00}

@@ -70,7 +70,15 @@ function poll(){if(!OUT)return;var seq=rseq;xhr('GET',P+'api/out/status?d='+enco
  if(r&&r.d)rstat(r,seq);else if(s==404&&OUT){RO={st:'stop',at:0,dur:0,err:'—'};devLine();playing()}})}
 function startPoll(){if(!pollT)pollT=setInterval(poll,1000);poll()}
 function stopPoll(){if(pollT){clearInterval(pollT);pollT=null}}
-function devLine(){var on=!!OUT;setCls($('pl'),'rem',on);setCls($('np'),'rem',on);setCls($('outb'),'on',on);setCls($('npout'),'on',on);
+/* volume: the device's when playing on one, else this browser's (iOS does not let a page change it: no slider there) */
+var canVol=(function(){try{var v=au.volume;au.volume=0.5;var ok=Math.abs(au.volume-0.5)<0.01;au.volume=v;return ok}catch(e){return false}})();
+if(canVol){var sv=load('mvol');if(sv!=null)au.volume=sv/100}
+function volNow(){return OUT?(RO&&RO.vol!=null?RO.vol:50):Math.round(au.volume*100)}
+function setVol(v){v=+v;if(OUT){if(RO)RO.vol=v;rcmd('vol',v)}else if(canVol){au.volume=v/100;store('mvol',v)}volView()}
+function volView(){var box=$('npvol'),on=!!OUT||canVol;setCls(box,'off',!on);var r=box.lastChild;if(on&&document.activeElement!=r&&!r.getAttribute('data-drag'))r.value=volNow()}
+(function(){var r=$('npvol').lastChild;r.addEventListener('change',function(){r.removeAttribute('data-drag');setVol(r.value)});
+ r.addEventListener('input',function(){r.setAttribute('data-drag','1');if(!OUT)setVol(r.value)})})();
+function devLine(){volView();var on=!!OUT;setCls($('pl'),'rem',on);setCls($('np'),'rem',on);setCls($('outb'),'on',on);setCls($('npout'),'on',on);
  var h=on?(I[OUT.k]||'')+'<span>'+esc(T.playing_on.replace('%s',OUT.n))+(RO&&RO.err?' · '+esc(T['e_'+RO.err]||RO.err):'')+'</span>':'';
  if($('pdev').innerHTML!=h){$('pdev').innerHTML=h;$('npdev').innerHTML=h}}
 /* choosing where to play: the playback moves there (position and play/pause), or this browser joins what the device
@@ -95,10 +103,10 @@ function outsOpen(btnEl){var m=$('outs');if(!hasCls(m,'off')){outsOff();return}
   for(var i=0;i<outList.length;i++){var d=outList[i],busy=(d.st=='play'||d.st=='load')&&d.title;
    h.push('<a href="#" data-o="'+esc(d.d)+'"'+(OUT&&OUT.d==d.d?' class="on"':'')+'>'+(I[d.kind]||'')+'<span><b>'+esc(d.name)+'</b><i>'+esc(T[d.kind]||d.kind)+(busy?' · '+esc(d.title):'')+'</i></span></a>')}
   if(!outList.length)h.push('<p class="em">'+esc(T.no_devs)+'</p>');
-  if(OUT){var v=RO?RO.vol:50;for(var j=0;j<outList.length;j++)if(outList[j].d==OUT.d)v=outList[j].vol;
-   h.push('<div class="ovol" title="'+esc(T.volume)+'">'+I.vol+'<input type="range" min="0" max="100" step="2" value="'+v+'" id="ovol"></div>')}
+  if(OUT){for(var j=0;j<outList.length;j++)if(outList[j].d==OUT.d&&RO)RO.vol=outList[j].vol}
+  if(OUT||canVol)h.push('<div class="ovol" title="'+esc(T.volume)+'">'+I.vol+'<input type="range" min="0" max="100" step="2" value="'+volNow()+'" id="ovol"></div>');
   m.innerHTML=h.join('');place();
-  var vi=$('ovol');if(vi)vi.addEventListener('change',function(){rcmd('vol',vi.value)})});
+  var vi=$('ovol');if(vi){vi.addEventListener('change',function(){setVol(vi.value)});vi.addEventListener('input',function(){if(!OUT)setVol(vi.value)})}});
  function place(){var r=btnEl.getBoundingClientRect(),w=m.offsetWidth,h=m.offsetHeight;
   m.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.right-w))+'px';
   m.style.top=(r.top>h+8?r.top-h-4:Math.min(r.bottom+4,window.innerHeight-h-8))+'px'}}
@@ -290,6 +298,7 @@ if(window.navigator.standalone)document.addEventListener('click',function(e){var
  if(a&&a.href&&!e.defaultPrevented&&!a.getAttribute('target')&&(a.getAttribute('href')||'#').charAt(0)!='#'){e.preventDefault();location.href=a.href}},false);
 
 /* start: the queue of the last visit, paused where it stopped (or the device it plays on) */
+volView();
 if(OUT){show();devLine();startPoll()}
 else if(Q.list.length&&cur()){au.src=src(cur());au.preload='metadata';show()}else show();
 playing();btInit();outsList();
