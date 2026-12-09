@@ -16,12 +16,13 @@ if(/(iPad|iPhone|iPod).* OS [5-9]_|(iPad|iPhone|iPod).* OS 10_/.test(navigator.u
 </head><body>
 {% import 'shared/ui.html' as ui %}
 {#- the header is shared with Music and Tube (shared/ui.html); the activity button is Movies' own #}
-{% call ui.header(P, icon.logo, t('app'), ph, sq, nav, me, back=back, input_attrs={'data-n': night} if night else {}) %}<a id="act" href="#" class="{{ '' if busy else 'off' }}" title="{{ t('act') }}">{{ icon.act|safe }}</a>{% endcall %}
+{% call ui.header(P, icon.logo, t('app'), ph, sq, nav, me, back=back, input_attrs=dict({'data-sg': P + 'api/suggest'}, **({'data-n': night} if night else {})), sf_extra='<div id="sg"></div>') %}<a id="act" href="#" class="{{ '' if busy else 'off' }}" title="{{ t('act') }}">{{ icon.act|safe }}</a>{% endcall %}
 {% if night %}{# late evening by the device's clock: another hint in the empty field #}
 <script>(function(){var i=document.querySelector("#sf input"),h=new Date().getHours();if(i&&i.getAttribute("data-n")&&(h>=22||h<4))i.placeholder=i.getAttribute("data-n")})()</script>
 {% endif %}
 {% block body %}{% endblock %}
 <script>window.D={{ data_json|safe }};</script>
 <script src="{{ static('app.js') }}"></script>
+<script src="{{ static('suggest.js') }}"></script>
 {% block scripts %}{% endblock %}{# a page's own scripts #}
 </body></html>

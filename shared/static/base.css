@@ -69,3 +69,13 @@ form.set label,div.set label{display:block;margin:14px 0 6px;color:#aaa;font-siz
 .crumbs b{color:#f1f1f1;font-size:20px;display:block;margin-top:4px}
 .muted{color:#aaa}.pad{padding:8px 12px}
 textarea{background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:14px;font-family:inherit}
+/* search suggestions (suggest.js) under the header's search field */
+#sg{display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;background:#212121;border-radius:8px;overflow:hidden;z-index:30;box-shadow:0 6px 20px rgba(0,0,0,.5);font-size:15px;line-height:1.3;white-space:nowrap}
+#sg a{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;padding:6px 12px;color:#f1f1f1}
+#sg a.on,#sg a:hover{background:#333}
+#sg img,#sg em{width:36px;height:36px;border-radius:4px;object-fit:cover;-webkit-flex-shrink:0;flex-shrink:0;margin-right:12px;background:#333;display:block}
+#sg a.r img,#sg a.r em{border-radius:50%}
+#sg span{min-width:0;-webkit-box-flex:1;-webkit-flex:1;flex:1;overflow:hidden}
+#sg b{display:block;font-weight:normal;overflow:hidden;text-overflow:ellipsis}
+#sg small{display:block;color:#aaa;font-size:12.5px;overflow:hidden;text-overflow:ellipsis}
+#sg i{font-style:normal;color:#888;font-size:12px;margin-left:10px;-webkit-flex-shrink:0;flex-shrink:0}

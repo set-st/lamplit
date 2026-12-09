@@ -296,6 +296,8 @@ function nav(u,push,scroll){if(navX)navX.abort();
   var tabs=$('tabs').childNodes;for(var i=0;i<tabs.length;i++)if(tabs[i].getAttribute)setCls(tabs[i],'on',tabs[i].getAttribute('data-k')==r.n);
   var q=/[?&]q=([^&]*)/.exec(u);$('sf').q.value=q?decodeURIComponent(q[1].replace(/\+/g,' ')):'';
   window.scrollTo(0,scroll||0);marks();menuOff();outsOff();btInit();outsList();watchMore();if(TV)tvFirst()})}
+/* a search suggestion (shared/static/suggest.js): a song plays at once, the rest open in place */
+window.SG_pick=function(it){if(it.p){playList([it.p],0);return true}if(it.u&&it.u.indexOf(P)==0){npClose();nav(it.u,true);return true}return false};
 window.addEventListener('popstate',function(e){npClose();nav(location.pathname+location.search,false,e.state&&e.state.y)});
 $('sf').addEventListener('submit',function(e){e.preventDefault();var v=$('sf').q.value.replace(/^\s+|\s+$/g,'');if(!v)return;
  if($('sf').q.blur)$('sf').q.blur();nav(P+'search?q='+encodeURIComponent(v),true)});

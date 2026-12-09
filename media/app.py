@@ -9,7 +9,7 @@ from ui import P, settings, settings_cookie, db, REQ, pick_user, POS, FAN, FAN_D
 from pages.files import p_files, trs_block, p_new, p_dir
 from pages.collections import p_colls, p_colls_find, p_coll
 from pages.watch import share_thumb, ensure_probed, p_watch, p_ep_tr
-from pages.catalog import p_search, p_series, p_catalog_page, p_genre, p_genres, p_years
+from pages.catalog import p_search, p_series, p_catalog_page, p_genre, p_genres, p_years, suggest as catalog_suggest
 from pages.persons import p_person, p_person_tr, p_people
 from pages.edit import cands_json, p_edit
 from pages.settings import APK, APK_VER, clean_tails, p_settings, inside, p_browse
@@ -103,6 +103,9 @@ class H(BaseHTTPRequestHandler):
             self.html(p_dir(self, s, p[2:].strip('/')))
         if p == 'search':
             self.html(p_search(self, s, qs))
+        if p == 'api/suggest':
+            raise R(200, json.dumps(catalog_suggest(s, qs.get('q', '')), ensure_ascii=False), 'application/json',
+                    {'Cache-Control': 'no-store'})
         if p == 'new':
             self.html(p_new(self, s, qs))
         m = re.match(r'^watch/(\w{12})$', p)

@@ -148,6 +148,8 @@ TEXT = {
     'ago_m': ('%d хв тому', '%d min ago', '%d мин назад'),
     'ago_h': ('%d год тому', '%d h ago', '%d ч назад'),
     'ago_d': ('%d дн тому', '%d days ago', '%d дн назад'),
+    'k_artist': ('виконавець', 'artist', 'исполнитель'),
+    'k_song': ('пісня', 'song', 'песня'),
     'bt_h': ('Bluetooth-колонки', 'Bluetooth speakers', 'Bluetooth-колонки'),
     'bt_none': ('Адаптера Bluetooth на сервері немає або служба виводу не запущена.',
                 'The server has no Bluetooth adapter, or the output service is not running.',

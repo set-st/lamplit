@@ -25,10 +25,10 @@ class R(Exception):
 # ---------------------------------------------------------------- static files by content hash
 SHARED = os.environ.get('SHARED', '/shared')      # styles and macros shared by Movies, Music and Tube
 STATIC = {}
-for _n, _d in (('base.css', os.path.join(SHARED, 'static')), ('app.css', os.path.join(HERE, 'static')),
-               ('app.js', os.path.join(HERE, 'static'))):
-    _b = open(os.path.join(_d, _n), 'rb').read()
-    STATIC[_n] = (_b, gzip.compress(_b, 9), hashlib.sha1(_b).hexdigest()[:10])
+for _d in (os.path.join(SHARED, 'static'), os.path.join(HERE, 'static')):      # as in Movies and Tube
+    for _n in sorted(os.listdir(_d)):
+        _b = open(os.path.join(_d, _n), 'rb').read()
+        STATIC[_n] = (_b, gzip.compress(_b, 9), hashlib.sha1(_b).hexdigest()[:10])
 ICON = open(os.path.join(HERE, 'icon.png'), 'rb').read()
 
 
@@ -274,13 +274,42 @@ def p_search(h, s, qs):
     qv = (qs.get('q') or '').strip()
     ctx = dict(q=qv, artists=[], albums=[], tracks=[], tj=[], covers=set())
     if qv:
-        like = '%' + qv + '%'
-        ctx['artists'] = artist_cards(lib.q('SELECT * FROM artists WHERE name LIKE ? ORDER BY n_tracks DESC LIMIT 12', (like,)))
-        ctx['albums'] = album_cards(lib.q('SELECT * FROM albums WHERE title LIKE ? OR artist LIKE ? ORDER BY year DESC LIMIT 24', (like, like)))
-        rows = lib.q('SELECT %s FROM tracks WHERE title LIKE ? OR artist LIKE ? OR album LIKE ? ORDER BY title COLLATE NOCASE LIMIT 60'
-                     % TRACK_COLS, (like, like, like))
+        like = lib.like(qv)
+        E = " ESCAPE '\\'"
+        ctx['artists'] = artist_cards(lib.q('SELECT * FROM artists WHERE fold(name) LIKE ?' + E + ' ORDER BY n_tracks DESC LIMIT 12', (like,)))
+        ctx['albums'] = album_cards(lib.q('SELECT * FROM albums WHERE fold(title) LIKE ?' + E + ' OR fold(artist) LIKE ?' + E +
+                                          ' ORDER BY year DESC LIMIT 24', (like, like)))
+        rows = lib.q(('SELECT %s FROM tracks WHERE fold(title) LIKE ?' + E + ' OR fold(artist) LIKE ?' + E + ' OR fold(album) LIKE ?' + E +
+                      ' ORDER BY title COLLATE NOCASE LIMIT 60') % TRACK_COLS, (like, like, like))
         ctx.update(tracks=rows, tj=tjson(rows), covers=covered({r['album_id'] for r in rows}))
     return page('search.html', qv or T(s, 'search'), '', **ctx)
+
+
+def suggest(qv):
+    """The drop-down under the search field: artists, albums, songs whose names contain the text (those that start
+    with it first)."""
+    qv = (qv or '').strip()
+    if not qv:
+        return []
+    like, start, E = lib.like(qv), lib.fold(qv), " ESCAPE '\\'"
+    first = lambda col: "(CASE WHEN fold(%s) LIKE ? THEN 0 ELSE 1 END)" % col
+    pre = lib.like(qv)[1:]                      # 'text%': starts with
+    ars = lib.q('SELECT id, name, pic FROM artists WHERE n_tracks>0 AND fold(name) LIKE ?' + E + ' ORDER BY ' + first('name') +
+                ', n_tracks DESC LIMIT 3', (like, pre))
+    als = lib.q('SELECT id, title, artist, year, cover FROM albums WHERE fold(title) LIKE ?' + E + ' ORDER BY ' + first('title') +
+                ', year DESC LIMIT 3', (like, pre))
+    trs = lib.q(('SELECT %s FROM tracks WHERE fold(title) LIKE ?' + E + ' ORDER BY ' + first('title') + ', title COLLATE NOCASE LIMIT 4')
+                % TRACK_COLS, (like, pre))
+    s = REQ.s
+    out = [{'u': P + 'artist/' + a['id'], 't': a['name'], 'img': P + 'art/ar/%s.jpg' % a['id'] if a['pic'] else '', 'r': 1,
+            'k': T(s, 'k_artist')} for a in ars]
+    out += [{'u': P + 'album/' + a['id'], 't': lib.clean_album(a['title']), 's': ' · '.join(str(x) for x in (a['artist'], a['year']) if x),
+             'img': P + 'art/al/%s_s.jpg' % a['id'] if a['cover'] else '', 'k': T(s, 'album_one')} for a in als]
+    cov = covered({r['album_id'] for r in trs})
+    for r, tj in zip(trs, tjson(trs)):
+        out.append({'u': P + 'album/' + (r['album_id'] or ''), 't': r['title'], 's': ' · '.join(x for x in (r['artist'], tj['l']) if x),
+                    'img': P + 'art/al/%s_s.jpg' % r['album_id'] if r['album_id'] in cov else '', 'k': T(s, 'k_song'), 'p': tj})
+    return out
 
 
 def ago(s, ts):
@@ -524,6 +553,8 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r'^api/lyrics/(\w{12})$', p)
         if m:
             self.jsn(meta.lyrics(m.group(1)))
+        if p == 'api/suggest':
+            self.jsn(suggest(qs.get('q')))
         if p == 'api/tracks':
             self.jsn(self.tracks_for(qs))
         if p == 'api/scan':

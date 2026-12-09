@@ -3,7 +3,7 @@ import os, urllib.parse
 import colls, lib, meta
 from texts import T
 from ui import P, ago, theme_of, POS, page_t, page_size, file_card_data, dir_card_data, scanning, cat_url, item_card_data, series_dirs, cat_filter, \
-    card_macros, R
+    card_macros, R, art_url, poster_over_url
 from pages.collections import coll_items
 from pages.watch import meta_block_data
 
@@ -76,6 +76,38 @@ def p_search(h, s, qs):
     return page_t(s, qq, 'catalog/search.html', data={'sq': qq}, q=qq, ppl=ppl,
                   dirs=[dir_card_data(s, d) for d in sorted(dres, key=lambda d: lib.natkey(d['path']))[:40]],
                   files=[file_card_data(s, f, os.path.dirname(f['path'])) for f in res[:300]])
+
+
+def suggest(s, qq):
+    """The drop-down under the search field (shared/static/suggest.js): what the catalogue has (a movie, a series),
+    people, folders whose names hold every word typed; those that start with it first."""
+    words = (qq or '').casefold().split()
+    if not words:
+        return []
+    v = qq.strip().casefold()
+    hit = lambda hay: all(w in hay for w in words)
+    its = [x for x in meta.items() if hit((x['title'] + ' ' + (x.get('otitle') or '') + ' ' + meta.search_text(x['fids'][0])).casefold())]
+    its.sort(key=lambda x: (not x['title'].casefold().startswith(v), -(x['year'] or 0)))
+    out = []
+    for x in its[:6]:
+        fid = x['fids'][0]
+        f = lib.q1('SELECT * FROM files WHERE id=?', (fid,))
+        c = item_card_data(s, x, {fid: f} if f else {}) or {}
+        tv = x['kind'] == 'tv'
+        out.append({'u': c.get('url') or P + 'watch/' + fid, 't': x['title'],
+                    's': ' · '.join(str(y) for y in (x['year'], ', '.join(x['genres'][:2])) if y),
+                    'img': poster_over_url(fid, tv) or P + 'th/%s.jpg' % fid, 'k': T(s, 'sg_series' if tv else 'sg_movie')})
+    n = {r['pid']: r['c'] for r in lib.q('SELECT pid, COUNT(*) c FROM credits GROUP BY pid')}
+    ppl = [r for r in lib.q('SELECT p.id, p.name, i.photo FROM people p LEFT JOIN person_info i ON i.tmdb=p.tmdb AND p.tmdb>0')
+           if n.get(r['id']) and hit(r['name'].casefold())]
+    ppl.sort(key=lambda r: (not r['name'].casefold().startswith(v), -n[r['id']]))
+    out += [{'u': '%sperson/%d' % (P, r['id']), 't': r['name'], 'img': art_url('profile', r['photo']), 'r': 1,
+             'k': T(s, 'sg_person')} for r in ppl[:3]]
+    dirs = [d for d in lib.q("SELECT path, name FROM dirs WHERE path!=''") if hit(d['name'].casefold())]
+    dirs.sort(key=lambda d: (not d['name'].casefold().startswith(v), lib.natkey(d['path'])))
+    out += [{'u': P + 'd/' + urllib.parse.quote(d['path']), 't': lib.dir_title(d['name']), 's': os.path.dirname(d['path']),
+             'k': T(s, 'sg_folder')} for d in dirs[:2]]
+    return out
 
 
 CAT_PAGE = 48

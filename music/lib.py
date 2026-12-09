@@ -57,6 +57,7 @@ def con():
     if c is None:
         c = sqlite3.connect(os.path.join(DATA, 'music.db'), timeout=30, check_same_thread=False)
         c.row_factory = sqlite3.Row
+        c.create_function('fold', 1, fold, deterministic=True)     # searching: any case, any alphabet's letters
         c.execute('PRAGMA journal_mode=WAL')
         c.execute('PRAGMA synchronous=NORMAL')
         _db.c = c
@@ -120,6 +121,16 @@ def norm(s):
     s = (s or '').lower().replace('ё', 'е')
     s = re.sub(r'[\s_]+', ' ', s)
     return s.strip(' .-')
+
+
+def fold(s):
+    """For searching: lower case in every alphabet (SQLite's LIKE folds only Latin), ё = е."""
+    return (s or '').casefold().replace('ё', 'е')
+
+
+def like(q):
+    """A LIKE pattern for fold(column) LIKE ? ESCAPE '\\' (the user's % and _ are taken literally)."""
+    return '%' + re.sub(r'([%_\\])', r'\\\1', fold(q.strip())) + '%'
 
 
 LOOKALIKE = str.maketrans('aceiopxykmthb', 'асеіорхукмтнь')
