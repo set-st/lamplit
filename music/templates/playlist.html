@@ -13,5 +13,16 @@
 <label>{{ t('name') }}</label><input type="text" name="name" value="{{ pl.name }}" maxlength="80"> <button class="btn">{{ t('save') }}</button></form>
 <form class="set" method="post" action="{{ P }}api/pl"><input type="hidden" name="a" value="del"><input type="hidden" name="pl" value="{{ pl.id }}"><input type="hidden" name="back" value="1">
 <button class="btn" onclick="return confirm('{{ t('pl_del_q') }}')">{{ t('pl_del') }}</button></form>{% endif %}
+{% if edit %}{#- adding songs by a search: songs (+) and whole albums (+ album) #}
+<form class="set plfind" method="get" action="{{ P }}playlist/{{ pl.id }}"><input type="hidden" name="e" value="1"><label>{{ t('pl_find') }}</label>
+<input type="search" name="q" value="{{ fq }}" placeholder="{{ t('pl_find_ph') }}" autocomplete="off"> <button class="btn red">{{ t('search') }}</button></form>
+{%- if find %}<div class="plres">
+{%- for al in find.albums %}<div class="tr pr"><span class="tc">{{ m.cover(al) }}</span><span class="tt"><b>{{ al.title|alb }}</b><span>{{ t('album_one') }} · {{ al.artist }}{% if al.year %} · {{ al.year }}{% endif %}</span></span>
+<a class="btn plp" href="#" data-pla="{{ pl.id }}" data-album="{{ al.id }}">+ {{ t('album_one') }}</a></div>{% endfor %}
+{%- for r in find.tracks %}<div class="tr pr" data-id="{{ r.id }}"><span class="tc">{% if r.album_id in find.covers %}<img src="{{ P }}art/al/{{ r.album_id }}_s.jpg" alt="">{% else %}<span class="ph h{{ ((r.album_id or '00')[:2]|int(0, 16)) % 6 }}">{{ m.ic('note') }}</span>{% endif %}</span>
+<span class="tt"><b>{{ r.title }}</b><span>{{ r.artist }}{% if r.album %} · {{ r.album|alb }}{% endif %}</span></span><span class="du">{{ r.dur|dur }}</span>
+{%- if r.id in find.have %}<span class="plp in">{{ m.ic('check') }}</span>{% else %}<a class="plp" href="#" data-pla="{{ pl.id }}" data-ids="{{ r.id }}" title="{{ t('pl_add') }}">{{ m.ic('add') }}</a>{% endif %}</div>{% endfor %}
+{%- if not find.tracks and not find.albums %}<p class="empty">{{ t('nothing') }}</p>{% endif %}</div>{% endif %}
+{% endif %}
 {% if tracks %}{{ m.tracks(tracks, tj, covers, edit=pl.id if edit else None) }}{% else %}<p class="empty">{{ t('pl_empty') }}</p>{% endif %}
 {% endblock %}

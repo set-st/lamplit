@@ -234,3 +234,8 @@ html.sa #nphd{padding-top:28px}   /* iOS home-screen app: the status bar is draw
 .hero .big.mixart{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;background:-webkit-linear-gradient(135deg,#ff6d00,#c2185b);background:linear-gradient(135deg,#ff6d00,#c2185b)}
 .hero .big.mixart.fav{background:-webkit-linear-gradient(135deg,#d81b60,#8e24aa);background:linear-gradient(135deg,#d81b60,#8e24aa)}
 .hero .big.mixart svg{width:45%;height:45%;fill:#fff}
+/* a playlist's "Add songs" search */
+.plfind input[type=search]{width:60%;max-width:360px;background:#121212;border:1px solid #303030;color:inherit;border-radius:8px;padding:8px 10px;font-size:15px;-webkit-appearance:none}
+.plres{padding:0 0 8px;border-bottom:1px solid #272727;margin-bottom:8px}
+.tr.pr{cursor:default}.tr .plp{padding:6px;color:#ff9e40;margin-left:8px}.tr .plp svg{width:22px;height:22px;fill:currentColor;display:block}
+.tr .plp.in{color:#4caf50}.tr a.btn.plp{color:#f1f1f1;padding:6px 12px;font-size:13px}

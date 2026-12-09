@@ -303,6 +303,15 @@ function findMeta(a){if(a.getAttribute('data-busy'))return;a.setAttribute('data-
   if(r&&r.found&&r.found.length){nav(location.pathname+location.search,false,window.pageYOffset);return}
   lbl.nodeValue=a.getAttribute(r&&r.ok?'data-none-t':'data-fail-t');setTimeout(function(){lbl.nodeValue=txt;a.removeAttribute('data-busy')},4000)})}
 
+/* a playlist's "Add songs" search: the form is sent in place (the music goes on); + adds the song (or the whole album) and shows the list again */
+document.addEventListener('click',function(e){var a=e.target;while(a&&a!=document&&!(a.className&&(' '+a.className+' ').indexOf(' plp ')>=0))a=a.parentNode;
+ if(!a||a==document||!a.getAttribute('data-pla'))return;e.preventDefault();e.stopPropagation();if(a.getAttribute('data-busy'))return;a.setAttribute('data-busy','1');
+ var ids=a.getAttribute('data-ids');if(a.getAttribute('data-album')){var l=api('album='+a.getAttribute('data-album')),x=[];for(var i=0;i<l.length;i++)x.push(l[i].i);ids=x.join(',')}
+ xhr('POST',P+'api/pl','a=add&pl='+a.getAttribute('data-pla')+'&ids='+ids,function(){nav(location.pathname+location.search,false,window.pageYOffset)})},true);
+
+document.addEventListener('submit',function(e){var f=e.target;if(!f.className||f.className.indexOf('plfind')<0)return;e.preventDefault();
+ nav(f.getAttribute('action')+'?e=1&q='+encodeURIComponent(f.q.value),true)},false);
+
 /* "Show more": the next cards or rows */
 function more(a){if(a.getAttribute('data-busy'))return;a.setAttribute('data-busy','1');var p=a.parentNode,txt=a.innerHTML;a.innerHTML='…';
  xhr('GET',a.getAttribute('data-u'),null,function(s,t){if(s!=200){a.innerHTML=txt;a.removeAttribute('data-busy');return}
@@ -324,7 +333,7 @@ function nav(u,push,scroll){if(navX)navX.abort();
   $('main').innerHTML=r.h;var d=document.createElement('div');d.innerHTML=r.t;document.title=cur()&&!au.paused?document.title:(d.textContent||r.t);
   if(push)history.pushState({y:0},'',u);
   var tabs=$('tabs').childNodes;for(var i=0;i<tabs.length;i++)if(tabs[i].getAttribute)setCls(tabs[i],'on',tabs[i].getAttribute('data-k')==r.n);
-  var q=/[?&]q=([^&]*)/.exec(u);$('sf').q.value=q?decodeURIComponent(q[1].replace(/\+/g,' ')):'';
+  var q=u.indexOf(P+'search')==0&&/[?&]q=([^&]*)/.exec(u);$('sf').q.value=q?decodeURIComponent(q[1].replace(/\+/g,' ')):'';
   window.scrollTo(0,scroll||0);marks();menuOff();outsOff();btInit();outsList();watchMore();if(TV)tvFirst()})}
 /* a search suggestion (shared/static/suggest.js): a song plays at once, the rest open in place */
 window.SG_pick=function(it){if(it.p){playList([it.p],0);return true}if(it.u&&it.u.indexOf(P)==0){npClose();nav(it.u,true);return true}return false};

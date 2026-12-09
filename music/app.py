@@ -199,8 +199,18 @@ def p_playlist(h, s, pid, qs):
     if not pl:
         return None
     rows = pl_rows(pid)
+    find = {}
+    fq = (qs.get('q') or '').strip()
+    if qs.get('e') == '1' and fq:          # "Add songs": what the search finds, songs and whole albums
+        like, E = lib.like(fq), " ESCAPE '\\'"
+        fr = lib.q(('SELECT %s FROM tracks WHERE fold(title) LIKE ?' + E + ' OR fold(artist) LIKE ?' + E + ' OR fold(album) LIKE ?' + E +
+                    ' ORDER BY artist COLLATE NOCASE, album, disc, track LIMIT 40') % TRACK_COLS, (like, like, like))
+        fa = lib.q('SELECT * FROM albums WHERE fold(title) LIKE ?' + E + ' OR fold(artist) LIKE ?' + E + ' ORDER BY year DESC LIMIT 6',
+                   (like, like))
+        find = {'q': fq, 'tracks': fr, 'tj': tjson(fr), 'covers': covered({r['album_id'] for r in fr}), 'albums': fa,
+                'have': {r['id'] for r in rows}}
     return page('playlist.html', pl['name'], 'pls', pl=pl, tracks=rows, tj=tjson(rows), covers=covered({r['album_id'] for r in rows}),
-                total=sum(int(r['dur'] or 0) for r in rows), edit=qs.get('e') == '1',
+                total=sum(int(r['dur'] or 0) for r in rows), edit=qs.get('e') == '1', find=find, fq=fq,
                 mosaic=pl_cards(REQ.cid) and next((c['covers'] for c in pl_cards(REQ.cid) if c['id'] == pid), []))
 
 
