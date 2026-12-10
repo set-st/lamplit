@@ -1203,6 +1203,8 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as ex:  # never leak a traceback page to the browser
             import traceback
             traceback.print_exc()
+            if not hasattr(self, 's'):            # failed before the profile was known (reader-data unreadable…)
+                return self.send(500, 'error: %s' % ex, 'text/plain; charset=utf-8')
             self.html(p_error(self, T(self.s, 'open_fail') % str(ex)), 500)
 
     def route(self):

@@ -88,6 +88,7 @@
     var f = frac();
     $('dyn').textContent = dynCss();
     applyTheme(); applyDim(); updButtons();
+    if (!PAGED) { if (S.st === '1') add($('hdr'), 'corner'); else rm($('hdr'), 'corner'); }
     if (PAGED) layout(f);
     else window.scrollTo(0, Math.round(f * scrollMax()));
   }
@@ -535,6 +536,7 @@
     } else {
 
       if (D.y > 0 && !location.hash) window.scrollTo(0, Math.round(D.y * scrollMax()));
+      if (S.st === '1') add($('hdr'), 'corner');
       window.onscroll = function () { savePos(); };
     }
 
@@ -665,7 +667,7 @@
     var bat = $('bat');
     function batShow(l, c) {
       if (l == null || l < 0) { bat.style.display = 'none'; return; }
-      bat.style.display = '';
+      bat.style.display = 'inline';
       bat.className = (c ? 'chg' : '') + (l <= 15 && !c ? ' low' : '');
       bat.innerHTML = '<i><b style="width:' + Math.max(4, Math.min(100, l)) + '%"></b></i>' + Math.round(l) + '%';
     }

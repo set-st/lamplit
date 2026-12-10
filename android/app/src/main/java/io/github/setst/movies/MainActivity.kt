@@ -572,6 +572,12 @@ class MainActivity : AppCompatActivity() {
         cur.web?.requestFocus()
     }
 
+    /** Back from the settings screen, a dialog or the notification shade: the system may have shown its bars again. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && (immersed || fullView != null)) immersive(true)
+    }
+
     @Suppress("DEPRECATION")
     private fun immersive(on: Boolean) {
         window.decorView.systemUiVisibility = if (on)

@@ -45,7 +45,7 @@ html.paged #tx img,html.paged #tx svg{-webkit-column-break-inside:avoid;break-in
 html.paged #hdr{display:block;position:absolute;top:0;left:0;right:0;height:22px;line-height:25px;font-size:12px;opacity:.55;padding:0 14px;white-space:nowrap;overflow:hidden}
 #hc{float:left;max-width:78%;overflow:hidden;text-overflow:ellipsis}
 #clk{float:right}
-#bat{float:right;margin-left:10px;display:none}
+#bat{float:right;margin-right:12px;display:none}
 #bat i{display:inline-block;position:relative;width:20px;height:9px;border:1px solid currentColor;border-radius:2px;margin-right:4px;vertical-align:-1px}
 #bat i:after{content:"";position:absolute;right:-3px;top:2px;width:2px;height:3px;background:currentColor;border-radius:0 1px 1px 0}
 #bat b{display:block;height:100%;background:currentColor}
@@ -92,3 +92,8 @@ html.sets #set{display:block}
 #qbar{position:fixed;left:50%;bottom:16px;margin-left:-150px;width:300px;z-index:40;border-radius:10px;text-align:center;padding:6px}
 #qbar a{display:inline-block;padding:0 14px;height:40px;line-height:40px;cursor:pointer;font-size:16px}
 #toast{position:fixed;left:50%;top:40%;width:240px;margin-left:-120px;z-index:60;text-align:center;background:rgba(0,0,0,.78);color:#fff;border-radius:10px;padding:12px 8px;font-size:15px;pointer-events:none}
+/* scroll mode: the clock and the battery as a small badge in the top right corner (the status line setting shows it) */
+html.js:not(.paged) #hdr.corner{display:block;position:fixed;top:4px;right:6px;z-index:15;font-size:11px;line-height:18px;padding:0 8px;border-radius:9px;background:rgba(128,128,128,.2);opacity:.75;white-space:nowrap}
+html.js:not(.paged) #hdr.corner #hc{display:none}
+html.js:not(.paged) #hdr.corner #clk,html.js:not(.paged) #hdr.corner #bat{float:none;display:inline}
+html.js:not(.paged) #hdr.corner #bat{margin:0 0 0 8px}
