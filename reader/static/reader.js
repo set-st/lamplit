@@ -109,11 +109,42 @@
     markState();
   }
   function show(anim) { setT(-page * step, anim); status(); savePos(); }
+  /* The Android app draws the book under the camera and to the rounded corners of the screen; it tells where they
+     are (MediaApp.screen(): the top cutout {l, t, r, b} and the corner radii, CSS px), so the status lines go around
+     the camera and stay clear of the corners, and the text starts below the camera */
+  function screenInfo() {
+    try { if (window.MediaApp && window.MediaApp.screen) return JSON.parse(window.MediaApp.screen()) || {}; } catch (e) {}
+    return {};
+  }
+  function cornerInset(r, y) {           /* how far a corner of radius r cuts into the line at height y from the edge */
+    if (!r || y >= r) return 0;
+    return Math.ceil(r - Math.sqrt(r * r - (r - y) * (r - y)));
+  }
+  function edges(st) {
+    var sc = screenInfo(), c = sc.cut, h = $('hdr'), ft = $('ftr'), hc = $('hc'), mt = $('mtop');
+    var band = st ? 22 : 0, line = 25;
+    if (c && c.b > 0 && c.t <= 2) {
+      band = Math.max(band, Math.ceil(c.b) + (st ? 2 : 0));
+      line = st ? Math.round(c.t + c.b) : line;          /* the status text centred on the camera's height */
+    }
+    var pt = Math.max(14, cornerInset(sc.rt || 0, 6) + 6), pb = Math.max(14, cornerInset(sc.rb || 0, 6) + 6);
+    h.style.height = band + 'px'; h.style.lineHeight = line + 'px';
+    h.style.paddingLeft = h.style.paddingRight = pt + 'px';
+    ft.style.paddingLeft = ft.style.paddingRight = pb + 'px';
+    hc.style.maxWidth = c && c.b > 0 && c.l > W * 0.25 ? Math.max(40, Math.floor(c.l - pt - 10)) + 'px' : '';
+    var mtop = c && c.b > 0 ? Math.ceil(c.b) : 0, kids = mt.childNodes, i;   /* the menu's top bar below the camera */
+    mt.style.paddingTop = mtop + 'px';
+    for (i = 0; i < kids.length; ++i) if (kids[i].style) kids[i].style.top = mtop + 'px';
+    if (!PAGED) document.body.style.paddingTop = (c && c.b > 0 ? Math.ceil(c.b) : 0) + 'px';
+    if (!PAGED) { h.style.top = (c && c.b > 0 && c.r > W - 120 ? Math.ceil(c.b) + 4 : 4) + 'px'; h.style.right = Math.max(6, cornerInset(sc.rt || 0, 4)) + 'px'; h.style.height = ''; h.style.lineHeight = ''; h.style.paddingLeft = h.style.paddingRight = ''; }
+    return band;
+  }
+  window.screenChanged = function () { if (PAGED) layout(frac()); else edges(S.st === '1'); };
   function layout(f, anchorId) {
     W = window.innerWidth; H = window.innerHeight;
     resetText();
     var st = S.st === '1', mv = +S.mv, mh = +S.mh;
-    top = (st ? 22 : 0) + mv;
+    top = edges(st) + mv;
     var bot = (st ? 26 : 0) + mv, cw = W - 2 * mh, ch = H - top - bot, gap = Math.max(2 * mh, 20);
     $('hdr').style.display = $('ftr').style.display = $('pb').style.display = st ? 'block' : 'none';
     vp.style.width = W + 'px'; vp.style.height = (top + ch) + 'px';
@@ -537,6 +568,7 @@
 
       if (D.y > 0 && !location.hash) window.scrollTo(0, Math.round(D.y * scrollMax()));
       if (S.st === '1') add($('hdr'), 'corner');
+      edges(S.st === '1');
       window.onscroll = function () { savePos(); };
     }
 

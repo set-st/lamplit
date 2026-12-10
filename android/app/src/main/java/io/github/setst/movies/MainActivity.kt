@@ -53,8 +53,9 @@ import com.google.android.material.navigation.NavigationBarView
  *   window.MediaApp; on a TV it switches to its remote-control mode (arrow navigation, full-screen player).
  * - Remote keys the page cannot get by itself (media keys, Back) are passed to window.tvKey / window.tvBack.
  * - Links to other sites, intent:// and player links (VLC, "open in a player") go to other apps.
- * - A book's page in the Books tab is read on the whole screen (no system bars, no tab bar); the page shows the
- *   battery level it gets from window.MediaApp.battery().
+ * - A book's page in the Books tab is read on the whole screen, under the camera too (no system bars, no tab bar);
+ *   the page shows the battery (window.MediaApp.battery()) and keeps clear of the camera and the rounded corners
+ *   (window.MediaApp.screen()).
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
@@ -128,14 +129,13 @@ class MainActivity : AppCompatActivity() {
         // The tab bar reaches under the navigation bar (its own padding); without the tab bar the pages stop above it.
         // The insets are used up here: the bar would add them once more by itself.
         root.setOnApplyWindowInsetsListener { v, insets ->
-            if (fullView == null && cur.reading && Build.VERSION.SDK_INT >= 30) {
-                // reading: the whole screen, only kept clear of a camera cutout
-                val c = insets.getInsets(WindowInsets.Type.displayCutout())
-                v.setPadding(c.left, c.top, c.right, c.bottom)
-                navBottom = 0
-                imeBottom = 0
-            } else if (fullView != null || cur.reading) {
-                v.setPadding(0, 0, 0, 0)
+            screenInsets(insets)
+            if (fullView != null || cur.reading) {
+                // full-screen video, reading: the whole screen, under the camera too (the reading page keeps its
+                // status lines clear of the camera and the rounded corners: MediaApp.screen())
+                // a camera at a side (landscape) is kept clear of: the text runs along the whole side
+                val side = if (cur.reading && Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.displayCutout()) else null
+                v.setPadding(side?.left ?: 0, 0, side?.right ?: 0, 0)
                 navBottom = 0
                 imeBottom = 0
             } else if (Build.VERSION.SDK_INT >= 30) {
@@ -267,9 +267,44 @@ class MainActivity : AppCompatActivity() {
     private var immersed = false
     private fun readingMode() {
         val on = cur.reading && fullView == null && !isTv
-        if (on != immersed) { immersed = on; immersive(on) }
+        if (on != immersed) { immersed = on; immersive(on); cutoutMode(on) }
         root.requestApplyInsets()
         showBar()
+    }
+
+    /** Reading draws under the camera cutout (portrait and landscape); otherwise the system keeps the page clear of it. */
+    private fun cutoutMode(under: Boolean) {
+        if (Build.VERSION.SDK_INT < 28) return
+        val a = window.attributes
+        a.layoutInDisplayCutoutMode = if (under) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                                      else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+        window.attributes = a
+    }
+
+    /** Where the camera cutout at the top is and how round the screen's corners are, in CSS pixels (dp), for the
+     *  reading page (MediaApp.screen()); the page is told when it changes. */
+    @Volatile private var screenJson = "{}"
+    private fun screenInsets(insets: WindowInsets) {
+        val d = resources.displayMetrics.density
+        val out = StringBuilder("{")
+        if (Build.VERSION.SDK_INT >= 28) {
+            val r = insets.displayCutout?.boundingRects?.filter { it.top <= 0 && it.height() > 0 }?.minByOrNull { it.top }
+            if (r != null) out.append("\"cut\":{\"l\":${r.left / d},\"t\":${r.top / d},\"r\":${r.right / d},\"b\":${r.bottom / d}},")
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            val rt = maxOf(insets.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0,
+                           insets.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0)
+            val rb = maxOf(insets.getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0,
+                           insets.getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0)
+            out.append("\"rt\":${rt / d},\"rb\":${rb / d},")
+        }
+        if (out.length > 1) out.setLength(out.length - 1)
+        out.append("}")
+        val j = out.toString()
+        if (j != screenJson) {
+            screenJson = j
+            if (cur.reading) cur.web?.evaluateJavascript("window.screenChanged&&window.screenChanged()", null)
+        }
     }
 
     /** Material's badge without a number (a dot) on the Music tab while music plays, in the music page's orange. */
@@ -454,6 +489,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        /** The camera cutout and the screen's corner radii for the reading page: {"cut": {l, t, r, b}, "rt", "rb"}. */
+        @JavascriptInterface
+        fun screen(): String = screenJson
+
         /** The phone's battery for the reading page's status line: {"l": percent, "c": charging}. */
         @JavascriptInterface
         fun battery(): String {
@@ -565,6 +604,7 @@ class MainActivity : AppCompatActivity() {
         column.visibility = View.VISIBLE
         immersive(false)
         immersed = false
+        cutoutMode(false)
         readingMode()
         root.requestApplyInsets()
         fullCallback?.onCustomViewHidden()
