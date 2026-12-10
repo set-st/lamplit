@@ -71,7 +71,7 @@ jobs:
           compression-level: 0
 
   macos:
-    runs-on: macos-latest
+    runs-on: macos-26-intel   # x64 pool: macos-latest (arm64) often waits for a free runner and fails; the universal dmg builds here too
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
