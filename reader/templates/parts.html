@@ -1,0 +1,14 @@
+{# A book as a cover card (the library's grid, "Continue reading") or as a list row. #}
+{% macro card(b, show_author=true, href=none, filter=true) -%}
+<div class="card"{% if filter %} data-s="{{ b.key }}"{% endif %}><a class="cv" href="{{ href or b.href }}" data-c="{{ cover_url(b) }}" style="{{ ph_style(b) }}">
+<span class="ph"><b>{{ b.title }}</b><small>{{ b.author }}</small></span>
+{%- if b.pct is not none %}<span class="pr"><i style="width:{{ b.pct }}%"></i></span>{% endif %}
+{%- if b.ext != 'epub' %}<span class="ext">{{ b.ext|upper }}</span>{% endif %}</a>
+<div class="ti">{{ b.title }}</div>{% if show_author %}<div class="au">{{ b.author }}</div>{% endif %}</div>
+{%- endmacro %}
+
+{% macro row(b) -%}
+<div class="row" data-s="{{ b.key }}"><a class="lc" href="{{ b.href }}" data-c="{{ cover_url(b) }}" style="{{ ph_style(b) }}"></a>
+<a class="t" href="{{ b.href }}">{{ b.title }}</a><div class="muted">{% if b.author %}{{ b.author }} · {% endif %}{{ b.ext|upper }} · {{ size(b.size) }}{% if b.pct is not none %} · {{ b.pct }}%{% endif %}</div>
+<a class="btn" href="{{ '/read/%s/'|format(b.id) if b.ext == 'epub' else file_url(b) }}">{{ t('read') }}</a><a class="btn" href="{{ file_url(b) }}?dl=1">{{ t('download') }}</a></div>
+{%- endmacro %}

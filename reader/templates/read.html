@@ -1,0 +1,71 @@
+{# Reading a chapter: the text in #tx (paged into screen-sized columns by reader.js, or scrolled), the status lines
+   (chapter, battery and clock above; page and percent below), the menu (a tap in the middle), the settings sheet, the
+   quote bar, footnotes. Without JavaScript: a plain page with links (.nojs, .scrollonly). Themes: html.t-<theme>. #}
+{% set paged = true %}
+<!DOCTYPE html><html lang="{{ lg }}" class="t-{{ theme }}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="{{ t('books') }}">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="/read/_icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/read/_favicon.png">
+<link rel="shortcut icon" href="/favicon.ico">
+<title>{{ title }}</title><link rel="stylesheet" href="{{ static('reader.css') }}"><style>{{ css[0] }}</style><style id="dyn">{{ css[1] }}</style>
+{#- before the page is drawn: the theme (day/night by the schedule) and the paged mode, so nothing flashes #}
+<script type="text/javascript">(function(){var S={{ s|js }},r=document.documentElement,h=new Date().getHours(),a=+S.nf,b=+S.nto,
+n=S.dn==='night'||(S.dn==='auto'&&(a>b?(h>=a||h<b):(h>=a&&h<b)));
+r.className=r.className.replace(/\bt-\w+/g,'')+' js t-'+(n?S.nt:S.dt)+(S.md==='pages'?' paged':'');
+if(navigator.standalone)document.addEventListener('click',function(e){var a=e.target;while(a&&!(a.tagName&&a.tagName.toLowerCase()==='a'))a=a.parentNode;
+if(!a||e.defaultPrevented||!a.getAttribute('href')||/[?&]dl=1|\.zip$/.test(a.href)||a.target)return;e.preventDefault();location.href=a.href;},false);})();</script>
+</head><body>
+{%- macro opt(k, v, label, style='') %}<a class="o" data-k="{{ k }}" data-v="{{ v }}"{% if style %} style="{{ style }}"{% endif %}>{{ label }}</a>{% endmacro %}
+{%- macro num(k) %}<a class="o" data-k="{{ k }}" data-d="-1">&#8722;</a><span class="val" id="v-{{ k }}"></span><a class="o" data-k="{{ k }}" data-d="1">+</a>{% endmacro %}
+{%- macro row(label) %}<div class="sr"><span class="sl">{{ label }}</span>{{ caller() }}</div>{% endmacro %}
+{%- macro swatches(k) %}{% for key, label, bg, fg, _, _ in themes %}<a class="o sw" data-k="{{ k }}" data-v="{{ key }}" style="background:{{ bg }};color:{{ fg }}">Аа<br><small>{{ t(label) }}</small></a>{% endfor %}<a class="o sw swc" data-k="{{ k }}" data-v="custom" style="background:{{ s.cbg }};color:{{ s.cfg }}">Аа<br><small>{{ t('own') }}</small></a>{% endmacro %}
+<div class="bar nojs"><a href="/books/">&#8592; {{ t('books') }}</a> <a href="/read/{{ b.id }}/toc">{{ t('toc') }}</a> <a href="{{ file_url(b) }}?dl=1">{{ t('download') }}</a>
+ <a href="{{ set_href(here, fs=[s.fs - 2, 12]|max) }}">A&#8722;</a> <a href="{{ set_href(here, fs=[s.fs + 2, 44]|min) }}">A+</a>
+ {% if s.dn != 'night' %}<a href="{{ set_href(here, dn='night') }}">&#9790; {{ t('night') }}</a>{% else %}<a href="{{ set_href(here, dn='day') }}">&#9728; {{ t('day') }}</a>{% endif %}</div>
+<div class="wrap"><div class="chap scrollonly">{{ b.title }}{% if label %} · {{ label }}{% endif %}</div>
+<div id="vp"><div id="tx" class="text">{{ body }}</div></div>
+<div id="hdr"><span id="hc">{{ label or b.title }}</span><span id="clk"></span><span id="bat"></span></div>
+<div id="ftr"><span id="pn"></span><span id="pc"></span></div><div id="pb"><div id="pbf"></div></div>
+<div class="nav scrollonly">{% if n > 0 %}<a class="btn" href="/read/{{ b.id }}/{{ n - 1 }}">&#8592; {{ t('back') }}</a>{% endif %}
+<a class="btn" href="/read/{{ b.id }}/toc">{{ n + 1 }} / {{ total }}</a>
+{%- if n + 1 < total %}<a class="btn" href="/read/{{ b.id }}/{{ n + 1 }}">{{ t('next') }} &#8594;</a>{% endif %}</div></div>
+<div id="mtop" class="pnl"><a class="ib l" href="/books/">{{ svg.back|safe }} {{ t('books') }}</a><div class="mt">{{ b.title }}</div><a class="ib r" id="bmb" title="{{ t('bookmark') }}">{{ svg.bm|safe }}</a></div>
+<div id="mbot" class="pnl"><div id="sll"></div>
+<div class="slr"><a class="ib" id="chp">&#8249;</a><span><input type="range" id="sl" min="0" max="1000" value="0"></span><a class="ib" id="chn">&#8250;</a></div>
+<div class="mb"><a href="/read/{{ b.id }}/toc">{{ svg.toc|safe }}<br>{{ t('toc') }}</a><a href="/read/{{ b.id }}/toc#marks">{{ svg.marks|safe }}<br>{{ t('bookmarks') }}</a><a id="bset">{{ svg.aa|safe }}<br>{{ t('appearance') }}</a><a id="bdn"></a></div></div>
+<div id="set" class="pnl"><div class="sh"><b>{{ t('appearance') }}</b><a class="ib" id="sclose">{{ t('done') }}</a></div>
+{% call row(t('lang')) %}{% for code, l in langs %}{{ opt('lg', code, l) }}{% endfor %}{% endcall %}
+<h4>{{ t('text') }}</h4>
+{% call row(t('font')) %}{% for k, l, css in fonts %}{{ opt('ff', k, l, 'font-family:' + css) }}{% endfor %}{% endcall %}
+{% call row(t('font_size')) %}{{ num('fs') }}{% endcall %}
+{% call row(t('line_h')) %}{{ num('lh') }}{% endcall %}
+{% call row(t('align')) %}{{ opt('al', 'justify', t('justify')) }}{{ opt('al', 'left', t('left')) }}{% endcall %}
+{% call row(t('hyph')) %}{{ opt('hy', '1', t('on')) }}{{ opt('hy', '0', t('off')) }}{% endcall %}
+{% call row(t('indent')) %}{{ num('ind') }}{% endcall %}
+{% call row(t('para')) %}{{ num('ps') }}{% endcall %}
+<h4>{{ t('page') }}</h4>
+{% call row(t('mh')) %}{{ num('mh') }}{% endcall %}
+{% call row(t('mv')) %}{{ num('mv') }}{% endcall %}
+{% call row(t('cols')) %}{{ opt('co', 'auto', t('auto')) }}{{ opt('co', '1', t('one')) }}{{ opt('co', '2', t('two')) }}{% endcall %}
+{% call row(t('status')) %}{{ opt('st', '1', t('show')) }}{{ opt('st', '0', t('hide')) }}{% endcall %}
+{% call row(t('turn')) %}{{ opt('an', 'slide', t('slide')) }}{{ opt('an', 'none', t('instant')) }}{% endcall %}
+{% call row(t('left_tap')) %}{{ opt('tz', 'lr', t('back')) }}{{ opt('tz', 'fwd', t('fwd_one')) }}{% endcall %}
+{% call row(t('notes')) %}{{ opt('fn', 'pop', t('n_pop')) }}{{ opt('fn', 'page', t('n_page')) }}{{ opt('fn', 'link', t('n_link')) }}{% endcall %}
+{% call row(t('mode')) %}{{ opt('md', 'pages', t('pages')) }}{{ opt('md', 'scroll', t('scroll')) }}{% endcall %}
+<h4>{{ t('colors') }}</h4>
+{% call row(t('theme_day')) %}{{ swatches('dt') }}{% endcall %}
+{% call row(t('theme_night')) %}{{ swatches('nt') }}{% endcall %}
+{% call row(t('now')) %}{{ opt('dn', 'day', t('day')) }}{{ opt('dn', 'night', t('night')) }}{{ opt('dn', 'auto', t('by_time')) }}{% endcall %}
+{% call row(t('night_from')) %}{{ num('nf') }} <span style="opacity:.6">{{ t('to') }}</span> {{ num('nto') }}{% endcall %}
+{% call row(t('cbg')) %}{% for c in cbg %}<a class="cd" data-k="cbg" data-v="{{ c }}" style="background:{{ c }}"></a>{% endfor %}{% endcall %}
+{% call row(t('cfg')) %}{% for c in cfg %}<a class="cd" data-k="cfg" data-v="{{ c }}" style="background:{{ c }}"></a>{% endfor %}{% endcall %}
+{% call row(t('dim')) %}<input type="range" id="dimr" min="0" max="80" step="5"> <span class="val" id="v-dim"></span>{% endcall %}
+</div>
+<div id="qbar" class="pnl"><a id="qsave">&#9733; {{ t('save_quote') }}</a><a id="qcancel">{{ t('cancel') }}</a></div>
+<div id="fnl"></div><div id="toast"></div><div id="dim"></div>
+<script type="text/javascript">window.D={{ data|js }};</script>
+<script type="text/javascript" src="{{ static('reader.js') }}"></script>
+</body></html>

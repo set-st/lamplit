@@ -83,6 +83,13 @@ The app adds `MediaLibApp/<version> (tv)` to its user agent; the page then switc
 
 TV mode can be tried in any browser with a keyboard: add `?tv=1` to any page (and `?tv=0` to leave it).
 
+## Reading a book
+
+A book's page (`/read/<book>/<chapter>`) in the Books tab takes the whole screen: the status and navigation bars are
+hidden (a swipe from an edge shows them for a moment) and so is the tab bar; leaving the book (Back, or "Books" in its
+menu) brings them back. The page asks the app for the battery level (`MediaApp.battery()`) and shows it next to the
+clock in its status line.
+
 ## On a phone
 
 The normal interface; video goes full screen with the player's own button. "Open in a player" hands the file to

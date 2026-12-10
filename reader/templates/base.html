@@ -1,0 +1,22 @@
+{# The library's pages (library, a book, profiles, settings, errors): the header shared with Movies, Music and Tube
+   (shared/ui.html), the page's body. The reading page has its own (read.html). #}
+{% import 'shared/ui.html' as ui %}
+<!DOCTYPE html><html lang="{{ lg }}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="{{ t('books') }}">
+<link rel="apple-touch-icon" href="/read/_icon.png"><link rel="icon" type="image/png" sizes="32x32" href="/read/_favicon.png">
+<title>{{ title }}</title>
+<link rel="stylesheet" href="{{ static('base.css') }}"><link rel="stylesheet" href="{{ static('lib.css') }}">
+<script>try{if(navigator.standalone)document.documentElement.className+=" sa"}catch(e){}</script>
+</head><body>
+{% set LOGO = '<svg viewBox="0 0 24 24" width="26" height="26"><rect x="1.5" y="3" width="21" height="18" rx="2.5" fill="#1e88e5"/><path d="M5 7.2c2.3-.6 4.6-.3 6.5 1v9.3c-1.9-1.3-4.2-1.6-6.5-1z" fill="#fff"/><path d="M19 7.2c-2.3-.6-4.6-.3-6.5 1v9.3c1.9-1.3 4.2-1.6 6.5-1z" fill="#cfe3fa"/></svg>' %}
+{% set GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>' %}
+{{ ui.header(P, LOGO, t('books'), t('search'), q, [{'href': P + 'settings', 'on': nav == 'settings', 'icon': GEAR, 'title': t('settings')}], me, back=back, back_href='/books/', input_id='q', who_title=t('who')) }}
+{% block body %}{% endblock %}
+{#- iOS home-screen app: links open inside it (not in Safari); downloads and archives go out #}
+<script>if(navigator.standalone)document.addEventListener('click',function(e){var a=e.target;while(a&&!(a.tagName&&a.tagName.toLowerCase()==='a'))a=a.parentNode;
+if(!a||e.defaultPrevented||!a.getAttribute('href')||/[?&]dl=1|\.zip$/.test(a.href)||a.target)return;e.preventDefault();location.href=a.href},false);</script>
+{% block scripts %}{% endblock %}
+</body></html>

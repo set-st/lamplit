@@ -64,6 +64,8 @@ services:
       - ./books:/books
       - ./fb2c:/fb2c:ro
       - ./export:/export
+      - ./reader-data:/reader-data:ro                 # config.json: the books folder chosen in the library's Settings
+      - ${BOOKS_HOST_DIR:-/media}:/host:ro,rslave     # the host's folders, one of which may be chosen there
     command: ["/fb2c/watch.sh"]
 
   reader:
@@ -78,6 +80,9 @@ services:
       - ./books:/books:ro
       - ./reader:/app:ro
       - ./reader-data:/data
+      - ./shared:/shared:ro
+      - ./export:/export:ro                           # export/fb2: EPUBs made from FB2 files of a read-only folder
+      - ${BOOKS_HOST_DIR:-/media}:/host:ro,rslave     # the host's folders: the books folder may be picked among them in Settings
     command: ["python3", "-u", "/app/app.py"]
 
   vnc-panel:

@@ -1,0 +1,13 @@
+{# Settings, laid out as in Movies and Music: language, the library, profiles. How the text looks is set while reading
+   (a tap in the middle → Appearance), per profile and device. #}
+{% extends 'base.html' %}
+{% import 'shared/ui.html' as ui %}
+{% block body %}
+<form class="set" method="post" action="{{ P }}settings"><label>{{ t('lang') }}</label>{{ ui.sel('lg', langs, lg) }}<p><button class="btn red">{{ t('save') }}</button></p></form>
+<div class="set"><label>{{ t('root_h') }}</label>
+<div class="srow"><b>{{ root.name }}</b> <span class="muted">{{ root.path }}</span><br><small>{{ t('total')|format(n_books) }}</small></div>
+<p><a class="btn red" href="{{ P }}settings/browse">{{ t('root_change') }}</a></p><p class="muted help">{{ t('root_help') }}</p>
+<p><a class="btn" href="/books-all.zip">{{ t('zip_all') }}</a></p></div>
+<div class="set"><label>{{ t('reading_h') }}</label><p class="muted help">{{ t('reading_t') }}</p></div>
+<div class="set"><label>{{ t('profiles') }}</label><p><a class="btn" href="{{ P }}who?m=1">{{ t('manage') }}</a></p></div>
+{% endblock %}

@@ -9,11 +9,15 @@ for the same kind of old tablet.
 Everything runs with one command via Docker Compose on a home Linux server.
 
 > Interface languages: Ukrainian, English and Russian — chosen automatically from the browser language
-> and switchable in the library header or in the reader's Appearance settings.
+> and switchable in the library's Settings or in the reader's Appearance settings.
 
 ## Features
 
 **Library** (`/books/`)
+- the same header as Movies, Music and Tube (search, Settings, profile); profiles ("Who is reading?") with their own
+  progress, bookmarks, quotes and reading settings;
+- the books folder is picked in Settings: the built-in `books/` or any folder of the server (`/media`, read-only;
+  EPUBs made from its FB2 files are kept in `export/fb2/`);
 - cover grid or list view; sort by author, title, recently added, recently read; search;
 - a "continue reading" strip with progress bars on the covers;
 - book page: cover, description, series, publisher, table of contents, bookmarks and quotes;
@@ -31,7 +35,9 @@ Everything runs with one command via Docker Compose on a home Linux server.
   screen dimming by swiping along the left edge;
 - footnotes: pop-up layer on tap, notes at the bottom of the page, or a plain link to the notes section;
 - bookmarks and quotes (text selection), quote highlighting;
-- reading position, bookmarks and quotes are stored on the server and shared between devices;
+- reading position, bookmarks and quotes are stored on the server (per profile) and shared between devices;
+- the battery level next to the clock (in the Android app; in Chrome-based browsers too);
+- in the Android app a book is read on the whole screen: no system bars and no tab bar;
 - can be added to the iOS home screen and used full-screen like an app.
 
 **Converter**: FB2 / FB2.ZIP files dropped into the library are converted to EPUB automatically.

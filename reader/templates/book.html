@@ -1,0 +1,23 @@
+{# A book: cover, facts, Read / Continue / From the start / Download, description, contents, bookmarks and quotes of
+   this profile. #}
+{% extends 'base.html' %}
+{% block body %}
+<div class="bkw">
+<div class="bk"><div class="bkc"><img src="{{ cover_url(b) }}" alt="" onerror="this.style.display='none';this.nextSibling.style.display='block'"><span class="cv" style="display:none;{{ ph_style(b) }}"><span class="ph"><b>{{ b.title }}</b><small>{{ b.author }}</small></span></span></div>
+<div class="bki"><h1>{{ b.title }}</h1><div class="ba">{{ b.author }}</div>
+{% for f in facts %}<div class="bf">{{ f }}</div>{% endfor %}
+<div class="bb"><a class="btn red" href="/read/{{ b.id }}/">{{ t('continue' if prog else 'read') }}</a>
+{%- if prog %}<a class="btn" href="/read/{{ b.id }}/0">{{ t('from_start') }}</a>{% endif %}<a class="btn" href="{{ file_url(b) }}?dl=1">{{ t('download') }}</a></div></div></div>
+{% if desc %}<div class="bd">{% for x in desc %}<p>{{ x }}</p>{% endfor %}</div>{% endif %}
+{% if subjects %}<p class="muted">{{ subjects }}</p>{% endif %}
+<div class="tabs jump"><a href="#toc">{{ t('toc') }}</a><a href="#marks">{{ t('bookmarks') }} ({{ bms|length }})</a><a href="#quotes">{{ t('quotes') }} ({{ qs|length }})</a></div>
+<h2 id="toc">{{ t('toc') }}</h2>
+{% for lvl, label, i, frag in toc %}<a class="lrow{{ ' cur' if i == cur and not frag }}" style="padding-left:{{ 4 + lvl * 18 }}px" href="/read/{{ b.id }}/{{ i }}{% if frag %}#{{ frag|urlencode }}{% endif %}">{{ label }}</a>{% endfor %}
+{% for id, title, items, empty, quote in (('marks', t('bookmarks'), bms, t('no_bm'), false), ('quotes', t('quotes'), qs, t('no_q'), true)) %}
+<h2 id="{{ id }}">{{ title }}</h2>
+{% if not items %}<p class="muted">{{ empty }}</p>{% endif %}
+{% for m in items %}<div class="srow mk"><form method="post" action="/read/_mark?b={{ b.id }}&amp;del={{ m.id }}&amp;r={{ (here + '#' + id)|urlencode }}"><button class="btn">{{ t('delete') }}</button></form>
+<a href="/read/{{ b.id }}/{{ m.c }}?y={{ '%.4f'|format(m.y) }}">{% if quote %}<i>«{{ m.text }}»</i>{% else %}{{ m.text or t('bookmark') }}{% endif %}</a><br><small>{{ m.label }} · {{ '%.1f'|format(m.pct) }}% · {{ m.date }}</small></div>{% endfor %}
+{% endfor %}
+</div>
+{% endblock %}

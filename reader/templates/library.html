@@ -1,0 +1,15 @@
+{# The library: how to sort and show (pills, the view as chips), "Continue reading", all books (search filters them as
+   you type, lib.js; without JavaScript the header's search asks the server). #}
+{% extends 'base.html' %}
+{% import 'parts.html' as p %}
+{% block body %}
+<div class="tabs">{% for k in sorts %}<a href="{{ set_href('/books/', ls=k) }}" class="{{ 'on' if s.ls == k else '' }}">{{ t({'author': 'by_author', 'title': 'by_title', 'added': 'newest', 'read': 'recent'}[k]) }}</a>{% endfor %}
+<span class="chips vw"><a href="{{ set_href('/books/', lv='grid') }}" class="{{ 'on' if s.lv == 'grid' else '' }}">{{ t('covers') }}</a><a href="{{ set_href('/books/', lv='list') }}" class="{{ 'on' if s.lv == 'list' else '' }}">{{ t('list') }}</a></span></div>
+<div class="lib">
+{% if recent %}<div id="cont"><h2>{{ t('continue_reading') }}</h2><div class="strip">{% for b in recent %}{{ p.card(b, href='/read/%s/'|format(b.id), filter=false) }}{% endfor %}</div></div>{% endif %}
+{% if q %}<h2>{{ t('found')|format(total) }}</h2>{% else %}<p class="muted cnt">{{ t('total')|format(total) }}</p>{% endif %}
+{% for author, items in groups %}<div class="g">{% if author is not none %}<h3>{{ author or t('no_author') }}</h3>{% endif %}
+<div class="{{ 'grid' if s.lv == 'grid' else 'lst' }}">{% for b in items %}{% if s.lv == 'grid' %}{{ p.card(b) }}{% else %}{{ p.row(b) }}{% endif %}{% endfor %}</div></div>{% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ static('lib.js') }}"></script>{% endblock %}

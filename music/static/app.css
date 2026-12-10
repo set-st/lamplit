@@ -265,3 +265,6 @@ html.sa #nphd{padding-top:28px}   /* iOS home-screen app: the status bar is draw
 #outs .ovol small{color:#aaa;font-size:12px;width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:8px;-webkit-flex-shrink:0;flex-shrink:0}
 #npair .tr{padding-left:4px;cursor:default}
 #npair .empty{color:#888}
+
+/* the header's back arrow (the close button) only on Settings; the header stays while pages change in place */
+body:not([data-nav=settings]) #bk{display:none}

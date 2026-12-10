@@ -6,10 +6,12 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -51,6 +53,8 @@ import com.google.android.material.navigation.NavigationBarView
  *   window.MediaApp; on a TV it switches to its remote-control mode (arrow navigation, full-screen player).
  * - Remote keys the page cannot get by itself (media keys, Back) are passed to window.tvKey / window.tvBack.
  * - Links to other sites, intent:// and player links (VLC, "open in a player") go to other apps.
+ * - A book's page in the Books tab is read on the whole screen (no system bars, no tab bar); the page shows the
+ *   battery level it gets from window.MediaApp.battery().
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
@@ -74,6 +78,7 @@ class MainActivity : AppCompatActivity() {
         var web: WebView? = null
         var done = false                     // its first page finished loading (else the watchdog shows the error screen)
         var error: Pair<String, String>? = null
+        var reading = false                  // a book's page is open (Books): full screen, no tab bar
         val on: Boolean get() = Prefs.tab(this@MainActivity, key)
         val home: String get() = if (key == "movies") Prefs.url(this@MainActivity) else Prefs.root(this@MainActivity) + key + "/"
     }
@@ -123,7 +128,13 @@ class MainActivity : AppCompatActivity() {
         // The tab bar reaches under the navigation bar (its own padding); without the tab bar the pages stop above it.
         // The insets are used up here: the bar would add them once more by itself.
         root.setOnApplyWindowInsetsListener { v, insets ->
-            if (fullView != null) {
+            if (fullView == null && cur.reading && Build.VERSION.SDK_INT >= 30) {
+                // reading: the whole screen, only kept clear of a camera cutout
+                val c = insets.getInsets(WindowInsets.Type.displayCutout())
+                v.setPadding(c.left, c.top, c.right, c.bottom)
+                navBottom = 0
+                imeBottom = 0
+            } else if (fullView != null || cur.reading) {
                 v.setPadding(0, 0, 0, 0)
                 navBottom = 0
                 imeBottom = 0
@@ -232,10 +243,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showBar() {
-        val on = tabs.count { it.on } > 1 && !imeShown && fullView == null
+        val on = tabs.count { it.on } > 1 && !imeShown && fullView == null && !cur.reading
         bar.visibility = if (on) View.VISIBLE else View.GONE
-        // no bar: the round settings button instead (on a TV the Menu key opens Settings then)
-        fab.visibility = if (!on && !imeShown && fullView == null && Prefs.url(this).isNotEmpty()) View.VISIBLE else View.GONE
+        // no bar: the round settings button instead (on a TV the Menu key opens Settings then); none while reading
+        fab.visibility = if (!on && !imeShown && fullView == null && !cur.reading && Prefs.url(this).isNotEmpty()) View.VISIBLE else View.GONE
         bar.setPadding(0, if (on) dp(Prefs.barTop(this)) else 0, 0, if (on) navBottom + dp(Prefs.barBottom(this)) else 0)
         column.setPadding(0, 0, 0, if (on) 0 else maxOf(navBottom, imeBottom))
         paintBar()
@@ -244,6 +255,21 @@ class MainActivity : AppCompatActivity() {
     /** Mark the open tab (without the selection listener, which would open it again). */
     private fun paintBar() {
         bar.menu.findItem(tabs.indexOf(cur) + 1)?.isChecked = true
+    }
+
+    /** A book's page (/read/<book>/<chapter>) is open in the Books tab: read on the whole screen, without the system
+     *  bars and the tab bar (a swipe from an edge shows the system bars for a moment; Back leaves the book). */
+    private fun isReading(url: String?): Boolean {
+        val path = Uri.parse(url ?: return false).path ?: return false
+        return Regex("/read/[0-9a-f]{12}/\\d+$").containsMatchIn(path)
+    }
+
+    private var immersed = false
+    private fun readingMode() {
+        val on = cur.reading && fullView == null && !isTv
+        if (on != immersed) { immersed = on; immersive(on) }
+        root.requestApplyInsets()
+        showBar()
     }
 
     /** Material's badge without a number (a dot) on the Music tab while music plays, in the music page's orange. */
@@ -280,6 +306,7 @@ class MainActivity : AppCompatActivity() {
         Prefs.setLastTab(this, t.key)
         for (x in tabs) x.web?.visibility = if (x === t) View.VISIBLE else View.GONE
         t.web?.onResume()
+        readingMode()
         paintBar()
         hideError()
         if (url != null) {
@@ -427,6 +454,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        /** The phone's battery for the reading page's status line: {"l": percent, "c": charging}. */
+        @JavascriptInterface
+        fun battery(): String {
+            val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return "{}"
+            val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val chg = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+            if (level < 0 || scale <= 0) return "{}"
+            return "{\"l\":" + (level * 100 / scale) + ",\"c\":" + chg + "}"
+        }
+
         @JavascriptInterface
         fun version(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
     }
@@ -493,6 +532,12 @@ class MainActivity : AppCompatActivity() {
                 fail(t, request.url.toString(), "HTTP " + response.statusCode + " " + (response.reasonPhrase ?: ""))
         }
 
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            val t = tabOf(view) ?: return
+            val r = t.key == "books" && isReading(url)
+            if (r != t.reading) { t.reading = r; if (t === cur) readingMode() }
+        }
+
         override fun onPageFinished(view: WebView, url: String) {
             val t = tabOf(view) ?: return
             if (t.error == null) { t.done = true; if (t === cur) ui.removeCallbacks(watchdog) }
@@ -519,6 +564,8 @@ class MainActivity : AppCompatActivity() {
         fullView = null
         column.visibility = View.VISIBLE
         immersive(false)
+        immersed = false
+        readingMode()
         root.requestApplyInsets()
         fullCallback?.onCustomViewHidden()
         fullCallback = null

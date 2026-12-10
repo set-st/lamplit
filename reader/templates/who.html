@@ -1,0 +1,18 @@
+{# "Who is reading": pick a profile, or (manage) rename, delete, add. Progress, bookmarks, quotes and the reading
+   settings are per profile. #}
+{% extends 'base.html' %}
+{% import 'shared/ui.html' as ui %}
+{% block body %}
+<div class="whos"><h2>{{ t('who') }}</h2>
+{%- for u in users %}
+{%- if manage %}<div class="pf mg">{{ ui.avatar(u.av) }}<form method="post" action="{{ P }}api/profile">
+<input type="hidden" name="a" value="ren"><input type="hidden" name="u" value="{{ u.id }}"><p><input class="txt" type="text" name="name" value="{{ u.name }}"></p>
+<button class="btn">{{ t('save') }}</button>
+{%- if can_del %}<button class="btn" name="a" value="del" onclick="return confirm('{{ t('delete') }}?')">{{ t('delete') }}</button>{% endif %}</form></div>
+{%- else %}<a class="pf{{ ' on' if u.on }}" href="{{ P }}api/use?u={{ u.id }}">{{ ui.avatar(u.av) }}<b>{{ u.name }}</b></a>{% endif %}
+{%- endfor %}
+{%- if manage %}<div class="addp"><form method="post" action="{{ P }}api/profile"><input type="hidden" name="a" value="add">
+<input class="txt" type="text" name="name" placeholder="{{ t('name') }}"> <button class="btn red">+ {{ t('add') }}</button></form>
+<p><a class="btn" href="{{ P }}who">{{ t('done') }}</a></p></div>
+{%- else %}<p class="addp"><a class="btn" href="{{ P }}who?m=1">{{ t('manage') }}</a></p>{% endif %}</div>
+{% endblock %}

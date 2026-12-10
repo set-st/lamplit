@@ -1,0 +1,13 @@
+{# The folder picker for the books folder (app.py p_browse), as in Movies and Music: the current folder, the places to
+   start from, up, its subfolders. #}
+{% extends 'base.html' %}
+{% block body %}
+<h2>{{ t('root_pick') }}</h2><div class="crumbs"><b>{{ cur }}</b>
+{%- for name, path in bases %}{% if path != cur %} <a class="btn" href="{{ P }}settings/browse?p={{ path|urlencode }}">{{ name }}</a>{% endif %}{% endfor %}</div>
+<form class="set" method="post" action="{{ P }}settings"><input type="hidden" name="root" value="{{ cur }}"><p class="muted help">{{ t('root_help') }}</p>
+{#- #}<button class="btn red">{{ t('root_use') }}</button></form>
+<div class="pad">
+{%- if up %}<a class="lrow" href="{{ P }}settings/browse?p={{ up|urlencode }}">&#8593; ..</a>{% endif %}
+{%- for name, path in subs %}<a class="lrow" href="{{ P }}settings/browse?p={{ path|urlencode }}">&#128193; {{ name }}</a>{% endfor %}
+{%- if not up and not subs %}<p class="muted">{{ t('empty') }}</p>{% endif %}</div>
+{% endblock %}

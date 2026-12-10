@@ -139,7 +139,7 @@ do_deploy() {
       music/out_*|music/outputs.py) plan[music-out]=${plan[music-out]:-restart} ;;
       music/lib.py) plan[music]=${plan[music]:-restart}; plan[music-out]=${plan[music-out]:-restart} ;;
       music/Dockerfile) plan[music]=rebuild ;;        music/*) plan[music]=${plan[music]:-restart} ;;
-      shared/*) for s in media music tube; do plan[$s]=${plan[$s]:-restart}; done ;;
+      shared/*) for s in media music tube reader; do plan[$s]=${plan[$s]:-restart}; done ;;
       fb2c/Dockerfile) plan[fb2-converter]=rebuild ;; fb2c/*) plan[fb2-converter]=${plan[fb2-converter]:-restart} ;;
       vnc/*) plan[vnc-panel]=rebuild; is_running vnc-browser && plan[vnc-browser]=rebuild ;;
       browservice/*) is_running browservice && plan[browservice]=rebuild ;;
@@ -170,7 +170,7 @@ do_deploy() {
   ask "Pull and apply?" || { say "cancelled"; return 0; }
   git pull --ff-only -q || { err "git pull failed"; return 1; }
   ok "now at $(git rev-parse --short HEAD)"
-  [ -n "${plan[_compose]:-}" ] && { $DC up -d || return 1; }
+  [ -n "${plan[_compose]:-}" ] && { $DC up -d && $DC restart proxy || return 1; }   # nginx keeps the old addresses of recreated services
   for svc in "${!plan[@]}"; do
     case ${plan[$svc]} in
       restart) $DC restart "$svc" ;;

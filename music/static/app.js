@@ -413,6 +413,7 @@ function nav(u,push,scroll){if(navX)navX.abort();
   if(!r){location.href=u;return}
   $('main').innerHTML=r.h;var d=document.createElement('div');d.innerHTML=r.t;document.title=cur()&&!au.paused?document.title:(d.textContent||r.t);
   if(push)history.pushState({y:0},'',u);
+  document.body.setAttribute('data-nav',r.n);   /* the header's back arrow shows on Settings only (app.css) */
   var tabs=$('tabs').childNodes;for(var i=0;i<tabs.length;i++)if(tabs[i].getAttribute)setCls(tabs[i],'on',tabs[i].getAttribute('data-k')==r.n);
   var q=u.indexOf(P+'search')==0&&/[?&]q=([^&]*)/.exec(u);$('sf').q.value=q?decodeURIComponent(q[1].replace(/\+/g,' ')):'';
   window.scrollTo(0,scroll||0);marks();menuOff();outsOff();btInit();outsList();watchMore();if(TV)tvFirst()})}

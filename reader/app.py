@@ -7,29 +7,41 @@ exact screen and gets an AlReader-like interface: status lines, a menu on a cent
 tap with a slider over the whole book, a settings sheet, day/night themes (with a
 schedule), dimming by swiping the left edge, bookmarks and quotes.
 
+Pages are Jinja2 templates (templates/, plus the header shared with Movies, Music and Tube from /shared); the
+library's pages are dark as those apps, the reading page has its own themes. Profiles ("Who is reading?", cookie "bu")
+each have their own progress, bookmarks and quotes (reader-data/*.json keyed by profile) and reading settings (cookie
+"rs_<profile>", per device). The books folder is chosen in Settings (reader-data/config.json).
+
 Routes (behind nginx):
-  /books/                         library page (search, Read / Download, Continue)
+  /books/, /read/                 library page (search, Continue reading), /read/search?q= without JavaScript
+  /read/settings[/browse?p=]      settings: language, the books folder (picker), profiles
+  /read/who[?m=1], /read/api/use?u=, POST /read/api/profile   profiles
   /read/<id>/                     continue reading (or start)
   /read/<id>/<n>                  chapter n (0-based spine index), ?y=<fraction>, ?last=1
-  /read/<id>/toc                  table of contents, bookmarks and quotes
+  /read/<id>/toc                  the book: description, contents, bookmarks and quotes
+  /read/<id>/file/<name>[?dl=1]   the file itself (EPUB, PDF)
   /read/<id>/res/<path>           images and other resources inside the EPUB
   /read/_set?k=v&r=<url>          change settings without JS (cookie), then redirect back
   POST /read/_pos?b&c&y           save reading position
   POST /read/_mark?b&c&y&k  x=..  add a bookmark (k=b) or quote (k=q); returns JSON
   POST /read/_mark?b&del=<id>[&r] delete a mark
-Files themselves are served by nginx at /books/<path>.
 """
 import hashlib, html, io, json, mimetypes, os, posixpath, re, threading, time, zipfile
 import xml.etree.ElementTree as ET
+import jinja2
+from markupsafe import Markup
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from string import Template
 from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlencode, urlsplit
 
-BOOKS = os.environ.get('BOOKS', '/books')
+BOOKS = os.environ.get('BOOKS', '/books')       # the built-in books folder (./books); Settings may pick another
+HOST = os.environ.get('HOST_DIR', '/host')        # the host's folders (/media, read-only) where another can be picked
+CONVERTED = os.environ.get('CONVERTED', '/export/fb2')   # EPUBs made from FB2 files of a folder that cannot be written
 DATA = os.environ.get('DATA', '/data')
 PROGRESS = os.path.join(DATA, 'progress.json')
 MARKS = os.path.join(DATA, 'marks.json')
+PROFILES = os.path.join(DATA, 'profiles.json')
+CONFIG = os.path.join(DATA, 'config.json')
 THUMBS = os.path.join(DATA, 'thumbs')
 THUMB_SIZE = (300, 450)
 EXTS = ('epub', 'pdf')
@@ -154,9 +166,28 @@ TEXT = {
     'save_fail': ('Не вдалося зберегти', 'Could not save', 'Не удалось сохранить'),
     'dimming': ('Затемнення', 'Dimming', 'Затемнение'),
     'open_notes': ('Відкрити в примітках', 'Open in the notes', 'Открыть в примечаниях'),
+    'settings': ('Налаштування', 'Settings', 'Настройки'),
+    'root_h': ('Папка з книгами', 'Books folder', 'Папка с книгами'),
+    'root_change': ('Змінити папку', 'Change the folder', 'Изменить папку'),
+    'root_pick': ('Вибір папки з книгами', 'Pick the books folder', 'Выбор папки с книгами'),
+    'root_use': ('Використати цю папку', 'Use this folder', 'Использовать эту папку'),
+    'root_help': ('Книги — файли EPUB, PDF і FB2 у цій папці та її підпапках; перша підпапка — автор. Папки сервера (/media) доступні лише для читання: EPUB із їхніх FB2 зберігаються окремо, в export/fb2.',
+                  'Books are the EPUB, PDF and FB2 files in this folder and its subfolders; the first subfolder is the author. The server\'s folders (/media) are read-only: EPUBs made from their FB2 files are kept apart, in export/fb2.',
+                  'Книги — файлы EPUB, PDF и FB2 в этой папке и её подпапках; первая подпапка — автор. Папки сервера (/media) доступны только для чтения: EPUB из их FB2 хранятся отдельно, в export/fb2.'),
+    'builtin': ('Вбудована папка books', 'The built-in books folder', 'Встроенная папка books'),
+    'empty': ('Підпапок немає', 'No subfolders', 'Подпапок нет'),
+    'who': ('Хто читає?', 'Who is reading?', 'Кто читает?'),
+    'manage': ('Керувати профілями', 'Manage profiles', 'Управлять профилями'),
+    'profiles': ('Профілі', 'Profiles', 'Профили'),
+    'add': ('Додати', 'Add', 'Добавить'),
+    'name': ('Ім’я', 'Name', 'Имя'),
+    'save': ('Зберегти', 'Save', 'Сохранить'),
+    'found': ('Знайдено: %d', 'Found: %d', 'Найдено: %d'),
+    'reading_h': ('Читання', 'Reading', 'Чтение'),
+    'reading_t': ('Шрифт, кольори, поля й решта — у книзі: дотик посередині → «Оформлення». Вони свої для кожного профілю на кожному пристрої; прогрес, закладки й цитати — свої для кожного профілю.',
+                  'Font, colours, margins and the rest are set in a book: tap the middle → “Appearance”. They are per profile on each device; progress, bookmarks and quotes are per profile.',
+                  'Шрифт, цвета, поля и остальное — в книге: тап посередине → «Оформление». Они свои для каждого профиля на каждом устройстве; прогресс, закладки и цитаты — свои для каждого профиля.'),
 }
-JS_TEXT = ['end_book', 'bm_added', 'bm_removed', 'q_saved', 'save_fail', 'dimming', 'open_notes',
-           'part', 'day', 'night']
 LANG_IDX = dict((k, i) for i, (k, _) in enumerate(LANGS))
 
 
@@ -183,21 +214,48 @@ def book_id(rel):
     return hashlib.sha1(rel.encode('utf-8')).hexdigest()[:12]
 
 
+def root():
+    """The books folder chosen in Settings (reader-data/config.json, also read by fb2-converter), else the built-in one."""
+    r = load_json(CONFIG).get('root') or BOOKS
+    return r if os.path.isdir(r) else BOOKS
+
+
+def set_root(path):
+    with _lock:
+        c = load_json(CONFIG)
+        c['root'] = path
+        save_json(CONFIG, c)
+
+
+def allowed_root(path):
+    path = os.path.normpath(path)
+    return any(path == b or path.startswith(b + '/') for b in (BOOKS, HOST)) and os.path.isdir(path)
+
+
 def scan():
-    books = []
-    for d, dirs, files in os.walk(BOOKS):
-        dirs[:] = [x for x in dirs if not x.startswith('.')]
-        for f in files:
-            if f.startswith('.') or '.' not in f:
-                continue
-            title, ext = f.rsplit('.', 1)
-            if ext.lower() not in EXTS:
-                continue
-            rel = os.path.relpath(os.path.join(d, f), BOOKS).replace(os.sep, '/')
-            author = rel.split('/')[0] if '/' in rel else ''
-            st = os.stat(os.path.join(d, f))
-            books.append(dict(id=book_id(rel), rel=rel, author=author, title=title,
-                              ext=ext.lower(), size=st.st_size, mtime=int(st.st_mtime)))
+    """Books of the chosen folder (the author is the first folder), plus EPUBs made from its FB2 files elsewhere."""
+    books, seen, top = [], set(), root()
+    for base in ([top, CONVERTED] if top != BOOKS else [top]):
+        for d, dirs, files in os.walk(base):
+            dirs[:] = [x for x in dirs if not x.startswith('.')]
+            for f in files:
+                if f.startswith('.') or '.' not in f:
+                    continue
+                title, ext = f.rsplit('.', 1)
+                if ext.lower() not in EXTS:
+                    continue
+                path = os.path.join(d, f)
+                rel = os.path.relpath(path, base).replace(os.sep, '/')
+                if rel in seen:
+                    continue
+                if base == CONVERTED and not os.path.exists(os.path.join(top, rel[:-5]) + '.fb2') and \
+                        not os.path.exists(os.path.join(top, rel[:-5]) + '.fb2.zip'):
+                    continue                     # made from another folder's FB2
+                seen.add(rel)
+                author = rel.split('/')[0] if '/' in rel else ''
+                st = os.stat(path)
+                books.append(dict(id=book_id(rel), rel=rel, path=path, author=author, title=title,
+                                  ext=ext.lower(), size=st.st_size, mtime=int(st.st_mtime)))
     books.sort(key=lambda b: (norm(b['author']), norm(b['title'])))
     return books
 
@@ -210,7 +268,7 @@ def find_book(bid):
 
 
 def file_url(b):
-    return '/books/' + quote(b['rel'])
+    return '/read/%s/file/%s' % (b['id'], quote(b['rel'].rsplit('/', 1)[-1]))
 
 
 def size_str(n, s=None):
@@ -237,37 +295,102 @@ def save_json(path, data):
     os.replace(tmp, path)
 
 
-def save_progress(rel, chapter, y, total):
+def progress(uid):
+    """{book path: {c: chapter, y: fraction, n: chapters, t: when}} of a profile."""
+    return load_json(PROGRESS).get(uid, {})
+
+
+def save_progress(uid, rel, chapter, y, total):
     with _lock:
-        p = load_json(PROGRESS)
+        a = load_json(PROGRESS)
+        p = a.setdefault(uid, {})
         old = p.get(rel, {})
         if old.get('c') != chapter and y is None:
             y = 0.0
         p[rel] = dict(c=chapter, y=old.get('y', 0.0) if y is None else y, n=total, t=time.time())
-        save_json(PROGRESS, p)
+        save_json(PROGRESS, a)
 
 
-def book_marks(rel):
-    return load_json(MARKS).get(rel, [])
+def book_marks(uid, rel):
+    return load_json(MARKS).get(uid, {}).get(rel, [])
 
 
-def add_mark(rel, kind, c, y, text):
+def add_mark(uid, rel, kind, c, y, text):
     m = dict(id=hashlib.sha1(('%s%s%s' % (rel, time.time(), text)).encode()).hexdigest()[:10],
              k=kind, c=c, y=round(y, 4), x=text, t=int(time.time()))
     with _lock:
         d = load_json(MARKS)
-        d.setdefault(rel, []).append(m)
+        d.setdefault(uid, {}).setdefault(rel, []).append(m)
         save_json(MARKS, d)
     return m
 
 
-def del_mark(rel, mid):
+def del_mark(uid, rel, mid):
     with _lock:
         d = load_json(MARKS)
-        d[rel] = [m for m in d.get(rel, []) if m.get('id') != mid]
-        if not d[rel]:
-            del d[rel]
+        u = d.setdefault(uid, {})
+        u[rel] = [m for m in u.get(rel, []) if m.get('id') != mid]
+        if not u[rel]:
+            del u[rel]
         save_json(MARKS, d)
+
+# ----------------------------------------------------------------------------- profiles (as in Movies and Music)
+
+COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#00897b', '#6d4c41', '#3949ab']
+
+
+def users():
+    return load_json(PROFILES).get('users') or []
+
+
+def add_user(name):
+    with _lock:
+        us = users()
+        used = set(u['color'] for u in us)
+        color = next((c for c in COLORS if c not in used), COLORS[len(us) % len(COLORS)])
+        uid = 'p%d' % int(time.time() * 1000)
+        us.append(dict(id=uid, name=name[:40], color=color))
+        save_json(PROFILES, {'users': us})
+    return uid
+
+
+def ren_user(uid, name):
+    with _lock:
+        us = users()
+        for u in us:
+            if u['id'] == uid:
+                u['name'] = name[:40]
+        save_json(PROFILES, {'users': us})
+
+
+def del_user(uid):
+    with _lock:
+        us = [u for u in users() if u['id'] != uid]
+        if not us:
+            return
+        save_json(PROFILES, {'users': us})
+        for path in (PROGRESS, MARKS):
+            d = load_json(path)
+            d.pop(uid, None)
+            save_json(path, d)
+
+
+def ensure_users():
+    """The first profile; reading made before profiles existed (one progress and marks for everybody) becomes its own."""
+    if users():
+        return
+    uid = add_user('Читач')
+    with _lock:
+        p = load_json(PROGRESS)
+        if p and any(isinstance(v, dict) and 'c' in v for v in p.values()):
+            save_json(PROGRESS, {uid: p})
+        m = load_json(MARKS)
+        if m and any(isinstance(v, list) for v in m.values()):
+            save_json(MARKS, {uid: m})
+
+
+def avatar(u, size=30):
+    return {'size': size, 'fs': int(size * 0.5), 'color': u['color'], 'ini': (u['name'] or '?')[:1].upper()}
 
 # ----------------------------------------------------------------------------- epub parsing
 
@@ -425,7 +548,7 @@ def thumb_file(b):
         for old in os.listdir(THUMBS):          # drop thumbnails of older versions of this file
             if old.startswith(b['id'] + '-'):
                 os.remove(os.path.join(THUMBS, old))
-        path = os.path.join(BOOKS, b['rel'])
+        path = b['path']
         try:
             info = parse_epub(path)
             with zipfile.ZipFile(path) as z:
@@ -707,18 +830,30 @@ def set_value(s, k, v):
 
 
 def settings(handler):
+    """Reading settings of this device and profile (a cookie per profile; the one from before profiles as the start)."""
     s = dict((k, v[1]) for k, v in SPEC.items())
     s['lg'] = accept_lang(handler)
-    for part in (handler.headers.get('Cookie') or '').split(';'):
-        name, _, val = part.strip().partition('=')
-        if name == 'rs':
-            for k, v in parse_qsl(unquote(val)):
-                set_value(s, k, v)
+    ck = cookies(handler)
+    for k, v in parse_qsl(unquote(ck.get(scookie(handler.uid), ck.get('rs', '')))):
+        set_value(s, k, v)
     return s
 
 
-def settings_cookie(s):
-    return 'rs=%s; Path=/; Max-Age=31536000' % quote(urlencode(s), safe='')
+def scookie(uid):
+    return 'rs_' + uid
+
+
+def settings_cookie(s, uid):
+    return '%s=%s; Path=/; Max-Age=31536000' % (scookie(uid), quote(urlencode(s), safe=''))
+
+
+def cookies(handler):
+    out = {}
+    for part in (handler.headers.get('Cookie') or '').split(';'):
+        name, _, val = part.strip().partition('=')
+        if name:
+            out[name] = val
+    return out
 
 
 def dyn_css(s):
@@ -756,203 +891,36 @@ def theme_css():
 
 THEME_CSS = theme_css()
 
-BASE_CSS = '''
-html{-webkit-text-size-adjust:100%}
-body{margin:0;font:17px -apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif}
-a{text-decoration:none}
-.bar{padding:6px 8px;border-bottom:1px solid rgba(128,128,128,.25);font-size:15px;line-height:34px}
-.bar a,.btn{display:inline-block;padding:0 10px;margin:2px;border-radius:6px;background:rgba(128,128,128,.14);white-space:nowrap}
-.wrap{max-width:46em;margin:0 auto;padding-top:12px;padding-bottom:30px}
-.text{word-wrap:break-word}
-.text h1,.text h2,.text h3,.text h4,.text h5{text-align:center;line-height:1.3;margin:1.2em 0 .6em;text-indent:0}
-.text h1 p,.text h2 p,.text h3 p,.text h4 p,.text h5 p{text-indent:0!important;text-align:center!important}
-.text blockquote{margin:1em 0 1em 2em;font-style:italic}
-.text img,.text svg{max-width:100%;height:auto}
-.text svg{max-height:90vh}
-.text table{max-width:100%;border-collapse:collapse}
-.text td,.text th{border:1px solid rgba(128,128,128,.4);padding:3px 6px}
-.text mark{background:rgba(255,190,0,.38);color:inherit}
-.text a.fn{font-size:.72em;vertical-align:super;line-height:0;text-decoration:none;padding:0 .1em}
-.text .fnw{white-space:nowrap}
-.text a.fn.cur{background:rgba(255,190,0,.45);border-radius:3px}
-.text p.cont{text-indent:0!important}
-.fnbox{-webkit-box-sizing:border-box;box-sizing:border-box;font-size:.72em;line-height:1.32;text-indent:0;text-align:left;font-style:normal;font-weight:normal;border-top:1px solid rgba(128,128,128,.55);padding:.3em 0 0;margin:0;-webkit-column-break-inside:avoid;break-inside:avoid;-webkit-column-break-after:always;break-after:column;overflow:hidden;-webkit-hyphens:auto;hyphens:auto}
-.fnbox .fni{margin:.1em 0 .25em;text-indent:0}.fnbox .fni b{margin-right:.35em}
-.fnbr{-webkit-column-break-before:always;break-before:column;height:0;margin:0;padding:0}
-#fnl{display:none;position:fixed;left:0;right:0;bottom:0;max-height:45%;overflow-y:auto;-webkit-overflow-scrolling:touch;z-index:25;padding:14px 18px 16px;box-shadow:0 -4px 14px rgba(0,0,0,.18);-webkit-box-sizing:border-box;box-sizing:border-box}
-#fnl:before{content:"";display:block;width:44px;height:4px;border-radius:2px;background:rgba(128,128,128,.55);margin:-6px auto 10px}
-#fnl .fnt{border-top:1px solid rgba(128,128,128,.35);margin:0;padding:0}
-#fnl .fni{line-height:1.45;margin:0 0 .6em;text-align:left}
-#fnl .fni b{margin-right:.4em}
-#fnl .fnlink{font-size:13px;opacity:.7}
-html.fnopen #fnl{display:block}
-.nav{text-align:center;padding:18px 0 8px}
-.nav .btn{font-size:18px;padding:10px 18px;margin:4px}
-.muted{opacity:.6;font-size:14px}
-.chap{font-size:14px;opacity:.6;text-align:center;margin:6px 0 14px}
-html.js .nojs{display:none}
-/* paginated mode */
-html.paged,html.paged body{height:100%;overflow:hidden}
-html.paged .scrollonly{display:none}
-html.paged .wrap{max-width:none;margin:0;padding:0}
-html.paged #vp{position:absolute;top:0;left:0;overflow:hidden}
-html.paged #tx{-webkit-column-fill:auto;column-fill:auto}
-html.paged #tx img,html.paged #tx svg{-webkit-column-break-inside:avoid;break-inside:avoid}
-#hdr,#ftr,#pb{display:none}
-html.paged #hdr{display:block;position:absolute;top:0;left:0;right:0;height:22px;line-height:25px;font-size:12px;opacity:.55;padding:0 14px;white-space:nowrap;overflow:hidden}
-#hc{float:left;max-width:78%;overflow:hidden;text-overflow:ellipsis}
-#clk{float:right}
-html.paged #ftr{display:block;position:absolute;bottom:3px;left:0;right:0;height:21px;line-height:21px;font-size:12px;opacity:.55;padding:0 14px;white-space:nowrap}
-#pn{float:left}#pc{float:right}
-html.paged #pb{display:block;position:absolute;bottom:0;left:0;right:0;height:2px;background:rgba(128,128,128,.22)}
-#pbf{height:2px;width:0}
-#dim{position:fixed;top:0;left:0;right:0;bottom:0;background:#000;pointer-events:none;z-index:50;display:none}
-.pnl{box-shadow:0 0 12px rgba(0,0,0,.35)}
-#mtop,#mbot,#set,#qbar,#toast{display:none}
-#mtop{position:fixed;top:0;left:0;right:0;z-index:20;height:50px;line-height:50px;white-space:nowrap}
-#mtop .mt{position:absolute;left:110px;right:64px;top:0;overflow:hidden;text-overflow:ellipsis;text-align:center;font-weight:bold;font-size:15px}
-#mtop .l{position:absolute;left:4px;top:0}#mtop .r{position:absolute;right:4px;top:0}
-#mbot{position:fixed;bottom:0;left:0;right:0;z-index:20;padding:6px 6px 2px}
-html.menu #mtop,html.menu #mbot{display:block}
-html.sets #mbot{display:none}
-html.sets #set{display:block}
-.ib{display:inline-block;padding:0 12px;cursor:pointer;font-size:16px}
-.ib svg,.mb svg{width:24px;height:24px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#bmb.on svg{fill:currentColor}
-#sll{text-align:center;font-size:13px;opacity:.75;height:18px;line-height:18px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:0 8px}
-.slr{display:table;width:100%;height:44px}
-.slr>*{display:table-cell;vertical-align:middle}
-.slr .ib{width:44px;text-align:center;padding:0;font-size:24px}
-#sl{width:100%;margin:0}
-.mb{white-space:nowrap;text-align:center;padding-top:2px}
-.mb a{display:inline-block;width:24%;text-align:center;font-size:12px;padding:6px 0;cursor:pointer;line-height:18px}
-#set{position:fixed;left:0;right:0;bottom:0;max-height:75%;overflow-y:auto;-webkit-overflow-scrolling:touch;z-index:30;padding:0 12px 16px;font-size:15px}
-#set .sh{height:48px;line-height:48px;font-size:17px;border-bottom:1px solid rgba(128,128,128,.25);position:-webkit-sticky;position:sticky;top:0;z-index:2;background:inherit}
-#set .sh .ib{float:right;font-size:16px}
-#set h4{margin:14px 0 2px;font-size:13px;text-transform:uppercase;opacity:.55;letter-spacing:.05em}
-.sr{padding:6px 0;border-bottom:1px solid rgba(128,128,128,.15)}
-.sr .sl{display:block;font-size:13px;opacity:.65;margin-bottom:2px}
-.o{display:inline-block;min-width:38px;height:38px;line-height:38px;padding:0 10px;margin:3px 5px 3px 0;border-radius:8px;background:rgba(128,128,128,.16);text-align:center;cursor:pointer;-webkit-box-sizing:border-box;box-sizing:border-box;vertical-align:middle}
-.val{display:inline-block;min-width:56px;text-align:center;vertical-align:middle}
-.sw{width:66px;height:auto;line-height:1.25;padding:7px 2px;border:2px solid rgba(128,128,128,.35);font-size:18px}
-.sw small{font-size:11px;font-family:-apple-system,Helvetica,Arial,sans-serif}
-.sw.on{border-color:#3d8be0;box-shadow:0 0 0 2px #3d8be0}
-.cd{display:inline-block;width:32px;height:32px;border-radius:16px;margin:3px 4px 3px 0;border:2px solid rgba(128,128,128,.45);cursor:pointer;vertical-align:middle;-webkit-box-sizing:border-box;box-sizing:border-box}
-.cd.on{border-color:#3d8be0;box-shadow:0 0 0 2px #3d8be0}
-#dimr{width:60%;vertical-align:middle}
-#qbar{position:fixed;left:50%;bottom:16px;margin-left:-150px;width:300px;z-index:40;border-radius:10px;text-align:center;padding:6px}
-#qbar a{display:inline-block;padding:0 14px;height:40px;line-height:40px;cursor:pointer;font-size:16px}
-#toast{position:fixed;left:50%;top:40%;width:240px;margin-left:-120px;z-index:60;text-align:center;background:rgba(0,0,0,.78);color:#fff;border-radius:10px;padding:12px 8px;font-size:15px;pointer-events:none}
-'''
+# ----------------------------------------------------------------------------- pages (Jinja2 templates)
 
-# Runs in <head> before the page is drawn: sets the theme (day/night by schedule)
-# and the paginated mode class, so there is no flash of wrong colours/layout.
-HEAD_JS = Template('''<script type="text/javascript">(function(){var S=$s,r=document.documentElement,h=new Date().getHours(),a=+S.nf,b=+S.nto,
-n=S.dn==='night'||(S.dn==='auto'&&(a>b?(h>=a||h<b):(h>=a&&h<b)));
-r.className=r.className.replace(/\\bt-\\w+/g,'')+' js t-'+(n?S.nt:S.dt)+($paged&&S.md==='pages'?' paged':'');
-if(navigator.standalone)document.addEventListener('click',function(e){var a=e.target;while(a&&!(a.tagName&&a.tagName.toLowerCase()==='a'))a=a.parentNode;
-if(!a||e.defaultPrevented||!a.getAttribute('href')||/[?&]dl=1|\\.zip$$/.test(a.href)||a.target)return;e.preventDefault();location.href=a.href;},false);})();</script>''')
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHARED = os.environ.get('SHARED', '/shared')
+P = '/read/'                       # the app's own address; the library is also at /books/ (nginx)
+STATIC = {}
+for _d in (os.path.join(SHARED, 'static'), os.path.join(HERE, 'static')):
+    for _n in ('base.css', 'lib.css', 'lib.js', 'reader.css', 'reader.js'):
+        if os.path.exists(os.path.join(_d, _n)):
+            with open(os.path.join(_d, _n), 'rb') as _fh:
+                _b = _fh.read()
+            STATIC[_n] = (_b, hashlib.sha1(_b).hexdigest()[:10])
 
 
-def page(title, body, handler, paged=False, extra_head=''):
-    s = settings(handler)
-    night = s['dn'] == 'night'
-    return ('<!DOCTYPE html><html lang="%s" class="t-%s"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">'
-            '<meta name="apple-mobile-web-app-capable" content="yes">'
-            '<meta name="apple-mobile-web-app-title" content="%s">'
-            '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
-            '<link rel="apple-touch-icon" href="/read/_icon.png">'
-            '<link rel="icon" type="image/png" sizes="32x32" href="/read/_favicon.png">'
-            '<link rel="shortcut icon" href="/favicon.ico">'
-            '<title>%s</title><style>%s%s</style><style id="dyn">%s</style>%s%s</head><body>%s</body></html>'
-            % (s['lg'], s['nt'] if night else s['dt'], T(s, 'books'), E(title), BASE_CSS, THEME_CSS, dyn_css(s),
-               HEAD_JS.substitute(s=js_json(s), paged='true' if paged else 'false'), extra_head, body))
+def static(n):
+    return '%sstatic/%s?v=%s' % (P, n, STATIC[n][1])
 
 
-def set_link(back, label, **kw):
-    return '<a href="/read/_set?%s&amp;r=%s">%s</a>' % (E(urlencode(kw)), quote(back, safe=''), label)
+ENV = jinja2.Environment(loader=jinja2.FileSystemLoader([os.path.join(HERE, 'templates'), os.path.join(SHARED, 'templates')]),
+                         autoescape=True, trim_blocks=True, lstrip_blocks=True)
+REQ = threading.local()
+ENV.globals.update(P=P, static=static, t=lambda k: T(REQ.s, k), langs=LANGS, file_url=lambda b: file_url(b),
+                   cover_url=lambda b: cover_url(b), ph_style=lambda b: placeholder_style(b), size=lambda n: size_str(n, REQ.s))
+ENV.filters['js'] = lambda o: Markup(js_json(o))
 
 
-def daynight_link(s, back):
-    return set_link(back, ('&#9790; ' + T(s, 'night')) if s['dn'] != 'night' else ('&#9728; ' + T(s, 'day')),
-                    dn='night' if s['dn'] != 'night' else 'day')
-
-# ----------------------------------------------------------------------------- pages
-
-
-LIB_CSS = """<style>
-.lib{max-width:72em;margin:0 auto;padding:8px 12px 30px}
-.tabs{font-size:14px;line-height:34px}.tabs b{padding:0 6px}
-.tabs a{display:inline-block;padding:0 9px;margin:2px 1px;border-radius:6px;background:rgba(128,128,128,.12);white-space:nowrap}
-.tabs a.on{background:rgba(128,128,128,.45)}
-.grid,.strip{font-size:0}
-.card{display:inline-block;vertical-align:top;width:46%;margin:0 2% 18px;font-size:14px}
-@media (min-width:560px){.card{width:29.33%}}
-@media (min-width:740px){.card{width:21%}}
-@media (min-width:1000px){.card{width:16%}}
-.cv{display:block;position:relative;padding-top:150%;border-radius:4px;background-size:cover;background-position:center;box-shadow:0 2px 6px rgba(0,0,0,.35);overflow:hidden}
-.ph{position:absolute;left:8px;right:8px;top:14%;text-align:center;color:#fff;font-size:14px;line-height:1.3;word-wrap:break-word;-webkit-hyphens:auto;hyphens:auto;overflow:hidden;bottom:8px}
-.ph small{display:block;margin-top:10px;opacity:.8;font-size:12px}
-.cv.has .ph{display:none}
-.pr{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(0,0,0,.4)}
-.pr i{display:block;height:5px;background:#4caf50}
-.ext{position:absolute;top:6px;right:6px;font-size:10px;background:#c62828;color:#fff;padding:1px 5px;border-radius:3px}
-.ti{margin-top:7px;font-size:14px;line-height:1.25;max-height:2.5em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.au{font-size:12px;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-.strip{white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:4px 0 8px}
-.strip .card{width:104px;margin:0 14px 0 0;white-space:normal}
-.g h3{margin:18px 0 10px}
-.row{padding:8px 0;border-bottom:1px solid rgba(128,128,128,.2);overflow:hidden}
-.row .t{font-size:17px}.row .btn{margin:6px 6px 0 0;line-height:32px}
-.lc{float:left;width:52px;height:78px;margin-right:12px;border-radius:3px;background-size:cover;background-position:center;box-shadow:0 1px 4px rgba(0,0,0,.3)}
-</style>"""
-
-# Loads cover thumbnails when they come near the screen (no IntersectionObserver on iOS 8)
-# and filters the library by the search box.
-LIB_JS = r"""<script type="text/javascript">
-(function () {
-  var q = document.getElementById('q'), pending = [], i, all = document.getElementsByTagName('*');
-  for (i = 0; i < all.length; ++i) if (all[i].getAttribute('data-c')) pending.push(all[i]);
-  function load() {
-    var h = window.innerHeight + 500, w = window.innerWidth + 300, k, el, r;
-    for (k = pending.length - 1; k >= 0; --k) {
-      el = pending[k];
-      if (el.offsetParent === null) continue;
-      r = el.getBoundingClientRect();
-      if (r.bottom < -300 || r.top > h || r.right < -300 || r.left > w) continue;
-      pending.splice(k, 1);
-      (function (el) {
-        var im = new Image();
-        im.onload = function () { el.style.backgroundImage = 'url(' + im.src + ')'; el.className += ' has'; };
-        im.src = el.getAttribute('data-c');
-      })(el);
-    }
-  }
-  var t = null;
-  function later() { if (t) clearTimeout(t); t = setTimeout(load, 80); }
-  window.addEventListener('scroll', later, false);
-  window.addEventListener('resize', later, false);
-  var strips = document.querySelectorAll('.strip');
-  for (i = 0; i < strips.length; ++i) strips[i].addEventListener('scroll', later, false);
-  load();
-  if (!q) return;
-  var items = document.querySelectorAll('[data-s]'), groups = document.querySelectorAll('.g'), cont = document.getElementById('cont');
-  function filter() {
-    var v = q.value.toLowerCase().replace(/ё/g, 'е'), j, k, any;
-    for (j = 0; j < items.length; ++j)
-      items[j].style.display = (!v || items[j].getAttribute('data-s').indexOf(v) !== -1) ? '' : 'none';
-    for (j = 0; j < groups.length; ++j) {
-      var its = groups[j].querySelectorAll('[data-s]');
-      for (any = false, k = 0; k < its.length; ++k) if (its[k].style.display !== 'none') { any = true; break; }
-      groups[j].style.display = any ? '' : 'none';
-    }
-    if (cont) cont.style.display = v ? 'none' : '';
-    later();
-  }
-  q.onkeyup = filter; q.onsearch = filter; q.oninput = filter;
-})();
-</script>"""
+def render(tpl, title, **ctx):
+    s = REQ.s
+    me = next((u for u in users() if u['id'] == REQ.uid), None)
+    return ENV.get_template(tpl).render(title=title, lg=s['lg'], s=s, me=avatar(me) if me else None, **ctx)
 
 
 def placeholder_style(b):
@@ -963,129 +931,58 @@ def book_href(b):
     return ('/read/%s/toc' % b['id']) if b['ext'] == 'epub' else file_url(b)
 
 
-def card(b, pct, show_author=True):
-    bar = '<span class="pr"><i style="width:%d%%"></i></span>' % pct if pct is not None else ''
-    ext = '<span class="ext">%s</span>' % b['ext'].upper() if b['ext'] != 'epub' else ''
-    return ('<div class="card" data-s="%s"><a class="cv" href="%s" data-c="%s" style="%s">'
-            '<span class="ph"><b>%s</b><small>%s</small></span>%s%s</a>'
-            '<div class="ti">%s</div>%s</div>'
-            % (E(norm(b['author'] + ' ' + b['title'])), book_href(b), cover_url(b), placeholder_style(b),
-               E(b['title']), E(b['author']), bar, ext, E(b['title']),
-               ('<div class="au">%s</div>' % E(b['author'])) if show_author else ''))
+def fmt_date(t):
+    return time.strftime('%d.%m.%Y', time.localtime(t))
 
 
-def list_row(b, pct, s):
-    read = ('/read/%s/' % b['id']) if b['ext'] == 'epub' else file_url(b)
-    return ('<div class="row" data-s="%s"><a class="lc" href="%s" data-c="%s" style="%s"></a>'
-            '<span class="t">%s</span> <span class="muted">%s%s · %s%s</span><br>'
-            '<a class="btn" href="%s">%s</a> <a class="btn" href="%s?dl=1">%s</a></div>'
-            % (E(norm(b['author'] + ' ' + b['title'])), book_href(b), cover_url(b), placeholder_style(b),
-               E(b['title']), E(b['author']) + ' · ' if b['author'] else '', b['ext'].upper(), size_str(b['size'], s),
-               (' · %d%%' % pct) if pct is not None else '', read, T(s, 'read'), file_url(b), T(s, 'download')))
+LIB_SORTS = ('author', 'title', 'added', 'read')
 
 
-def library(handler):
-    s = settings(handler)
+def library(h, q=''):
+    """All books (covers or a list, sorted, grouped by author in the list), "Continue reading" on top."""
+    s = REQ.s
     books = scan()
-    prog = load_json(PROGRESS)
+    prog = progress(REQ.uid)
 
     def pct_of(b):
         v = prog.get(b['rel'])
         if not v or b['ext'] != 'epub':
             return None
         try:
-            return min(100, int(100 * book_pct(parse_epub(os.path.join(BOOKS, b['rel'])), v.get('c', 0), v.get('y', 0))))
+            return min(100, int(100 * book_pct(parse_epub(b['path']), v.get('c', 0), v.get('y', 0))))
         except Exception:
             return None
-    pcts = dict((b['id'], pct_of(b)) for b in books)
-
-    def tab(label, on, **kw):
-        return set_link('/books/', label, **kw).replace('<a ', '<a class="on" ' if on else '<a ', 1)
-
-    out = ['<div class="bar tabs"><b>%s</b> ' % T(s, 'books'),
-           tab(T(s, 'covers'), s['lv'] == 'grid', lv='grid'), tab(T(s, 'list'), s['lv'] == 'list', lv='list'),
-           ' &nbsp;', tab(T(s, 'by_author'), s['ls'] == 'author', ls='author'),
-           tab(T(s, 'by_title'), s['ls'] == 'title', ls='title'), tab(T(s, 'newest'), s['ls'] == 'added', ls='added'),
-           tab(T(s, 'recent'), s['ls'] == 'read', ls='read'), ' &nbsp;', daynight_link(s, '/books/'), ' &nbsp;',
-           ''.join(tab(label, s['lg'] == code, lg=code) for code, label in LANGS), '</div>',
-           '<div class="lib">',
-           '<input id="q" type="search" placeholder="' + T(s, 'search') + '" autocorrect="off" '
-           'autocapitalize="off" style="width:100%;box-sizing:border-box;-webkit-box-sizing:border-box;'
-           'font-size:17px;padding:9px 10px;border:1px solid #bbb;border-radius:8px;-webkit-appearance:none;margin:4px 0 8px">']
-
+    for b in books:
+        b['pct'] = pct_of(b)
+        b['href'] = book_href(b)
+        b['key'] = norm(b['author'] + ' ' + b['title'])
     by_rel = dict((b['rel'], b) for b in books)
     recent = [by_rel[rel] for _, rel in sorted(((v.get('t', 0), rel) for rel, v in prog.items() if rel in by_rel),
                                                 reverse=True)][:8]
-    if recent:
-        out.append('<div id="cont"><h3 style="margin:12px 0 8px">%s</h3><div class="strip">' % T(s, 'continue_reading'))
-        for b in recent:
-            out.append(card(b, pcts[b['id']]).replace(' data-s="', ' data-x="', 1)
-                       .replace('href="%s"' % book_href(b), 'href="/read/%s/"' % b['id'], 1))
-        out.append('</div></div>')
-
-    key = {'title': lambda b: norm(b['title']),
-           'added': lambda b: -b['mtime'],
+    key = {'title': lambda b: norm(b['title']), 'added': lambda b: -b['mtime'],
            'read': lambda b: -prog.get(b['rel'], {}).get('t', 0)}.get(s['ls'])
     if key:
         books = sorted(books, key=key)
-    item = (lambda b: card(b, pcts[b['id']])) if s['lv'] == 'grid' else (lambda b: list_row(b, pcts[b['id']], s))
-    out.append('<p class="muted">%s</p>' % (T(s, 'total') % len(books)))
+    if q:
+        nq = norm(q)
+        books = [b for b in books if nq in b['key']]
+    groups = []
     if s['ls'] == 'author' and s['lv'] == 'list':
-        groups, last = [], None
         for b in books:
-            if b['author'] != last:
+            if not groups or groups[-1][0] != b['author']:
                 groups.append((b['author'], []))
-                last = b['author']
             groups[-1][1].append(b)
-        for author, items in groups:
-            inner = ''.join(card(b, pcts[b['id']], False) if s['lv'] == 'grid' else item(b) for b in items)
-            out.append('<div class="g"><h3>%s</h3><div class="%s">%s</div></div>'
-                       % (E(author or T(s, 'no_author')), 'grid' if s['lv'] == 'grid' else 'lst', inner))
     else:
-        out.append('<div class="g"><div class="%s">%s</div></div>'
-                   % ('grid' if s['lv'] == 'grid' else 'lst', ''.join(item(b) for b in books)))
-    out.append('<p class="muted" style="margin-top:24px"><a href="/books-all.zip">%s</a></p></div>' % T(s, 'zip_all'))
-    out.append(LIB_JS)
-    return page(T(s, 'books'), ''.join(out), handler, extra_head=LIB_CSS)
+        groups = [(None, books)]
+    return render('library.html', T(s, 'books'), nav='lib', q=q, recent=[] if q else recent, groups=groups, total=len(books),
+                  sorts=LIB_SORTS)
 
 
-BOOK_CSS = """<style>
-.bk{overflow:hidden;margin:10px 0 6px}
-.bkc{float:left;width:150px;margin:0 18px 10px 0}
-.bkc img{width:150px;border-radius:4px;box-shadow:0 3px 10px rgba(0,0,0,.35);display:block}
-.bki{overflow:hidden}
-.bki h2{margin:2px 0 4px;font-size:22px;line-height:1.25}
-.ba{font-size:16px;opacity:.8;margin-bottom:8px}
-.bf{font-size:14px;opacity:.65;margin:2px 0}
-.bb{margin-top:12px}.bb .btn{line-height:38px;margin:0 6px 6px 0;font-size:16px}
-.bb .big{font-weight:bold;padding:0 18px}
-.bd{clear:both;font-size:16px;line-height:1.5}.bd p{margin:0 0 .6em}
-@media (max-width:480px){.bkc{width:110px}.bkc img{width:110px}.bki h2{font-size:19px}}
-</style>"""
-
-
-def fmt_date(t):
-    return time.strftime('%d.%m.%Y', time.localtime(t))
-
-
-def toc_page(handler, b, info):
-    s = settings(handler)
-    here = '/read/%s/toc' % b['id']
-    marks = book_marks(b['rel'])
-    bms = sorted((m for m in marks if m['k'] == 'b'), key=lambda m: (m['c'], m['y']))
-    qs = sorted((m for m in marks if m['k'] == 'q'), key=lambda m: (m['c'], m['y']))
-    prog = load_json(PROGRESS).get(b['rel'], {})
-    cur = prog.get('c', -1)
+def book_page(h, b, info):
+    s = REQ.s
+    marks = book_marks(REQ.uid, b['rel'])
+    prog = progress(REQ.uid).get(b['rel'], {})
     meta = info.get('meta', {})
-    pct = int(100 * book_pct(info, prog.get('c', 0), prog.get('y', 0))) if prog else None
-    out = ['<div class="bar"><a href="/books/">&#8592; %s</a> '
-           '<a href="#toc">%s</a> <a href="#marks">%s (%d)</a> <a href="#quotes">%s (%d)</a> %s</div>'
-           % (T(s, 'books'), T(s, 'toc'), T(s, 'bookmarks'), len(bms), T(s, 'quotes'), len(qs), daynight_link(s, here)),
-           '<div class="wrap" style="padding-left:16px;padding-right:16px">',
-           '<div class="bk"><div class="bkc"><img src="%s" alt="" onerror="this.style.display=\'none\';this.nextSibling.style.display=\'block\'">'
-           '<span class="cv" style="display:none;%s"><span class="ph"><b>%s</b><small>%s</small></span></span></div>'
-           % (cover_url(b), placeholder_style(b), E(b['title']), E(b['author'])),
-           '<div class="bki"><h2>%s</h2><div class="ba">%s</div>' % (E(b['title']), E(b['author']))]
     facts = []
     if meta.get('series'):
         idx = meta.get('series_index', '')
@@ -1093,57 +990,30 @@ def toc_page(handler, b, info):
             idx = ('%g' % float(idx)) if idx else ''
         except ValueError:
             pass
-        facts.append(T(s, 'series') + ': %s%s' % (E(meta['series']), (' #' + E(idx)) if idx else ''))
+        facts.append(T(s, 'series') + ': %s%s' % (meta['series'], (' #' + idx) if idx else ''))
     year = re.match(r'\d{4}', meta.get('date', ''))
-    pub = ', '.join(x for x in (E(meta.get('publisher', '')), year.group(0) if year and year.group(0) > '0101' else '') if x)
+    pub = ', '.join(x for x in (meta.get('publisher', ''), year.group(0) if year and year.group(0) > '0101' else '') if x)
     if pub:
         facts.append(pub)
     facts.append('EPUB · %s · %s' % (size_str(b['size'], s), T(s, 'chapters') % len(info['spine'])))
-    if pct is not None:
-        facts.append(T(s, 'read_pct') % pct)
-    out.append(''.join('<div class="bf">%s</div>' % f for f in facts))
-    out.append('<div class="bb"><a class="btn big" href="/read/%s/">%s</a>' % (b['id'], T(s, 'continue' if prog else 'read')))
     if prog:
-        out.append('<a class="btn" href="/read/%s/0">%s</a>' % (b['id'], T(s, 'from_start')))
-    out.append('<a class="btn" href="%s?dl=1">%s</a></div></div></div>' % (file_url(b), T(s, 'download')))
-    desc = plain_paras(meta.get('description'))
-    if desc:
-        out.append('<div class="bd">%s</div>' % ''.join('<p>%s</p>' % E(p) for p in desc))
-    if meta.get('subjects'):
-        out.append('<p class="muted">%s</p>' % E(', '.join(meta['subjects'][:8])))
-    out.append('<h3 id="toc" style="margin-top:24px">%s</h3>' % T(s, 'toc'))
+        facts.append(T(s, 'read_pct') % int(100 * book_pct(info, prog.get('c', 0), prog.get('y', 0))))
     idx = dict((p, i) for i, p in enumerate(info['spine']))
-    entries = [(lvl, label, idx[p], frag) for lvl, label, p, frag in info['toc'] if p in idx]
-    if not entries:
-        entries = [(0, T(s, 'part') % (i + 1), i, '') for i in range(len(info['spine']))]
-    for lvl, label, i, frag in entries:
-        out.append('<div style="padding:9px 0 9px %dpx;border-bottom:1px solid rgba(128,128,128,.2)%s">'
-                   '<a href="/read/%s/%d%s">%s</a></div>'
-                   % (lvl * 18, ';font-weight:bold' if i == cur and not frag else '', b['id'], i,
-                      ('#' + quote(frag)) if frag else '', E(label)))
+    toc = [(lvl, label, idx[p], frag) for lvl, label, p, frag in info['toc'] if p in idx]
+    if not toc:
+        toc = [(0, T(s, 'part') % (i + 1), i, '') for i in range(len(info['spine']))]
 
-    def mark_rows(items, empty, quote_style):
-        if not items:
-            out.append('<p class="muted">%s</p>' % empty)
-        for m in items:
-            label = info['labels'][m['c']] if m['c'] < len(info['labels']) else ''
+    def rows(kind):
+        out = []
+        for m in sorted((m for m in marks if m['k'] == kind), key=lambda m: (m['c'], m['y'])):
             raw = m.get('x') or ''
-            txt = E(raw if quote_style or len(raw) <= 140 else raw[:140] + '…')
-            out.append('<div style="padding:10px 0;border-bottom:1px solid rgba(128,128,128,.2)">'
-                       '<form method="post" action="/read/_mark?b=%s&amp;del=%s&amp;r=%s" style="float:right;margin:0 0 4px 10px">'
-                       '<button class="btn" style="border:0;font-size:15px;line-height:30px">%s</button></form>'
-                       '<a href="/read/%s/%d?y=%.4f">%s%s</a><br><span class="muted">%s · %.1f%% · %s</span></div>'
-                       % (b['id'], m['id'], quote(here + '#' + ('quotes' if quote_style else 'marks'), safe=''), T(s, 'delete'),
-                          b['id'], m['c'], m['y'],
-                          ('<i>«%s»</i>' % txt) if quote_style else (txt or T(s, 'bookmark')),
-                          '', E(label), 100 * book_pct(info, m['c'], m['y']), fmt_date(m.get('t', 0))))
-
-    out.append('<h3 id="marks" style="margin-top:28px">%s</h3>' % T(s, 'bookmarks'))
-    mark_rows(bms, T(s, 'no_bm'), False)
-    out.append('<h3 id="quotes" style="margin-top:28px">%s</h3>' % T(s, 'quotes'))
-    mark_rows(qs, T(s, 'no_q'), True)
-    out.append('</div>')
-    return page(b['title'], ''.join(out), handler, extra_head=LIB_CSS + BOOK_CSS)
+            out.append(dict(m, label=info['labels'][m['c']] if m['c'] < len(info['labels']) else '',
+                            text=raw if kind == 'q' or len(raw) <= 140 else raw[:140] + '…',
+                            pct=100 * book_pct(info, m['c'], m['y']), date=fmt_date(m.get('t', 0))))
+        return out
+    return render('book.html', b['title'], nav='book', b=b, facts=facts, desc=plain_paras(meta.get('description')),
+                  subjects=', '.join(meta.get('subjects', [])[:8]), toc=toc, cur=prog.get('c', -1), prog=prog,
+                  bms=rows('b'), qs=rows('q'), back=True, here='/read/%s/toc' % b['id'])
 
 
 SVG = {
@@ -1155,778 +1025,77 @@ SVG = {
     'moon': '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>',
     'sun': '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
 }
+JS_TEXT = ['end_book', 'bm_added', 'bm_removed', 'q_saved', 'save_fail', 'dimming', 'open_notes', 'part', 'day', 'night']
 
 
-def settings_sheet(s):
-    t = lambda key: T(s, key)
-    def opt(k, v, label, style=''):
-        return '<a class="o" data-k="%s" data-v="%s"%s>%s</a>' % (k, E(v), (' style="%s"' % E(style)) if style else '', label)
-
-    def num(k):
-        return ('<a class="o" data-k="%s" data-d="-1">&#8722;</a><span class="val" id="v-%s"></span>'
-                '<a class="o" data-k="%s" data-d="1">+</a>' % (k, k, k))
-
-    def row(label, inner):
-        return '<div class="sr"><span class="sl">%s</span>%s</div>' % (label, inner)
-
-    def swatches(k):
-        out = []
-        for key, label, bg, fg, _, _ in THEMES:
-            out.append('<a class="o sw" data-k="%s" data-v="%s" style="background:%s;color:%s">Аа<br><small>%s</small></a>'
-                       % (k, key, bg, fg, T(s, label)))
-        out.append('<a class="o sw swc" data-k="%s" data-v="custom" style="background:%s;color:%s">Аа<br><small>%s</small></a>'
-                   % (k, s['cbg'], s['cfg'], T(s, 'own')))
-        return ''.join(out)
-
-    fonts = ''.join(opt('ff', k, label, 'font-family:' + css) for k, label, css in FONTS)
-    return ''.join([
-        '<div class="sh"><b>%s</b><a class="ib" id="sclose">%s</a></div>' % (t('appearance'), t('done')),
-        row(t('lang'), ''.join(opt('lg', code, label) for code, label in LANGS)),
-        '<h4>%s</h4>' % t('text'),
-        row(t('font'), fonts),
-        row(t('font_size'), num('fs')),
-        row(t('line_h'), num('lh')),
-        row(t('align'), opt('al', 'justify', t('justify')) + opt('al', 'left', t('left'))),
-        row(t('hyph'), opt('hy', '1', t('on')) + opt('hy', '0', t('off'))),
-        row(t('indent'), num('ind')),
-        row(t('para'), num('ps')),
-        '<h4>%s</h4>' % t('page'),
-        row(t('mh'), num('mh')),
-        row(t('mv'), num('mv')),
-        row(t('cols'), opt('co', 'auto', t('auto')) + opt('co', '1', t('one')) + opt('co', '2', t('two'))),
-        row(t('status'), opt('st', '1', t('show')) + opt('st', '0', t('hide'))),
-        row(t('turn'), opt('an', 'slide', t('slide')) + opt('an', 'none', t('instant'))),
-        row(t('left_tap'), opt('tz', 'lr', t('back')) + opt('tz', 'fwd', t('fwd_one'))),
-        row(t('notes'), opt('fn', 'pop', t('n_pop')) + opt('fn', 'page', t('n_page')) + opt('fn', 'link', t('n_link'))),
-        row(t('mode'), opt('md', 'pages', t('pages')) + opt('md', 'scroll', t('scroll'))),
-        '<h4>%s</h4>' % t('colors'),
-        row(t('theme_day'), swatches('dt')),
-        row(t('theme_night'), swatches('nt')),
-        row(t('now'), opt('dn', 'day', t('day')) + opt('dn', 'night', t('night')) + opt('dn', 'auto', t('by_time'))),
-        row(t('night_from'), num('nf') + ' <span style="opacity:.6">%s</span> ' % t('to') + num('nto')),
-        row(t('cbg'), ''.join('<a class="cd" data-k="cbg" data-v="%s" style="background:%s"></a>' % (c, c) for c in CUSTOM_BG)),
-        row(t('cfg'), ''.join('<a class="cd" data-k="cfg" data-v="%s" style="background:%s"></a>' % (c, c) for c in CUSTOM_FG)),
-        row(t('dim'),
-            '<input type="range" id="dimr" min="0" max="80" step="5"> <span class="val" id="v-dim"></span>'),
-    ])
-
-
-# Client side for the chapter page. ES5 only (iOS 8 Safari).
-READER_JS = r'''
-(function () {
-  var D = __DATA__;
-  var L = D.t, B = D.b, C = D.c, N = D.n, S = D.s, CUM = D.cum, TITLES = D.titles, MARKS = D.marks, NUM = D.num, FONTS = D.fonts, NOTES = D.notes;
-  var root = document.documentElement, PAGED = S.md === 'pages';
-  var vp, tx, page = 0, pages = 1, step = 1, W = 0, H = 0, top = 0, saveT = null, swipedAt = 0;
-  function $(id) { return document.getElementById(id); }
-  function has(el, c) { return (' ' + el.className + ' ').indexOf(' ' + c + ' ') >= 0; }
-  function add(el, c) { if (!has(el, c)) el.className += ' ' + c; }
-  function rm(el, c) { el.className = (' ' + el.className + ' ').replace(' ' + c + ' ', ' ').replace(/^\s+|\s+$/g, ''); }
-  function xhr(url, body, cb) {
-    var x = new XMLHttpRequest();
-    x.open('POST', url, true);
-    x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-    x.onreadystatechange = function () { if (x.readyState === 4 && cb) cb(x.status, x.responseText); };
-    x.send(body || '');
-  }
-  function go(url) { location.href = url; }
-  function toast(t) {
-    var el = $('toast'); el.innerHTML = t; el.style.display = 'block';
-    clearTimeout(toast.t); toast.t = setTimeout(function () { el.style.display = 'none'; }, 1300);
-  }
-  function scrollMax() { return Math.max(document.body.scrollHeight - window.innerHeight, 0); }
-  function frac() {
-    if (PAGED) return pages > 1 ? page / pages : 0;
-    var h = scrollMax(); return h > 0 ? window.pageYOffset / h : 0;
-  }
-  function gpct(f) { return CUM[C] + f * (CUM[C + 1] - CUM[C]); }
-  function savePos() {
-    if (saveT) clearTimeout(saveT);
-    saveT = setTimeout(function () { xhr('/read/_pos?b=' + B + '&c=' + C + '&y=' + frac().toFixed(4)); }, 800);
-  }
-  function pct(g) { return (g * 100).toFixed(1).replace('.', ',') + '%'; }
-
-  /* ---------- settings, theme ---------- */
-  function saveS() {
-    var a = [], k;
-    for (k in S) if (S.hasOwnProperty(k)) a.push(k + '=' + encodeURIComponent(S[k]));
-    document.cookie = 'rs=' + encodeURIComponent(a.join('&')) + '; path=/; max-age=31536000';
-  }
-  function isNight() {
-    if (S.dn === 'night') return true;
-    if (S.dn !== 'auto') return false;
-    var h = new Date().getHours(), a = +S.nf, b = +S.nto;
-    return a > b ? (h >= a || h < b) : (h >= a && h < b);
-  }
-  function applyTheme() {
-    var t = 't-' + (isNight() ? S.nt : S.dt);
-    if (!has(root, t)) root.className = root.className.replace(/\bt-\w+/g, '').replace(/\s+/g, ' ') + ' ' + t;
-  }
-  function dynCss() {
-    var h = S.hy === '1' ? 'auto' : 'manual';
-    return '.text{font-family:' + FONTS[S.ff] + ';font-size:' + S.fs + 'px;line-height:' + S.lh +
-      ';-webkit-hyphens:' + h + ';hyphens:' + h + '}' +
-      '.text p{text-indent:' + S.ind + 'em;margin:0 0 ' + S.ps + 'em;text-align:' + S.al + '}' +
-      '.wrap{padding-left:' + S.mh + 'px;padding-right:' + S.mh + 'px}' +
-      'html.t-custom body{background:' + S.cbg + ';color:' + S.cfg + '}' +
-      'html.t-custom .pnl{background-color:' + S.cbg + ';color:' + S.cfg + '}' +
-      'html.t-custom #fnl{background:' + rgbaJs(S.cbg, 0.94) + ';color:' + S.cfg + '}' +
-      '#fnl{font-family:' + FONTS[S.ff] + ';font-size:' + Math.max(14, Math.round(S.fs * 0.85)) + 'px}';
-  }
-  function rgbaJs(h, a) {
-    return 'rgba(' + parseInt(h.substr(1, 2), 16) + ',' + parseInt(h.substr(3, 2), 16) + ',' + parseInt(h.substr(5, 2), 16) + ',' + a + ')';
-  }
-  function applyDim() { var d = $('dim'); d.style.opacity = S.dim / 100; d.style.display = +S.dim > 0 ? 'block' : 'none'; }
-  function fmt(k, v) {
-    if (k === 'nf' || k === 'nto') return v + ':00';
-    if (k === 'lh') return (+v).toFixed(2);
-    if (k === 'ind' || k === 'ps') return (+v).toFixed(1);
-    if (k === 'dim') return v + '%';
-    return String(v);
-  }
-  function updButtons() {
-    var els = $('set').getElementsByTagName('a'), i, e, k, v;
-    for (i = 0; i < els.length; ++i) {
-      e = els[i]; k = e.getAttribute('data-k'); v = e.getAttribute('data-v');
-      if (k && v !== null) { if (String(S[k]) === v) add(e, 'on'); else rm(e, 'on'); }
-      if (has(e, 'swc')) { e.style.background = S.cbg; e.style.color = S.cfg; }
-    }
-    for (k in NUM) if ($('v-' + k)) $('v-' + k).innerHTML = fmt(k, S[k]);
-    $('dimr').value = S.dim;
-    $('bdn').innerHTML = isNight() ? D.svg.sun + '<br>' + L.day : D.svg.moon + '<br>' + L.night;
-  }
-  function changed(k) {
-    saveS();
-    if (k === 'md' || k === 'lg') { go('/read/' + B + '/' + C + '?y=' + frac().toFixed(4)); return; }
-    var f = frac();
-    $('dyn').textContent = dynCss();
-    applyTheme(); applyDim(); updButtons();
-    if (PAGED) layout(f);
-    else window.scrollTo(0, Math.round(f * scrollMax()));
-  }
-
-  /* ---------- pagination ---------- */
-  function setT(x, anim) {
-    var a = anim && S.an === 'slide';
-    tx.style.webkitTransition = a ? '-webkit-transform .22s ease-out' : 'none';
-    tx.style.transition = a ? 'transform .22s ease-out' : 'none';
-    var v = 'translate3d(' + x + 'px,0,0)';
-    tx.style.webkitTransform = v; tx.style.transform = v;
-  }
-  function status() {
-    var f = PAGED ? (page + 1) / pages : frac(), g = gpct(f);
-    if (PAGED) $('pn').innerHTML = (page + 1) + ' / ' + pages + (FN ? '&hellip;' : '');
-    $('pc').innerHTML = pct(g);
-    $('pbf').style.width = (g * 100).toFixed(2) + '%';
-    markState();
-  }
-  function show(anim) { setT(-page * step, anim); status(); savePos(); }
-  function layout(f, anchorId) {
-    W = window.innerWidth; H = window.innerHeight;
-    resetText();
-    var st = S.st === '1', mv = +S.mv, mh = +S.mh;
-    top = (st ? 22 : 0) + mv;
-    var bot = (st ? 26 : 0) + mv, cw = W - 2 * mh, ch = H - top - bot, gap = Math.max(2 * mh, 20);
-    $('hdr').style.display = $('ftr').style.display = $('pb').style.display = st ? 'block' : 'none';
-    vp.style.width = W + 'px'; vp.style.height = (top + ch) + 'px';
-    vp.scrollLeft = vp.scrollTop = 0;   /* the browser scrolls it to a #fragment; pages are moved by transform */
-    tx.style.marginLeft = mh + 'px'; tx.style.marginTop = top + 'px';
-    tx.style.width = cw + 'px'; tx.style.height = ch + 'px';
-    var cols = S.co === '2' ? 2 : S.co === '1' ? 1 : (W >= 900 ? 2 : 1);
-    var colw = Math.floor((cw - gap * (cols - 1)) / cols);
-    tx.style.webkitColumnWidth = colw + 'px'; tx.style.columnWidth = colw + 'px';
-    tx.style.webkitColumnGap = gap + 'px'; tx.style.columnGap = gap + 'px';
-    var media = tx.querySelectorAll('img,svg'), i;
-    for (i = 0; i < media.length; ++i) media[i].style.maxHeight = (ch - 4) + 'px';
-    step = cw + gap; COLS = cols; GAP = gap;
-    setT(0);
-    if (hasNotes && S.fn === 'page') fnStart(ch, colw + gap, colw);
-    var anchor = anchorId ? document.getElementById(anchorId) : null;
-    for (;;) {                       /* footnotes: lay out only up to the page that is shown */
-      countPages();
-      if (anchor) {
-        var r = anchor.getBoundingClientRect(), base = tx.getBoundingClientRect();
-        page = Math.floor((r.left - base.left + 1) / step);
-      } else if (f === 'last') page = FN ? 1e9 : pages - 1;
-      else page = Math.floor(f * pages + 0.0001);
-      if (!FN || fnFinalCol() >= (page + 1) * cols - 1) break;
-      fnStep();
-    }
-    countPages();
-    page = Math.max(0, Math.min(pages - 1, page));
-    show(false);
-    if (FN) fnBackground();
-  }
-  /* ---------- footnotes: a layer at the bottom, shown on tap ---------- */
-  function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-  var curRef = null, ORIG = '', placed = false, hasNotes = false;
-  function noteBox(refs) {
-    var box = document.createElement('div'), h = '', i, j, o;
-    box.className = 'fnbox';
-    for (i = 0; i < refs.length; ++i) {
-      o = NOTES[refs[i].getAttribute('data-n')];
-      if (!o) continue;
-      h += '<div class="fni"><b>' + esc(o.l) + '</b>';
-      for (j = 0; j < o.p.length; ++j) h += (j ? '<br>' : '') + esc(o.p[j]);
-      h += '</div>';
-    }
-    box.innerHTML = h;
-    return box;
-  }
-  function blockOf(n) {
-    var re = /^(P|DIV|H[1-6]|LI|BLOCKQUOTE|TABLE|PRE|DL|UL|OL|SECTION|FIGURE)$/;
-    while (n && n !== tx && !(n.nodeType === 1 && re.test(n.tagName))) n = n.parentNode;
-    return n;
-  }
-  function hasBlockChild(el) {
-    for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 1 && /^(P|DIV|H[1-6]|TABLE|UL|OL|BLOCKQUOTE)$/.test(c.tagName)) return true;
-    return false;
-  }
-  function firstChar(n) { var i = 0; while (i < n.data.length - 1 && /\s/.test(n.data.charAt(i))) i++; return i; }
-  /* first character of the line at height y in column col (binary search over character boxes) */
-  function posAt(col, y, cstep) {
-    var base = tx.getBoundingClientRect(), ty = base.top + y, rg = document.createRange();
-    function before(n, o) {
-      rg.setStart(n, o); rg.setEnd(n, o + 1);
-      var rs = rg.getClientRects(), r = rs.length ? rs[0] : rg.getBoundingClientRect();
-      var c = Math.floor((r.left - base.left + 1) / cstep);
-      return c < col || (c === col && r.bottom <= ty);
-    }
-    var w = document.createTreeWalker(tx, 4, null, false), nodes = [], n;
-    while ((n = w.nextNode())) {     /* raised text (footnote marks, sup/sub) would confuse the line search */
-      var pt = n.parentNode;
-      if (/\S/.test(n.data) && !inBox(n) && !(pt && (pt.className === 'fn' || /^(SUP|SUB)$/.test(pt.tagName)))) nodes.push(n);
-    }
-    var lo = 0, hi = nodes.length, mid;
-    while (lo < hi) { mid = (lo + hi) >> 1; if (before(nodes[mid], firstChar(nodes[mid]))) lo = mid + 1; else hi = mid; }
-    if (lo > 0) {
-      var pn = nodes[lo - 1], a = firstChar(pn), z = pn.data.length;
-      while (a < z) { mid = (a + z) >> 1; if (before(pn, mid)) a = mid + 1; else z = mid; }
-      if (a < pn.data.length) return [pn, a];
-    }
-    return lo < nodes.length ? [nodes[lo], firstChar(nodes[lo])] : null;
-  }
-  /* character offset of (node, off) in the chapter text, ignoring inserted note boxes, and back */
-  function inBox(n) { for (var p = n.parentNode; p && p !== tx; p = p.parentNode) if (p.className === 'fnbox') return true; return false; }
-  function allText() {
-    var w = document.createTreeWalker(tx, 4, null, false), a = [], n;
-    while ((n = w.nextNode())) if (!inBox(n)) a.push(n);
-    return a;
-  }
-  function offsetOf(node, off) {
-    var a = allText(), g = 0, i;
-    for (i = 0; i < a.length; ++i) { if (a[i] === node) return g + off; g += a[i].data.length; }
-    return -1;
-  }
-  function posOf(g) {
-    var a = allText(), i;
-    for (i = 0; i < a.length; ++i) { if (g < a[i].data.length) return [a[i], g]; g -= a[i].data.length; }
-    return null;
-  }
-  /* move a text position back to the start of its word, across inline tags (but not into
-     the previous block): splitting inside "word[1]," would leave a lone comma on the next page */
-  function wordStart(pos) {
-    if (!pos) return pos;
-    var a = allText(), k = a.indexOf(pos[0]), n = pos[0], off = pos[1], blk = blockOf(n.parentNode);
-    for (;;) {
-      while (off > 0 && /\S/.test(n.data.charAt(off - 1))) off--;
-      if (off > 0 || k <= 0) break;
-      var pn = a[k - 1];
-      if (blockOf(pn.parentNode) !== blk || !pn.data.length || /\s/.test(pn.data.charAt(pn.data.length - 1))) break;
-      k--; n = pn; off = pn.data.length;
-    }
-    return [n, off];
-  }
-  function precedes(el, pos) { return !!(pos[0].compareDocumentPosition(el) & 2); }
-  /* insert node into the text flow at a text position (splits the paragraph); returns the
-     position actually used (moved back to the start of the word) as a character offset */
-  function insertAtPos(pos, node) {
-    if (!pos) { tx.appendChild(node); return 1e9; }   /* the text ends earlier: put it at the end */
-    var c = pos[0], off = pos[1];
-    while (off > 0 && /\S/.test(c.data.charAt(off - 1))) off--;      /* never split a word */
-    var g = offsetOf(c, off), blk = blockOf(c.parentNode);
-    if (!blk || blk === tx) return -1;
-    if ((blk.tagName === 'P' || blk.tagName === 'DIV') && !hasBlockChild(blk)) {
-      var pre = document.createRange();
-      pre.setStart(blk, 0); pre.setEnd(c, off);
-      if (pre.toString().replace(/\s+/g, '')) {
-        var post = document.createRange();
-        post.setStart(c, off); post.setEnd(blk, blk.childNodes.length);
-        var nb = blk.cloneNode(false);
-        nb.removeAttribute('id'); nb.className = (nb.className ? nb.className + ' ' : '') + 'cont';
-        nb.appendChild(post.extractContents());
-        blk.parentNode.insertBefore(nb, blk.nextSibling);
-        blk.parentNode.insertBefore(node, nb);
-        return g;
-      }
-    }
-    blk.parentNode.insertBefore(node, blk);
-    return g;
-  }
-  /* Footnotes at the bottom of each column: the text is cut where the notes start.
-     Each insertion makes the browser lay out the whole chapter again, which is slow on old
-     devices, so: one layout per step (boxes are measured outside the text, all reads come
-     before the writes), only the pages up to the current one are done before showing it,
-     the rest is done in the background, and the finished list of cuts is cached per
-     chapter + screen + settings (replaying it costs a single layout). */
-  var FN = null, fnTimer = null, COLS = 1, GAP = 0;
-  function fnKey(ch, cstep) {
-    var k = ['fs', 'lh', 'mh', 'mv', 'ind', 'ps', 'al', 'hy', 'ff', 'co', 'st'], v = [], i;
-    for (i = 0; i < k.length; ++i) v.push(S[k[i]]);
-    return 'fn3:' + B + ':' + C + ':' + W + 'x' + ch + ':' + cstep + ':' + v.join(',') + ':' + ORIG.length;
-  }
-  function colOf(el, base, cstep) { return Math.floor((el.getBoundingClientRect().left - base.left + 1) / cstep); }
-  function fitBox(box, col, base, ch, cstep) {      /* returns the margin that puts the box on the column bottom */
-    var rb = box.getBoundingClientRect(), bottom = base.top + ch;
-    return Math.floor((rb.left - base.left + 1) / cstep) === col && rb.bottom < bottom - 1 ? bottom - rb.bottom - 1 : 0;
-  }
-  function fnStart(ch, cstep, colw) {
-    var refs = tx.querySelectorAll('a.fn'), key = fnKey(ch, cstep), ops = null, maxh = Math.floor(ch * 0.5), i;
-    placed = true;
-    try { ops = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
-    if (ops) {                                     /* replay the cached cuts */
-      var boxes = [], base, m = [];
-      for (i = 0; i < ops.length; ++i) {
-        var o = ops[i], el;
-        if (o.k === 'r') { el = document.createElement('div'); el.className = 'fnbr'; }
-        else {
-          el = noteBox(Array.prototype.slice.call(refs, o.f, o.f + o.n));
-          if (o.m) el.style.maxHeight = maxh + 'px';
-          boxes.push([el, o.c]);
-        }
-        insertAtPos(posOf(o.g), el);
-      }
-      base = tx.getBoundingClientRect();
-      for (i = 0; i < boxes.length; ++i) m.push(fitBox(boxes[i][0], boxes[i][1], base, ch, cstep));
-      for (i = 0; i < boxes.length; ++i) if (m[i]) boxes[i][0].style.marginTop = m[i] + 'px';
-      return;
-    }
-    var meas = document.createElement('div');
-    meas.className = 'text';
-    meas.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;width:' + colw + 'px';
-    document.body.appendChild(meas);
-    FN = {refs: refs, i: 0, ops: [], key: key, ch: ch, cstep: cstep, maxh: maxh, meas: meas, guard: 0,
-          pm: Math.ceil(+S.ps * +S.fs) + 6, last: null};
-    if (!refs.length) fnFinish();
-  }
-  function fnMeasure(group) {
-    FN.meas.innerHTML = '';
-    var bx = noteBox(group);
-    FN.meas.appendChild(bx);
-    var h = bx.offsetHeight;
-    return h > FN.maxh ? FN.maxh : h;
-  }
-  function fnFinish() {
-    if (!FN) return;
-    if (FN.last) {
-      var mt = fitBox(FN.last[0], FN.last[1], tx.getBoundingClientRect(), FN.ch, FN.cstep);
-      if (mt) FN.last[0].style.marginTop = mt + 'px';
-    }
-    if (FN.meas.parentNode) FN.meas.parentNode.removeChild(FN.meas);
-    try { localStorage.setItem(FN.key, JSON.stringify(FN.ops)); } catch (e) {}
-    FN = null;
-  }
-  function fnCancel() {
-    if (fnTimer) { clearTimeout(fnTimer); fnTimer = null; }
-    if (FN && FN.meas.parentNode) FN.meas.parentNode.removeChild(FN.meas);
-    FN = null;
-  }
-  /* last column whose layout is final (all columns before the next unplaced reference) */
-  function fnFinalCol() {
-    if (!FN) return 1e9;
-    return colOf(FN.refs[FN.i], tx.getBoundingClientRect(), FN.cstep) - 1;
-  }
-  function fnStep() {
-    var F = FN, refs = F.refs, ch = F.ch, cstep = F.cstep, i = F.i;
-    if (i >= refs.length || F.guard++ > 400) { fnFinish(); return; }
-    /* reads (one full layout) */
-    var base = tx.getBoundingClientRect(), col = colOf(refs[i], base, cstep), group = [], j;
-    var lastMargin = F.last ? fitBox(F.last[0], F.last[1], base, ch, cstep) : 0;
-    for (j = i; j < refs.length; ++j) { if (colOf(refs[j], base, cstep) !== col) break; group.push(refs[j]); }
-    var h = fnMeasure(group), cut = ch - h - F.pm, popTop = 1e9;
-    while (group.length > 1 && group[group.length - 1].getBoundingClientRect().bottom - base.top > cut) {
-      popTop = group.pop().getBoundingClientRect().top - base.top;
-      h = fnMeasure(group); cut = ch - h - F.pm;
-    }
-    var first = group[0].getBoundingClientRect(), pos, el, g;
-    var moveRef = first.bottom - base.top > cut;  /* the reference itself does not fit: move it on */
-    pos = wordStart(posAt(col, moveRef ? first.top - base.top + 2 : Math.min(cut, popTop + 2), cstep));
-    if (!moveRef && pos) {          /* only references that stay above the cut go into this box */
-      while (group.length && !precedes(group[group.length - 1], pos)) group.pop();
-      if (!group.length) moveRef = true;
-      else h = fnMeasure(group);
-    }
-    /* writes */
-    if (lastMargin) F.last[0].style.marginTop = lastMargin + 'px';
-    if (moveRef) {
-      el = document.createElement('div'); el.className = 'fnbr';
-      g = insertAtPos(pos, el);
-      if (g >= 0) F.ops.push({k: 'r', g: g});
-      if (g < 0 || F.guard > 300) F.i += group.length;
-      F.last = null;
-    } else {
-      var big = h >= F.maxh;
-      el = noteBox(group);
-      if (big) el.style.maxHeight = F.maxh + 'px';
-      g = insertAtPos(pos, el);
-      if (g >= 0) { F.ops.push({k: 'b', g: g, f: i, n: group.length, c: col, m: big ? 1 : 0}); F.last = [el, col]; }
-      else F.last = null;
-      F.i += group.length;
-    }
-    if (F.i >= refs.length) fnFinish();
-  }
-  function fnEnsure(col) { while (FN && fnFinalCol() < col) fnStep(); }
-  function countPages() { pages = Math.max(1, Math.round((tx.scrollWidth + GAP) / step)); }
-  function fnBackground() {
-    if (fnTimer) clearTimeout(fnTimer);
-    fnTimer = setTimeout(function () {
-      fnTimer = null;
-      if (!FN) return;
-      fnStep(); countPages(); status();
-      if (FN) fnBackground();
-    }, 40);
-  }
-  function resetText() {
-    fnCancel();
-    if (!placed) return;
-    tx.innerHTML = ORIG;
-    for (var i = 0; i < MARKS.length; ++i) if (MARKS[i].k === 'q' && MARKS[i].c === C) highlight(MARKS[i].x);
-    placed = false;
-  }
-  function fnOpen() { return has(root, 'fnopen'); }
-  function showNote(a) {
-    var o = NOTES[a.getAttribute('data-n')], h = '<div class="fni"><b>' + esc(o.l) + '</b>', j;
-    for (j = 0; j < o.p.length; ++j) h += (j ? '<br>' : '') + esc(o.p[j]);
-    h += '</div><a class="fnlink" href="' + a.getAttribute('href') + '">' + L.open_notes + ' &#8250;</a>';
-    var l = $('fnl');
-    l.innerHTML = h; l.scrollTop = 0;
-    if (curRef) rm(curRef, 'cur');
-    curRef = a; add(a, 'cur');
-    add(root, 'fnopen');
-  }
-  function hideNote() { rm(root, 'fnopen'); if (curRef) { rm(curRef, 'cur'); curRef = null; } }
-
-  function next() {
-    if (FN) { fnEnsure((page + 2) * COLS - 1); countPages(); }
-    if (page < pages - 1) { page++; show(true); }
-    else if (C + 1 < N) go('/read/' + B + '/' + (C + 1));
-    else toast(L.end_book);
-  }
-  function prev() {
-    if (page > 0) { page--; show(true); }
-    else if (C > 0) go('/read/' + B + '/' + (C - 1) + '?last=1');
-  }
-
-  /* ---------- menu, slider ---------- */
-  function menuOpen() { return has(root, 'menu') || has(root, 'sets'); }
-  function openMenu() { add(root, 'menu'); syncSlider(); updButtons(); markState(); }
-  function closeMenu() { rm(root, 'menu'); rm(root, 'sets'); }
-  function locate(g) {
-    var c = 0;
-    while (c < N - 1 && CUM[c + 1] <= g) c++;
-    var w = CUM[c + 1] - CUM[c];
-    return [c, w > 0 ? Math.min(1, Math.max(0, (g - CUM[c]) / w)) : 0];
-  }
-  function slLabel(g) {
-    var l = locate(g);
-    $('sll').textContent = (TITLES[l[0]] || L.part.replace('%d', l[0] + 1)) + ' · ' + pct(g);
-  }
-  function syncSlider() { var g = gpct(frac()); $('sl').value = Math.round(g * 1000); slLabel(g); }
-  function jump(g) {
-    var l = locate(g);
-    if (l[0] !== C) { go('/read/' + B + '/' + l[0] + '?y=' + l[1].toFixed(4)); return; }
-    if (PAGED) {
-      while (FN && fnFinalCol() < (Math.floor(l[1] * pages + 0.0001) + 1) * COLS - 1) { fnStep(); countPages(); }
-      page = Math.max(0, Math.min(pages - 1, Math.floor(l[1] * pages + 0.0001))); show(false);
-    }
-    else { window.scrollTo(0, Math.round(l[1] * scrollMax())); }
-  }
-
-  /* ---------- bookmarks, quotes ---------- */
-  function pageMarks() {
-    var r = [], i, m;
-    for (i = 0; i < MARKS.length; ++i) {
-      m = MARKS[i];
-      if (m.k !== 'b' || m.c !== C) continue;
-      if (PAGED ? Math.floor(m.y * pages + 0.0001) === page : Math.abs(m.y - frac()) < 0.02) r.push(m);
-    }
-    return r;
-  }
-  function markState() { var b = $('bmb'); if (pageMarks().length) add(b, 'on'); else rm(b, 'on'); }
-  function snippet() {
-    var t = '', had = menuOpen();
-    closeMenu();
-    var x = PAGED ? +S.mh + 4 : 12, y = PAGED ? top + 6 : 12;
-    var r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
-    if (r && r.startContainer && inTx(r.startContainer)) {
-      var n = r.startContainer;
-      if (n.nodeType === 3) t = n.data.substring(r.startOffset);
-      var w = document.createTreeWalker(tx, 4, null, false);
-      w.currentNode = n;
-      while (t.length < 140 && (n = w.nextNode())) t += ' ' + n.data;
-    }
-    if (had) openMenu();
-    return t.replace(/\s+/g, ' ').replace(/^\s+/, '').substring(0, 140);
-  }
-  function addMark(k, text, y) {
-    xhr('/read/_mark?b=' + B + '&c=' + C + '&y=' + y.toFixed(4) + '&k=' + k, 'x=' + encodeURIComponent(text),
-      function (st, res) {
-        if (st === 200) { MARKS.push(JSON.parse(res)); markState(); toast(k === 'b' ? L.bm_added : L.q_saved); }
-        else toast(L.save_fail);
-      });
-  }
-  function delMark(id) {
-    xhr('/read/_mark?b=' + B + '&del=' + id);
-    for (var i = MARKS.length - 1; i >= 0; --i) if (MARKS[i].id === id) MARKS.splice(i, 1);
-  }
-  function toggleBm() {
-    var pm = pageMarks(), i;
-    if (pm.length) { for (i = 0; i < pm.length; ++i) delMark(pm[i].id); markState(); toast(L.bm_removed); }
-    else addMark('b', snippet(), frac());
-  }
-  function inTx(n) { while (n) { if (n === tx) return true; n = n.parentNode; } return false; }
-  function selText() {
-    var s = window.getSelection ? window.getSelection() : null;
-    return s && s.rangeCount && !s.isCollapsed ? String(s) : '';
-  }
-  /* wrap the first occurrence of text (whitespace-insensitive) in <mark> */
-  function highlight(text) {
-    var want = text.replace(/\s+/g, '');
-    if (want.length < 2) return;
-    var w = document.createTreeWalker(tx, 4, null, false), nodes = [], map = [], s = '', n, i;
-    while ((n = w.nextNode())) {
-      nodes.push(n);
-      for (i = 0; i < n.data.length; ++i) {
-        if (!/\s/.test(n.data.charAt(i))) { s += n.data.charAt(i); map.push([nodes.length - 1, i]); }
-      }
-    }
-    var at = s.indexOf(want);
-    if (at < 0) return;
-    var segs = {}, order = [], k, p;
-    for (k = at; k < at + want.length; ++k) {
-      p = map[k];
-      if (!segs[p[0]]) { segs[p[0]] = [p[1], p[1]]; order.push(p[0]); }
-      segs[p[0]][1] = p[1];
-    }
-    for (k = order.length - 1; k >= 0; --k) {
-      var node = nodes[order[k]], a = segs[order[k]][0], b = segs[order[k]][1] + 1;
-      if (a > 0) node = node.splitText(a);
-      if (b - a < node.data.length) node.splitText(b - a);
-      var mk = document.createElement('mark');
-      node.parentNode.insertBefore(mk, node); mk.appendChild(node);
-    }
-  }
-  var lastSel = '', lastSelY = 0, qT = null;
-  function selY() {
-    if (!PAGED) return frac();
-    try {
-      var r = window.getSelection().getRangeAt(0).getBoundingClientRect();
-      var abs = r.left - (+S.mh - page * step);
-      return Math.max(0, Math.min(pages - 1, Math.floor(abs / step))) / pages;
-    } catch (e) { return frac(); }
-  }
-  function saveQuote() {
-    var t = lastSel.replace(/^\s+|\s+$/g, '');
-    if (!t) return;
-    highlight(t); addMark('q', t.substring(0, 3000), lastSelY);
-    if (window.getSelection) window.getSelection().removeAllRanges();
-    lastSel = ''; $('qbar').style.display = 'none';
-  }
-
-  /* ---------- start ---------- */
-  window.onload = function () {
-    vp = $('vp'); tx = $('tx');
-    if ('ontouchstart' in window) vp.style.cursor = 'pointer';
-    vp.addEventListener('scroll', function () { if (PAGED && (vp.scrollLeft || vp.scrollTop)) vp.scrollLeft = vp.scrollTop = 0; }, false);   /* iOS: makes divs clickable */
-    applyDim();
-    ORIG = tx.innerHTML;
-    for (var k in NOTES) if (NOTES.hasOwnProperty(k)) { hasNotes = true; break; }
-    for (var i = 0; i < MARKS.length; ++i) if (MARKS[i].k === 'q' && MARKS[i].c === C) highlight(MARKS[i].x);
-
-    if (PAGED) {
-      layout(D.last ? 'last' : D.y, location.hash ? decodeURIComponent(location.hash.substring(1)) : null);
-    } else {
-
-      if (D.y > 0 && !location.hash) window.scrollTo(0, Math.round(D.y * scrollMax()));
-      window.onscroll = function () { savePos(); };
-    }
-
-    /* touch: swipes turn pages, vertical drag on the left edge dims the screen */
-    var sx = 0, sy = 0, mode = null, d0 = 0, moved = false;
-    vp.addEventListener('touchstart', function (e) {
-      if (e.touches.length > 1) return;
-      sx = e.touches[0].clientX; sy = e.touches[0].clientY; moved = false; d0 = +S.dim;
-      mode = PAGED && sx < W * 0.1 && !selText() ? 'dim' : null;
-    }, false);
-    vp.addEventListener('touchmove', function (e) {
-      if (!PAGED || selText()) return;
-      e.preventDefault();
-      var t = e.touches[0];
-      if (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10) moved = true;
-      if (mode === 'dim' && moved) {
-        var v = Math.round((d0 + (t.clientY - sy) / H * 120) / 5) * 5;
-        S.dim = Math.max(0, Math.min(80, v)); applyDim(); toast(L.dimming + ' ' + S.dim + '%');
-      }
-    }, false);
-    vp.addEventListener('touchend', function (e) {
-      if (!PAGED) return;
-      if (mode === 'dim') { mode = null; if (moved) { saveS(); swipedAt = +new Date(); } return; }
-      if (selText()) return;
-      var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-        swipedAt = +new Date();
-        hideNote();
-        if (menuOpen()) closeMenu(); else if (dx < 0) next(); else prev();
-      }
-    }, false);
-    vp.addEventListener('click', function (e) {
-      if (+new Date() - swipedAt < 500 || selText()) return;
-      var el = e.target;
-      while (el && el !== tx) {
-        if (el.tagName && el.tagName.toLowerCase() === 'a' && el.getAttribute('href')) {
-          if (has(el, 'fn') && S.fn !== 'link' && NOTES[el.getAttribute('data-n')]) { e.preventDefault(); showNote(el); }
-          return;
-        }
-        el = el.parentNode;
-      }
-      if (fnOpen()) { hideNote(); return; }
-      if (menuOpen()) { closeMenu(); return; }
-      if (!PAGED) { openMenu(); return; }
-      var x = e.clientX;
-      if (x < W * 0.3) { if (S.tz === 'fwd') next(); else prev(); }
-      else if (x > W * 0.7) next();
-      else openMenu();
-    }, false);
-    document.addEventListener('keydown', function (e) {
-      var k = e.keyCode;
-      if (k === 27) { hideNote(); closeMenu(); return; }
-      if (!PAGED || menuOpen()) return;
-      if (k === 39 || k === 34 || k === 32) { e.preventDefault(); next(); }
-      else if (k === 37 || k === 33) { e.preventDefault(); prev(); }
-    }, false);
-    var rt = null;
-    window.addEventListener('resize', function () {
-      if (!PAGED) return;
-      if (rt) clearTimeout(rt);
-      rt = setTimeout(function () { if (window.innerWidth !== W || window.innerHeight !== H) layout(frac()); }, 250);
-    }, false);
-
-    /* menu */
-    $('bmb').onclick = toggleBm;
-    $('bset').onclick = function () { rm(root, 'menu'); add(root, 'sets'); updButtons(); };
-    $('sclose').onclick = closeMenu;
-    $('bdn').onclick = function () { S.dn = isNight() ? 'day' : 'night'; changed('dn'); };
-    $('chp').onclick = function () { if (C > 0) go('/read/' + B + '/' + (C - 1)); else jump(0); };
-    $('chn').onclick = function () { if (C + 1 < N) go('/read/' + B + '/' + (C + 1)); };
-    var sl = $('sl'), dragging = false;
-    function slMove() { slLabel(sl.value / 1000); }
-    function slCommit() { jump(sl.value / 1000); }
-    sl.addEventListener('touchstart', function () { dragging = true; }, false);
-    sl.addEventListener('mousedown', function () { dragging = true; }, false);
-    sl.addEventListener('input', slMove, false);
-    sl.addEventListener('change', function () { slMove(); if (!dragging) slCommit(); }, false);
-    function slEnd() { if (dragging) { dragging = false; setTimeout(slCommit, 0); } }
-    sl.addEventListener('touchend', slEnd, false);
-    document.addEventListener('mouseup', slEnd, false);
-
-    /* settings sheet: elements with data-k + data-v (value) or data-d (step) */
-    $('set').onclick = function (e) {
-      var el = e.target;
-      while (el && el !== this && !(el.getAttribute && el.getAttribute('data-k'))) el = el.parentNode;
-      if (!el || el === this) return;
-      var k = el.getAttribute('data-k'), v = el.getAttribute('data-v'), d = el.getAttribute('data-d');
-      if (d !== null) {
-        var n = NUM[k], x = +S[k] + (+d) * n[2];
-        if (k === 'nf' || k === 'nto') x = (x + 24) % 24;
-        x = Math.max(n[0], Math.min(n[1], Math.round(x / n[2]) * n[2]));
-        S[k] = +x.toFixed(2);
-      } else S[k] = v;
-      if (k === 'cbg' || k === 'cfg') { if (isNight()) S.nt = 'custom'; else S.dt = 'custom'; }
-      changed(k);
-    };
-    var dimr = $('dimr');
-    function dimInput() { S.dim = +dimr.value; applyDim(); $('v-dim').innerHTML = fmt('dim', S.dim); }
-    dimr.addEventListener('input', dimInput, false);
-    dimr.addEventListener('change', function () { dimInput(); saveS(); }, false);
-
-    /* quotes */
-    document.addEventListener('selectionchange', function () {
-      var t = selText();
-      if (t.replace(/\s+/g, '').length > 1 && inTx(window.getSelection().anchorNode)) {
-        clearTimeout(qT); lastSel = t; lastSelY = selY(); $('qbar').style.display = 'block';
-      } else if (lastSel) {
-        clearTimeout(qT); qT = setTimeout(function () { lastSel = ''; $('qbar').style.display = 'none'; }, 600);
-      }
-    }, false);
-    var qs = $('qsave'), qc = $('qcancel');
-    qs.addEventListener('touchstart', function (e) { e.preventDefault(); saveQuote(); }, false);
-    qs.addEventListener('click', saveQuote, false);
-    function qCancel(e) { if (e) e.preventDefault(); if (window.getSelection) window.getSelection().removeAllRanges(); lastSel = ''; $('qbar').style.display = 'none'; }
-    qc.addEventListener('touchstart', qCancel, false);
-    qc.addEventListener('click', qCancel, false);
-
-    /* clock, night schedule */
-    function tick() {
-      var d = new Date(), m = d.getMinutes();
-      $('clk').innerHTML = d.getHours() + ':' + (m < 10 ? '0' : '') + m;
-      applyTheme();
-    }
-    tick(); setInterval(tick, 20000);
-  };
-})();
-'''
-
-
-def chapter_page(handler, b, info, n, y, last=False):
-    path = os.path.join(BOOKS, b['rel'])
-    total = len(info['spine'])
-    with zipfile.ZipFile(path) as z:
+def chapter_page(h, b, info, n, y, last=False):
+    """A chapter: the text (paged by reader.js), the status lines, the menu and the settings sheet; without JavaScript
+    a plain page with links."""
+    s = REQ.s
+    with zipfile.ZipFile(b['path']) as z:
         body, notes = render_chapter(z, info, info['spine'][n], b['id'])
-    save_progress(b['rel'], n, None, total)
-    s = settings(handler)
-    bid = b['id']
-    here = '/read/%s/%d' % (bid, n)
+    total = len(info['spine'])
+    save_progress(REQ.uid, b['rel'], n, None, total)
     label = info['labels'][n]
-    nav = ['<div class="nav scrollonly">']
-    if n > 0:
-        nav.append('<a class="btn" href="/read/%s/%d">&#8592; %s</a>' % (bid, n - 1, T(s, 'back')))
-    nav.append('<a class="btn" href="/read/%s/toc">%d / %d</a>' % (bid, n + 1, total))
-    if n + 1 < total:
-        nav.append('<a class="btn" href="/read/%s/%d">%s &#8594;</a>' % (bid, n + 1, T(s, 'next')))
-    nav.append('</div>')
-    data = dict(b=bid, c=n, n=total, y=y, last=last, s=s, cum=info['cum'], titles=info['labels'],
-                marks=book_marks(b['rel']), notes=notes, num=NUM, t=dict((k, T(s, k)) for k in JS_TEXT), fonts=FONT_CSS, svg=dict(sun=SVG['sun'], moon=SVG['moon']))
-    nojs = ('<div class="bar nojs"><a href="/books/">&#8592; %s</a> <a href="/read/%s/toc">%s</a> '
-            '<a href="%s?dl=1">%s</a> %s %s %s</div>'
-            % (T(s, 'books'), bid, T(s, 'toc'), file_url(b), T(s, 'download'), set_link(here, 'A&#8722;', fs=max(s['fs'] - 2, 12)),
-               set_link(here, 'A+', fs=min(s['fs'] + 2, 44)), daynight_link(s, here)))
-    menu = ''.join([
-        '<div id="mtop" class="pnl"><a class="ib l" href="/books/">%s %s</a><div class="mt">%s</div>'
-        '<a class="ib r" id="bmb" title="%s">%s</a></div>' % (SVG['back'], T(s, 'books'), E(b['title']), T(s, 'bookmark'), SVG['bm']),
-        '<div id="mbot" class="pnl"><div id="sll"></div>'
-        '<div class="slr"><a class="ib" id="chp">&#8249;</a><span><input type="range" id="sl" min="0" max="1000" value="0"></span>'
-        '<a class="ib" id="chn">&#8250;</a></div>'
-        '<div class="mb"><a href="/read/%s/toc">%s<br>%s</a><a href="/read/%s/toc#marks">%s<br>%s</a>'
-        '<a id="bset">%s<br>%s</a><a id="bdn"></a></div></div>'
-        % (bid, SVG['toc'], T(s, 'toc'), bid, SVG['marks'], T(s, 'bookmarks'), SVG['aa'], T(s, 'appearance')),
-        '<div id="set" class="pnl">%s</div>' % settings_sheet(s),
-        '<div id="qbar" class="pnl"><a id="qsave">&#9733; %s</a><a id="qcancel">%s</a></div>' % (T(s, 'save_quote'), T(s, 'cancel')),
-        '<div id="fnl"></div><div id="toast"></div><div id="dim"></div>',
-    ])
-    out = [nojs,
-           '<div class="wrap"><div class="chap scrollonly">%s%s</div>' % (E(b['title']), (' · ' + E(label)) if label else ''),
-           '<div id="vp"><div id="tx" class="text">%s</div></div>' % body,
-           '<div id="hdr"><span id="hc">%s</span><span id="clk"></span></div>' % E(label or b['title']),
-           '<div id="ftr"><span id="pn"></span><span id="pc"></span></div><div id="pb"><div id="pbf"></div></div>',
-           ''.join(nav), '</div>', menu,
-           '<script type="text/javascript">%s</script>' % READER_JS.replace('__DATA__', js_json(data))]
-    return page('%s — %s' % (b['title'], label or ('%d / %d' % (n + 1, total))), ''.join(out), handler, paged=True)
+    data = dict(b=b['id'], c=n, n=total, y=y, last=last, s=s, cum=info['cum'], titles=info['labels'], ck=scookie(REQ.uid),
+                marks=book_marks(REQ.uid, b['rel']), notes=notes, num=NUM, t=dict((k, T(s, k)) for k in JS_TEXT), fonts=FONT_CSS,
+                svg=dict(sun=SVG['sun'], moon=SVG['moon']))
+    night = s['dn'] == 'night'
+    return ENV.get_template('read.html').render(
+        title='%s — %s' % (b['title'], label or ('%d / %d' % (n + 1, total))), lg=s['lg'], s=s, b=b, n=n, total=total,
+        label=label, body=Markup(body), data=data,
+        theme=s['nt'] if night else s['dt'], css=theme_css_all(s), here='/read/%s/%d' % (b['id'], n), svg=SVG, fonts=FONTS,
+        themes=THEMES, cbg=CUSTOM_BG, cfg=CUSTOM_FG)
+
+
+def theme_css_all(s):
+    return Markup(THEME_CSS), Markup(dyn_css(s))
+
+
+def set_href(back, **kw):
+    return '/read/_set?%s&r=%s' % (urlencode(kw), quote(back, safe=''))
+
+
+ENV.globals['set_href'] = set_href
+
+
+def p_settings(h, msg=''):
+    s = REQ.s
+    r = root()
+    return render('settings.html', T(s, 'settings'), nav='settings', n_books=len(scan()), msg=msg, back=True,
+                  root={'path': r, 'name': T(s, 'builtin') if r == BOOKS else os.path.basename(r), 'own': r == BOOKS,
+                        'rw': os.access(r, os.W_OK)})
+
+
+def p_browse(h, cur):
+    """The folder picker for the books folder (as in Movies and Music): the built-in folder or one of the host's."""
+    cur = os.path.normpath(cur or root())
+    if not allowed_root(cur):
+        cur = HOST if os.path.isdir(HOST) else BOOKS
+    base = BOOKS if cur == BOOKS or cur.startswith(BOOKS + '/') else HOST
+    try:
+        subs = sorted((x for x in os.listdir(cur) if not x.startswith('.') and x != '@eaDir' and os.path.isdir(os.path.join(cur, x))),
+                      key=norm)
+    except OSError:
+        subs = []
+    up = os.path.dirname(cur) if cur != base else ''
+    return render('browse.html', T(REQ.s, 'root_pick'), nav='settings', cur=cur, up=up, subs=[(x, os.path.join(cur, x)) for x in subs],
+                  bases=[(T(REQ.s, 'builtin'), BOOKS)] + ([(HOST, HOST)] if os.path.isdir(HOST) else []), back=True)
+
+
+def p_who(h, manage):
+    us = [dict(u, av=avatar(u, 96), on=u['id'] == REQ.uid) for u in users()]
+    return render('who.html', T(REQ.s, 'who'), nav='who', users=us, manage=manage, can_del=len(us) > 1, back=True)
+
+
+def p_error(h, text):
+    return render('error.html', T(REQ.s, 'error'), nav='', text=text)
 
 
 # ----------------------------------------------------------------------------- http
 
 
-STATIC = {
+ICONS = {
     '/read/_icon.png': ('book-icon.png', 'image/png'),          # iOS home screen
     '/read/_favicon.png': ('favicon-32.png', 'image/png'),
     '/read/_favicon.ico': ('favicon.ico', 'image/x-icon'),    # also served as /favicon.ico by nginx
@@ -1960,17 +1129,44 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', '0')
         self.end_headers()
 
-    def html(self, s):
-        self.send(200, s, headers={'Cache-Control': 'no-cache'})
+    def html(self, s, code=200):
+        self.send(code, s, headers={'Cache-Control': 'no-cache'})
+
+    def begin(self):
+        """Who reads (the profile cookie "bu", else the first profile) and their settings, for this request."""
+        ensure_users()
+        ids = [u['id'] for u in users()]
+        uid = cookies(self).get('bu', '')
+        self.uid = REQ.uid = uid if uid in ids else ids[0]
+        self.s = REQ.s = settings(self)
 
     def do_HEAD(self):
         self.do_GET()
 
     def do_POST(self):
+        self.begin()
         u = urlsplit(self.path)
         n = int(self.headers.get('Content-Length') or 0)
         form = parse_qs(self.rfile.read(n).decode('utf-8', 'replace')) if n else {}
         q = parse_qs(u.query)
+        f = lambda k: (form.get(k) or [''])[0]
+        if u.path == '/read/api/profile':
+            a, name = f('a'), f('name').strip()
+            if a == 'add' and name:
+                add_user(name)
+            elif a == 'ren' and name:
+                ren_user(f('u'), name)
+            elif a == 'del' and len(users()) > 1:
+                del_user(f('u'))
+            return self.redirect(P + 'who?m=1', code=303)
+        if u.path == '/read/settings':
+            s = self.s
+            if f('lg'):
+                set_value(s, 'lg', f('lg'))
+            if f('root') and allowed_root(f('root')):
+                set_root(os.path.normpath(f('root')))
+            REQ.s = s
+            return self.redirect(P + 'settings', [settings_cookie(s, self.uid)], code=303)
         b = find_book(q.get('b', [''])[0])
         if not b or b['ext'] != 'epub':
             return self.send(404, 'not found', 'text/plain')
@@ -1979,73 +1175,94 @@ class Handler(BaseHTTPRequestHandler):
                 c, y = int(q['c'][0]), max(0.0, min(1.0, float(q['y'][0])))
             except Exception:
                 return self.send(400, 'bad request', 'text/plain')
-            total = len(parse_epub(os.path.join(BOOKS, b['rel']))['spine'])
+            total = len(parse_epub(b['path'])['spine'])
             if 0 <= c < total:
-                save_progress(b['rel'], c, y, total)
+                save_progress(self.uid, b['rel'], c, y, total)
             return self.send(204)
         if u.path == '/read/_mark':
             if 'del' in q:
-                del_mark(b['rel'], q['del'][0])
+                del_mark(self.uid, b['rel'], q['del'][0])
                 back = q.get('r', [''])[0]
                 return self.redirect(back, code=303) if back.startswith('/') else self.send(204)
             try:
                 c, y, k = int(q['c'][0]), max(0.0, min(1.0, float(q['y'][0]))), q['k'][0]
             except Exception:
                 return self.send(400, 'bad request', 'text/plain')
-            total = len(parse_epub(os.path.join(BOOKS, b['rel']))['spine'])
+            total = len(parse_epub(b['path'])['spine'])
             if k not in ('b', 'q') or not 0 <= c < total:
                 return self.send(400, 'bad request', 'text/plain')
-            text = ' '.join(form.get('x', [''])[0].split())[:3000 if k == 'q' else 200]
-            m = add_mark(b['rel'], k, c, y, text)
+            text = ' '.join(f('x').split())[:3000 if k == 'q' else 200]
+            m = add_mark(self.uid, b['rel'], k, c, y, text)
             return self.send(200, json.dumps(m, ensure_ascii=False), 'application/json; charset=utf-8')
         self.send(404, 'not found', 'text/plain')
 
     def do_GET(self):
         try:
+            self.begin()
             self.route()
         except Exception as ex:  # never leak a traceback page to the browser
             import traceback
             traceback.print_exc()
-            s = settings(self)
-            self.send(500, page(T(s, 'error'), '<div class="wrap"><p>%s</p><p><a href="/books/">&#8592; %s</a></p></div>'
-                                % (T(s, 'open_fail') % E(str(ex)), T(s, 'to_books')), self))
+            self.html(p_error(self, T(self.s, 'open_fail') % str(ex)), 500)
 
     def route(self):
         u = urlsplit(self.path)
         path, q = unquote(u.path), parse_qs(u.query)
-        if path in ('/books', '/books/'):
+        if path in ('/books', '/books/', '/read', '/read/'):
             return self.html(library(self))
-        if path in STATIC:
-            name, ctype = STATIC[path]
-            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), 'rb') as fh:
+        if path == '/read/search':
+            return self.html(library(self, q.get('q', [''])[0].strip()))
+        if path in ICONS:
+            name, ctype = ICONS[path]
+            with open(os.path.join(HERE, name), 'rb') as fh:
                 return self.send(200, fh.read(), ctype, {'Cache-Control': 'max-age=604800'})
+        if path.startswith('/read/static/') and path[13:] in STATIC:
+            n = path[13:]
+            return self.send(200, STATIC[n][0], 'text/css; charset=utf-8' if n.endswith('.css') else 'application/javascript; charset=utf-8',
+                             {'Cache-Control': 'max-age=31536000'})
+        if path == '/read/who':
+            return self.html(p_who(self, q.get('m', [''])[0] == '1'))
+        if path == '/read/api/use':
+            uid = q.get('u', [''])[0]
+            if uid in [x['id'] for x in users()]:
+                return self.redirect('/books/', ['bu=%s; Path=/; Max-Age=31536000' % uid])
+            return self.redirect(P + 'who')
+        if path == '/read/settings':
+            return self.html(p_settings(self))
+        if path == '/read/settings/browse':
+            return self.html(p_browse(self, q.get('p', [''])[0]))
         if path == '/read/_set':
             back = q.get('r', ['/books/'])[0]
             if not back.startswith('/'):
                 back = '/books/'
-            s = settings(self)
+            s = self.s
             for k, v in q.items():
                 set_value(s, k, v[0])
-            return self.redirect(back, [settings_cookie(s)])
+            return self.redirect(back, [settings_cookie(s, self.uid)])
         m = re.match(r'^/read/([0-9a-f]{12})/(.*)$', path)
         if not m:
-            s = settings(self)
-            return self.send(404, page(T(s, 'not_found'), '<div class="wrap"><p>%s.</p><p><a href="/books/">&#8592; %s</a></p></div>'
-                                       % (T(s, 'not_found'), T(s, 'to_books')), self))
+            return self.html(p_error(self, T(self.s, 'not_found')), 404)
         b = find_book(m.group(1))
         if not b:
             return self.redirect('/books/')
+        rest = m.group(2)
+        if rest.startswith('file/'):
+            ctype = {'epub': 'application/epub+zip', 'pdf': 'application/pdf'}.get(b['ext'], 'application/octet-stream')
+            hd = {'Cache-Control': 'max-age=3600'}
+            if 'dl' in q:
+                hd['Content-Disposition'] = "attachment; filename*=UTF-8''" + quote(b['rel'].rsplit('/', 1)[-1])
+            with open(b['path'], 'rb') as fh:
+                return self.send(200, fh.read(), ctype, hd)
         if b['ext'] != 'epub':
             return self.redirect(file_url(b))
-        info = parse_epub(os.path.join(BOOKS, b['rel']))
-        rest = m.group(2)
+        info = parse_epub(b['path'])
         if rest == '':
-            p = load_json(PROGRESS).get(b['rel'])
+            p = progress(self.uid).get(b['rel'])
             if p and 0 <= p.get('c', -1) < len(info['spine']):
                 return self.redirect('/read/%s/%d?y=%.4f' % (b['id'], p['c'], p.get('y', 0)))
             return self.redirect('/read/%s/0' % b['id'])
         if rest == 'toc':
-            return self.html(toc_page(self, b, info))
+            return self.html(book_page(self, b, info))
         if rest == 'cover.jpg':
             f = thumb_file(b)
             if not f:
@@ -2054,7 +1271,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, fh.read(), 'image/jpeg', {'Cache-Control': 'max-age=2592000'})
         if rest.startswith('res/'):
             name = posixpath.normpath(rest[4:])
-            with zipfile.ZipFile(os.path.join(BOOKS, b['rel'])) as z:
+            with zipfile.ZipFile(b['path']) as z:
                 if name not in z.namelist():
                     return self.send(404, 'not found', 'text/plain')
                 data = z.read(name)
@@ -2071,6 +1288,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     os.makedirs(DATA, exist_ok=True)
+    ensure_users()
     threading.Thread(target=warm_thumbs, daemon=True).start()
     srv = ThreadingHTTPServer(('0.0.0.0', 8090), Handler)
     srv.daemon_threads = True
