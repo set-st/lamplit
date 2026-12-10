@@ -10,7 +10,7 @@
 {%- if root.ok %}{{ t('root_ok') }}{% else %}<span style="color:#f66">{{ t('root_down') }}</span>{% endif %} · {{ n.tracks }} {{ t('n_songs') }}</small></div>
 {#- #}<p><a class="btn red" href="{{ P }}settings/browse">{{ t('root_change') }}</a></p><p class="muted help">{{ t('root_help') }}</p></div>
 {#- the library and its scan #}
-<form class="set" method="post" action="{{ P }}settings"><label>{{ t('library') }}</label>
+<form class="set" method="post" action="{{ P }}settings" data-hold="scan"><label>{{ t('library') }}</label>
 {#- #}<p>{{ t('lib_stats')|format(n.artists, n.albums, n.tracks) }}<br><span class="muted">{{ t('last_scan') }}: {{ last }}
 {%- if scan.scanning %} · {{ t('scanning')|format(scan.done, scan.total) }}{% endif %}</span></p>
 {#- #}<p><button class="btn red" name="rescan" value="1">{{ t('rescan') }}</button></p><p class="muted help">{{ t('rescan_help') }}</p></form>

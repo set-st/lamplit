@@ -3,7 +3,7 @@
 {% block body %}
 <h2>{{ t('root_pick') }}</h2><div class="crumbs"><b>{{ cur }}</b>
 {%- if cur != base.path %} <a class="btn" href="{{ P }}settings/browse?p={{ base.q }}">{{ base.path }}</a>{% endif %}</div>
-<form class="set" method="post" action="{{ P }}settings"><input type="hidden" name="root" value="{{ cur }}"><p class="muted help">{{ t('root_help') }}</p>
+<form class="set" method="post" action="{{ P }}settings" data-hold="scan"><input type="hidden" name="root" value="{{ cur }}"><p class="muted help">{{ t('root_help') }}</p>
 {#- #}<button class="btn red">{{ t('root_use') }}</button></form>
 <div class="pad">
 {%- if up %}<a class="lrow" href="{{ P }}settings/browse?p={{ up }}">&#8593; ..</a>{% endif %}

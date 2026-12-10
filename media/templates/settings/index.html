@@ -30,11 +30,11 @@
 <div class="set"><label>{{ t('sources') }}</label>
 {%- for x in sources %}<div class="srow"><b>{{ x.name }}</b> <span class="muted">{{ x.path }}</span><br><small>
 {%- if x.ok %}{{ t('src_ok') }}{% else %}<span style="color:#f66">{{ t('src_down') }}</span>{% endif %} · {{ x.n }} {{ t('files')|lower }}</small>
-{#- #}<form method="post" action="{{ P }}api/src_del" style="display:inline"><input type="hidden" name="name" value="{{ x.name }}">
+{#- #}<form method="post" action="{{ P }}api/src_del" style="display:inline" data-hold="scan"><input type="hidden" name="name" value="{{ x.name }}">
 {#- #}<button class="btn" onclick="return confirm('{{ t('src_del_q')|format(x.name) }}?')">{{ t('delete') }}</button></form></div>
 {%- else %}<p class="muted">{{ t('empty') }}</p>{% endfor %}
 {#- #}<p><a class="btn red" href="{{ P }}settings/browse?m=src">+ {{ t('src_add') }}</a></p></div>
-{#- #}<form class="set" method="post" action="{{ P }}api/exclude"><label>{{ t('exclude') }}</label><p class="muted" style="margin:4px 0">{{ t('exclude_help') }}</p>
+{#- #}<form class="set" method="post" action="{{ P }}api/exclude" data-hold="scan"><label>{{ t('exclude') }}</label><p class="muted" style="margin:4px 0">{{ t('exclude_help') }}</p>
 {#- #}<textarea name="ex" rows="6" style="width:100%">{{ exclude }}</textarea><p><button class="btn">{{ t('save') }}</button></p></form>
 {#- DeepL key (translating biographies on request) #}
 <form class="set" method="post" action="{{ P }}api/deepl_key"><label>{{ t('deepl_key') }}</label>
@@ -52,8 +52,8 @@
 {%- if tails.line %}<p><button class="btn" onclick="return confirm('{{ t('t_clean_q') }}')">{{ t('t_clean') }}</button></p>{% endif %}</form>
 {#- library status and rescan #}
 <div class="set"><label>{{ t('library') }}</label><p>{{ t('lib_stat')|format(*libst.counts) }}<br><span class="muted">{{ t('last_scan') }}: {{ libst.last }}{% if libst.err %} · {{ libst.err }}{% endif %}</span></p>
-{#- #}<form method="post" action="{{ P }}api/rescan" style="display:inline"><button class="btn red">{{ t('rescan') }}</button></form>
-{#- #}<form method="post" action="{{ P }}api/rebuild" style="display:inline"><button class="btn" onclick="return confirm('{{ t('rebuild_q') }}')">{{ t('rebuild') }}</button></form>
+{#- #}<form method="post" action="{{ P }}api/rescan" style="display:inline" data-hold="scan"><button class="btn red">{{ t('rescan') }}</button></form>
+{#- #}<form method="post" action="{{ P }}api/rebuild" style="display:inline" data-hold="scan"><button class="btn" onclick="return confirm('{{ t('rebuild_q') }}')">{{ t('rebuild') }}</button></form>
 {#- #}<p class="muted" style="font-size:13px">{{ t('rescan_help') }}</p></div>
 {#- cache #}
 <div class="set"><label>{{ t('cache') }}</label><p><b>{{ cache.dir }}</b>{% if not cache.wr %} <span style="color:#f66">{{ t('not_writable') }}</span>{% endif %}<br>

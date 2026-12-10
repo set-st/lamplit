@@ -1,17 +1,27 @@
 /* Lamplit: the loading bar, a thin red line along the top edge (as on YouTube), in every section.
-   It shows while a page loads (a link followed or a form sent in this tab) and while requests started by the user
-   run (a click, Enter, a form, a choice in a list, within a second before the request): page swaps in Music,
-   saving settings, likes, playlists, searches. Background requests on timers (device status, what's on the radio,
-   the activity panel) don't show it. Loaded by the shared header (shared/templates/shared/ui.html), the reading
-   page of Books and the start page. Plain ES5: the wall panel's old Safari runs it too. */
+   It runs while something the user asked for is on its way:
+   - a page loading (a link or form in this tab, or a page the scripts open right after the user's action);
+   - requests the user started: XHR or fetch within a second of a press, Enter, a form or a choice (page swaps in
+     Music, likes, playlists, settings); background polls on timers don't show it;
+   - pictures of the first screen still loading after a page opened or a page swap;
+   - audio and video started or moved by the user, until they actually play (Music, Movies, Tube);
+   - long jobs on the server started by the user (LampBar.hold/release from the sections' scripts, kept across
+     page loads in this tab).
+   It appears at once and stays at least MIN_SHOW, so every action shows it. Loaded by the shared header
+   (shared/templates/shared/ui.html), the reading page of Books and the start page.
+   Plain ES5: the wall panel's old iPad (Safari 8) runs it too. */
 (function () {
   if (window.LampBar) return;
-  var SHOW_AFTER = 120;           // ms: quicker actions don't flash the bar
-  var GESTURE_MS = 1000;          // a request started this long after a user's action counts as theirs
-  var NAV_GIVE_UP = 12000;        // ms: a page that never comes (a download, a cancelled navigation) hides the bar
-  var bar = null, w = 0, busy = 0, nav = false, shown = false;
-  var showT = null, trickleT = null, hideT = null, navT = null, lastGesture = 0;
+  var MIN_SHOW = 400;             // ms the bar stays once shown, so even quick actions are seen
+  var GESTURE_MS = 1000;          // a request or a player start this long after a user's action counts as theirs
+  var NAV_GIVE_UP = 12000;        // ms: a page that never comes (a download, a cancelled navigation)
+  var IMG_GIVE_UP = 8000;         // ms to wait for the pictures of the first screen
+  var MEDIA_GIVE_UP = 30000;      // ms to wait for audio or video to start
+  var HOLD_MAX = 30 * 60000;      // ms a server job may keep the bar (its page should release it sooner)
+  var bar = null, w = 0, busy = 0, nav = false, shown = false, shownAt = 0;
+  var trickleT = null, hideT = null, navT = null, finT = null, lastGesture = 0;
 
+  function now() { return new Date().getTime(); }
   function el() {
     if (bar) return bar;
     var st = document.createElement('style');
@@ -27,10 +37,9 @@
   function set(x) { w = x; el().style.width = x + '%'; }
   function trickle() { if (w < 90) set(w + (90 - w) * (w < 50 ? 0.12 : 0.04)); }
   function show() {
-    showT = null;
+    clearTimeout(hideT); clearTimeout(finT);
     if (shown) return;
-    shown = true;
-    clearTimeout(hideT);
+    shown = true; shownAt = now();
     var b = el();
     b.style.webkitTransition = b.style.transition = 'none';
     set(0);
@@ -40,14 +49,11 @@
     set(20);
     trickleT = setInterval(trickle, 250);
   }
-  function start() {
-    clearTimeout(hideT);
-    if (!shown && !showT) showT = setTimeout(show, SHOW_AFTER);
-  }
   function finish() {
-    if (busy > 0 || nav) return;
-    if (showT) { clearTimeout(showT); showT = null; }
-    if (!shown) return;
+    if (busy > 0 || nav || !shown) return;
+    var left = MIN_SHOW - (now() - shownAt);
+    clearTimeout(finT);
+    if (left > 0) { finT = setTimeout(finish, left); return; }
     clearInterval(trickleT);
     set(100);
     hideT = setTimeout(function () {
@@ -57,28 +63,39 @@
   }
   function reset() {
     busy = 0; nav = false;
-    clearTimeout(navT); clearTimeout(showT); clearInterval(trickleT); clearTimeout(hideT);
-    showT = null; shown = false;
+    clearTimeout(navT); clearTimeout(finT); clearInterval(trickleT); clearTimeout(hideT);
+    shown = false;
     if (bar) { bar.style.opacity = '0'; set(0); }
+  }
+  function mine() { return now() - lastGesture < GESTURE_MS; }
+
+  // one piece of work: the bar runs until every begun piece has ended (or given up)
+  function begin(maxMs) {
+    var done = false, t = null;
+    function end() {
+      if (done) return;
+      done = true; clearTimeout(t);
+      busy = Math.max(0, busy - 1);
+      finish();
+    }
+    busy++;
+    show();
+    if (maxMs) t = setTimeout(end, maxMs);
+    return end;
   }
   function navigating() {
     nav = true;
-    start();
+    show();
     clearTimeout(navT);
     navT = setTimeout(function () { nav = false; finish(); }, NAV_GIVE_UP);
   }
-  function mine() { return new Date().getTime() - lastGesture < GESTURE_MS; }
-  function begin() { busy++; start(); }
-  function end() { busy = Math.max(0, busy - 1); finish(); }
 
-  function gesture() { lastGesture = new Date().getTime(); }
-  // pressing comes before the click the pages react to (their handlers may run before this deferred script's)
-  var downs = ['pointerdown', 'mousedown', 'touchstart', 'click'];
+  // what the user did, and when: pressing comes before the click the pages react to
+  function gesture() { lastGesture = now(); }
+  var downs = ['pointerdown', 'mousedown', 'touchstart', 'click', 'submit', 'change'];
   for (var i = 0; i < downs.length; i++) document.addEventListener(downs[i], gesture, true);
-  document.addEventListener('submit', gesture, true);
-  document.addEventListener('change', gesture, true);
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' || e.keyCode === 13) gesture();
+    if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 13 || e.keyCode === 32) gesture();
   }, true);
 
   // following a link in this tab: after the page's own handlers (a handled click is prevented: Music swaps pages)
@@ -97,9 +114,28 @@
     var f = e.target, t = f && f.getAttribute && f.getAttribute('target');
     if (!e.defaultPrevented && !(t && t !== '_self')) navigating();
   }, false);
-  window.addEventListener('pageshow', reset, false);     // back to a page from the browser's cache
-  // a page the scripts open themselves (location.href = …) right after the user's action
   window.addEventListener('beforeunload', function () { if (mine()) navigating(); }, false);
+  window.addEventListener('pageshow', function (e) { if (e.persisted) { reset(); restoreHolds(); } }, false);
+
+  // the pictures of the first screen: after a page opens and after the user's requests (page swaps)
+  function images() {
+    var list = document.images, pending = [], vh = window.innerHeight || 800;
+    for (var i = 0; i < list.length; i++) {
+      var im = list[i];
+      if (im.complete || !(im.currentSrc || im.src)) continue;
+      var r = im.getBoundingClientRect();
+      if (r.bottom > 0 && r.top < vh && r.width > 0) pending.push(im);
+    }
+    if (!pending.length) return;
+    var left = pending.length, end = begin(IMG_GIVE_UP);
+    function one() { if (--left <= 0) end(); }
+    for (var j = 0; j < pending.length; j++) {
+      pending[j].addEventListener('load', one, false);
+      pending[j].addEventListener('error', one, false);
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', images, false);
+  else images();
 
   // requests the user started (XMLHttpRequest and fetch)
   var X = window.XMLHttpRequest && window.XMLHttpRequest.prototype;
@@ -107,9 +143,12 @@
     var send = X.send;
     X.send = function () {
       if (mine()) {
-        var x = this, done = false;
-        var stop = function () { if (!done) { done = true; end(); } };
-        begin();
+        var x = this, end = begin(0), done = false;
+        var stop = function () {
+          if (done) return;
+          done = true;
+          setTimeout(function () { images(); end(); }, 0);     // after the page put the answer in place
+        };
         // loadend, and readyState 4 for old browsers that lack it (the iPad's Safari 8): whichever comes first
         x.addEventListener('loadend', stop, false);
         x.addEventListener('readystatechange', function () { if (x.readyState === 4) stop(); }, false);
@@ -122,11 +161,77 @@
     window.fetch = function () {
       var p = f0.apply(this, arguments);
       if (!mine()) return p;
-      begin();
+      var end = begin(0);
       p.then(end, end);
       return p;
     };
   }
 
-  window.LampBar = { start: begin, done: end, reset: reset };     // for scripts that wait on something else
+  // audio and video the user starts or moves: until they play (media events don't bubble: listen while capturing)
+  function mediaWait(m, maxMs) {
+    if (m.__lampEnd) return;
+    m.__lampEnd = begin(maxMs || MEDIA_GIVE_UP);
+  }
+  function mediaDone(e) {
+    var m = e.target;
+    if (!m || !m.__lampEnd) return;
+    // seeking while paused ends when the seek is done; otherwise when the sound or picture comes
+    if (e.type === 'seeked' && !m.paused) return;
+    if (e.type === 'canplay' && !m.paused) return;
+    var end = m.__lampEnd;
+    m.__lampEnd = null;
+    end();
+  }
+  function mediaStart(e) {
+    var m = e.target;
+    if (!m || !/^(audio|video)$/i.test(m.tagName || '') || !mine()) return;
+    if (e.type === 'loadstart' && m.paused && !m.autoplay) return;      // only loading, not asked to play
+    mediaWait(m);
+  }
+  var starts = ['play', 'seeking', 'loadstart'], ends = ['playing', 'seeked', 'canplay', 'pause', 'error', 'abort', 'emptied'];
+  for (var s = 0; s < starts.length; s++) document.addEventListener(starts[s], mediaStart, true);
+  for (var k = 0; k < ends.length; k++) document.addEventListener(ends[k], mediaDone, true);
+
+  // long jobs on the server: a section's script holds the bar from the user's action until its status says done;
+  // the hold survives page loads in this tab (a form posted, the page reloaded) through sessionStorage
+  var holds = {}, HOLDS = 'lampHolds:' + (location.pathname.split('/')[1] || '');   // one list per section
+  function store() {
+    try {
+      var keep = {};
+      for (var key in holds) if (holds.hasOwnProperty(key)) keep[key] = holds[key].at;
+      sessionStorage[HOLDS] = JSON.stringify(keep);
+    } catch (e) {}
+  }
+  function hold(key, at) {
+    if (holds[key]) return;
+    at = at || now();
+    var left = HOLD_MAX - (now() - at);
+    if (left <= 0) return;
+    holds[key] = { at: at, end: begin(left) };
+    store();
+  }
+  function release(key) {
+    var h = holds[key];
+    if (!h) return;
+    delete holds[key];
+    store();
+    h.end();
+  }
+  function restoreHolds() {
+    var saved = {};
+    try { saved = JSON.parse(sessionStorage[HOLDS] || '{}') || {}; } catch (e) {}
+    for (var key in saved) if (saved.hasOwnProperty(key)) hold(key, +saved[key]);
+  }
+  restoreHolds();
+
+  window.LampBar = {
+    begin: begin,          // var end = LampBar.begin(maxMs): the bar runs until end() (or maxMs)
+    hold: hold,            // LampBar.hold('scan'): a server job the user started; kept across page loads
+    release: release,      // LampBar.release('scan'): its status says it is done (safe to call when not held)
+    held: function (key) { return !!holds[key]; },
+    wait: function (m, maxMs) { if (m) mediaWait(m, maxMs); },   // a player waiting for its stream (Tube)
+    unwait: function (m) { if (m && m.__lampEnd) { var e = m.__lampEnd; m.__lampEnd = null; e(); } },
+    images: images,
+    reset: reset
+  };
 })();

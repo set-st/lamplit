@@ -28,8 +28,11 @@ offers the apps for download.
   and Apple silicon), with install hints for the unsigned Windows and macOS builds;
 - the grid button in the header of every section opens a menu of Movies, Music, Books and Tube (a section that does not
   run is greyed out) with "All sections and apps" → the start page; inside the apps it is hidden (they have their own tabs).
-- a thin red loading bar along the top edge in every section (as on YouTube, `nginx/home/progress.js`): while a page
-  loads and while an action of the user waits for the server; background updates on timers don't show it.
+- a thin red loading bar along the top edge in every section (as on YouTube, `nginx/home/progress.js`): on every
+  action of the user (at once, for at least 0.4 s), while a page or the pictures of its first screen load, until a
+  track or video the user started or moved plays, and while a server job the user started runs (library rescans,
+  collection searches in Movies, saving a video on the server and MP4 downloads in Tube); background updates on
+  timers don't show it.
 
 **Library** (`/books/`) ([how it works](docs/books.md))
 - the same header as Movies, Music and Tube (search, Settings, profile); profiles ("Who is reading?") with their own

@@ -456,6 +456,22 @@ if(TV){document.addEventListener('keydown',function(e){if(e.keyCode==13&&documen
 if(window.navigator.standalone)document.addEventListener('click',function(e){var a=e.target;while(a&&a.nodeName!='A')a=a.parentNode;
  if(a&&a.href&&!e.defaultPrevented&&!a.getAttribute('target')&&(a.getAttribute('href')||'#').charAt(0)!='#'){e.preventDefault();location.href=a.href}},false);
 
+/* a long job the user started keeps the shared loading bar running (LampBar of nginx/home/progress.js: loaded
+   deferred, so it is looked up when used; held across page loads): a form with data-hold (the library scan in
+   Settings, a new library folder) holds 'music-'+its value from the submit; while it is held api/scan is asked every
+   2 s (the pages swap in place, the loop goes on) and the hold ends when no scan runs; not on the page that sent the
+   form (leaving: the post may not have reached the server yet), the page it leads to does */
+function scanHeld(){return !!window.LampBar&&LampBar.held('music-scan')}
+var scanT=null,leaving=false;
+function scanPoll(){clearTimeout(scanT);scanT=null;if(!scanHeld())return;
+ xhr('GET',P+'api/scan',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
+  if(r&&!r.scanning&&!leaving)LampBar.release('music-scan');clearTimeout(scanT);scanT=setTimeout(scanPoll,2000)})}
+document.addEventListener('submit',function(e){var k=e.target.getAttribute&&e.target.getAttribute('data-hold');
+ if(k&&!e.defaultPrevented&&window.LampBar){leaving=true;LampBar.hold('music-'+k)}},false);
+function scanSoon(){clearTimeout(scanT);scanT=setTimeout(scanPoll,1000)}
+if(document.readyState=='loading')document.addEventListener('DOMContentLoaded',scanSoon,false);else scanSoon();
+window.addEventListener('pageshow',function(e){if(e.persisted){leaving=false;scanSoon()}},false);
+
 /* start: the queue of the last visit, paused where it stopped (or the device it plays on) */
 volView();
 if(REM()){show();devLine();startPoll()}

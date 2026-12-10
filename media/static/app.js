@@ -102,15 +102,16 @@ function actPoll(){clearTimeout(actT);actT=null;
  if(document.hidden){actT=setTimeout(actPoll,5000);return}
  actBusy=true;
  xhr('GET',D.P+'api/activity',null,function(s,t){actBusy=false;var r=null;try{r=JSON.parse(t)}catch(e){}
-  if(r){act.className=r.n?'':'off';if(actp)actp.innerHTML=r.html;marks(r.ids||[]);trs(r.ids||[])}
-  clearTimeout(actT);actT=setTimeout(actPoll,actp?2000:(r&&r.n?4000:8000))})}
+  if(r){act.className=r.n?'':'off';if(actp)actp.innerHTML=r.html;marks(r.ids||[]);trs(r.ids||[]);
+   if(scanHeld()&&!leaving&&String(r.html).indexOf('data-k="scan"')<0)LampBar.release('movies-scan')}
+  clearTimeout(actT);actT=setTimeout(actPoll,actp||scanHeld()?2000:(r&&r.n?4000:8000))})}
 /* home page: the "being transcoded" list follows the jobs */
 function trs(ids){var b=$('trs');if(!b)return;var u={},l=[];for(var i=0;i<ids.length;i++)if(!u[ids[i]]){u[ids[i]]=1;l.push(ids[i])}
  if(l.sort().join(',')==b.getAttribute('data-ids'))return;b.setAttribute('data-ids',l.join(','));
  xhr('GET',D.P+'api/trs',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}if(r){b.setAttribute('data-ids',r.ids);b.innerHTML=r.html;waitThumbs()}})}
 window.M$.act=function(){if(act)actPoll()};
 document.addEventListener('visibilitychange',function(){if(!document.hidden&&act)actPoll()},false);
-window.addEventListener('pageshow',function(e){if(e.persisted&&act)actPoll()},false);
+window.addEventListener('pageshow',function(e){if(e.persisted){if(act)actPoll();setTimeout(holdsNow,0)}},false);   /* holdsNow: after progress.js put its holds back */
 if(act){act.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
   if(actp){actp.parentNode.removeChild(actp);actp=null;return}
   actp=document.createElement('div');actp.id='actp';actp.innerHTML='…';document.body.appendChild(actp);actPoll()},false);
@@ -118,6 +119,20 @@ if(act){act.addEventListener('click',function(e){e.preventDefault();e.stopPropag
   if(n.className=='x'){e.preventDefault();actp.parentNode.removeChild(actp);actp=null;return}
   while(n&&n!=actp)n=n.parentNode;if(!n){actp.parentNode.removeChild(actp);actp=null}},false);
  actT=setTimeout(actPoll,act.className=='off'?8000:4000)}
+/* long jobs the user started keep the shared loading bar running (LampBar of nginx/home/progress.js: loaded deferred,
+   so it is looked up when used; held across page loads): a form with data-hold holds 'movies-'+its value from the
+   submit. 'scan' (rescan, rebuild, sources, exclusions) ends when the activity list has no scan row (data-k="scan"),
+   asked every 2 s while held; 'colls' (the TMDB collection search) while colls/find shows it running (#sugg data-run,
+   that page reloads itself meanwhile), on any other page it ends. The page that sent the form ends nothing (leaving):
+   the job may not have started yet while the post is on its way; the page it leads to does */
+var leaving=false;
+function scanHeld(){return !!window.LampBar&&LampBar.held('movies-scan')}
+document.addEventListener('submit',function(e){var k=e.target.getAttribute&&e.target.getAttribute('data-hold');
+ if(k&&!e.defaultPrevented&&window.LampBar&&(act||k!='scan')){leaving=true;LampBar.hold('movies-'+k)}},false);
+function holdsNow(){leaving=false;if(!window.LampBar)return;var sg=$('sugg');
+ if(LampBar.held('movies-colls')&&!(sg&&sg.getAttribute('data-run')))LampBar.release('movies-colls');
+ if(scanHeld()){if(act){clearTimeout(actT);actT=setTimeout(actPoll,1000)}else LampBar.release('movies-scan')}}
+if(document.readyState=='loading')document.addEventListener('DOMContentLoaded',holdsNow,false);else setTimeout(holdsNow,0);
 /* "Show more": the server returns the next cards and the next button */
 function more(a){if(a.getAttribute('data-busy'))return;a.setAttribute('data-busy','1');
  var w=a.parentNode,txt=a.innerHTML;a.innerHTML='…';xhr('GET',a.getAttribute('data-u'),null,function(s,t){

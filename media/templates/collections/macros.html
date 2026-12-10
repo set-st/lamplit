@@ -38,13 +38,13 @@
 
 {# a button of the franchise finder: a (the action), t (a TMDB id); the call's body goes before the button #}
 {% macro sg_btn(a, label, tid=0, cls='btn') %}
-<form method="post" action="{{ P }}api/coll" style="display:inline"><input type="hidden" name="a" value="{{ a }}">
+<form method="post" action="{{ P }}api/coll" style="display:inline"{% if a == 'scan' %} data-hold="colls"{% endif %}><input type="hidden" name="a" value="{{ a }}">
 {#- #}<input type="hidden" name="t" value="{{ tid }}">{{ caller() if caller }}<button class="{{ cls }}">{{ label }}</button></form> {# #}
 {%- endmacro %}
 
 {# franchises found on TMDB among the described movies (suggest_data) #}
 {% macro suggest(sg) %}
-<div id="sugg"><h2>{{ t('sg_h') }}</h2><p class="pad muted" style="margin:0;font-size:13px">{{ t('sg_help') }}</p>
+<div id="sugg"{% if sg.running %} data-run="1"{% endif %}><h2>{{ t('sg_h') }}</h2><p class="pad muted" style="margin:0;font-size:13px">{{ t('sg_help') }}</p>
 {%- if sg.running %}<p class="pad" style="color:#3ea6ff">{{ t('sg_run')|format(sg.done, sg.total) }}</p>{% raw %}<script>setTimeout(function(){location.reload()},2500)</script>{% endraw %}
 {%- else %}<div class="tools pad ctl" style="margin:0">{{ sg_btn('scan', t('sg_scan'), cls='btn red') }}
 {%- if sg.nc %}{% call sg_btn('scan', t('sg_again')) %}<input type="hidden" name="again" value="1">{% endcall %}{% endif %}

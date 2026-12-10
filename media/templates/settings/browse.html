@@ -3,7 +3,7 @@
 {% block body %}
 <h2>{{ title }}</h2><div class="crumbs"><b>{{ cur }}</b>
 {%- for r in roots %} <a class="btn" href="{{ P }}settings/browse?m={{ mode }}&amp;p={{ r.q }}">{{ r.path }}</a>{% endfor %}</div>
-{%- if mode == 'src' %}<form class="set" method="post" action="{{ P }}api/src_add"><input type="hidden" name="path" value="{{ cur }}">
+{%- if mode == 'src' %}<form class="set" method="post" action="{{ P }}api/src_add" data-hold="scan"><input type="hidden" name="path" value="{{ cur }}">
 {#- #}<label>{{ t('src_name') }}</label><input type="text" name="name" value="{{ name }}"> <button class="btn red">{{ t('src_use') }}</button></form>
 {%- else %}<form class="set" method="post" action="{{ P }}api/cache_set"><input type="hidden" name="path" value="{{ cur }}">
 {#- #}<p class="muted">{{ t('cache_help') }}</p><button class="btn red"{% if not wr %} disabled{% endif %}>{{ t('cache_use') }}</button>

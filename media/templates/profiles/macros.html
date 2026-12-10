@@ -7,10 +7,11 @@
 </select>
 {%- endmacro %}
 
-{# the activity list (activity_data), sent by api/activity to the scripts: [{title, href, sub, pct}] #}
+{# the activity list (activity_data), sent by api/activity to the scripts: [{title, href, sub, pct}]; the scan's row is
+   marked data-k="scan" (app.js ends the loading bar of a rescan the user started when it is gone) #}
 {% macro activity(rows) %}
 <a href="#" class="x">&times;</a><h4>{{ t('act') }}</h4>
-{%- for r in rows %}<div class="ar">{% if r.href %}<a href="{{ r.href }}"><b>{{ r.title }}</b></a>{% else %}<b>{{ r.title }}</b>{% endif %}<small>{{ r.sub }}</small>
+{%- for r in rows %}<div class="ar"{% if r.title == t('act_scan') %} data-k="scan"{% endif %}>{% if r.href %}<a href="{{ r.href }}"><b>{{ r.title }}</b></a>{% else %}<b>{{ r.title }}</b>{% endif %}<small>{{ r.sub }}</small>
 {%- if r.pct is not none %}<span class="pb"><i style="width:{{ r.pct }}%"></i></span>{% endif %}</div>
 {%- else %}<p class="muted">{{ t('act_none') }}</p>{% endfor %}
 {%- endmacro %}

@@ -28,8 +28,9 @@ function setSrc(src,t,play){want=t||0;applied=false;errs=0;v.setAttribute('data-
  if(IOS){v.src=src;v.load();if(play)v.play();return}
  if(D.live){++gen;attach(src,play);return}
  var g=++gen;detach();v.removeAttribute('src');try{v.load()}catch(e){}msg.innerHTML=D.t.prep;msg.style.display='block';wantPlay=wantPlay||play;
+ if(wantPlay&&window.LampBar)LampBar.wait(v,120000);   /* the top loading bar until the picture comes */
  X('GET',D.P+'api/ready?'+E({v:D.id,q:D.q}),null,function(s,txt){if(g!=gen)return;var j={};try{j=JSON.parse(txt)}catch(e){}
-  if(!j.ok){msg.innerHTML=D.t.err+'<br><small>'+(j.err||'').replace(/</g,'&lt;')+'</small>';return}
+  if(!j.ok){if(window.LampBar)LampBar.unwait(v);msg.innerHTML=D.t.err+'<br><small>'+(j.err||'').replace(/</g,'&lt;')+'</small>';return}
   msg.style.display='none';attach(src,wantPlay)})}
 msg.onclick=function(){wantPlay=true};
 /* waiting indicator: seeking into a part the server has not downloaded yet can take a while */
