@@ -1,9 +1,9 @@
 """Pages: home, the subscriptions feed, YouTube feeds (yt/<id>), search."""
-import re, urllib.parse
+import re, threading, time, traceback, urllib.parse
 
 import yt
 from account import acc, my_channels
-from common import P, _safe, ago, esc, hlg, notfound, pool, redirect, short_num
+from common import P, REQ, _safe, ago, esc, hlg, notfound, pool, redirect, short_num
 from store import U, bind
 from texts import T
 from ui import cards, frag, page, strip
@@ -73,20 +73,82 @@ def yt_section(s, bid, title_key, limit=12, row=False):
     return {'title': T(s, title_key), 'href': '%syt/%s' % (P, bid), 'items': cards(its[:limit]), 'row': row}
 
 
+HOME_FRESH = 600            # seconds a home snapshot is served as it is; older ones are refreshed in the background
+_home = {}                  # (uid, language, region, shorts, signed in, subscriptions) -> {'t', 'data', 'busy'}
+_home_lock = threading.Lock()
+
+
+def fetch_sections(s):
+    """The slow parts of the home page, from YouTube: recommendations and the subscriptions feed (in parallel)."""
+    hist = U()['hist']
+    if acc():
+        out = {}
+        jobs = [threading.Thread(target=bind(lambda: out.update(rc=_safe(lambda: yt.feed('FEwhat_to_watch', None, *hlg(s)),
+                                                                          ([], None))))),
+                threading.Thread(target=bind(lambda: out.update(sec=yt_section(s, 'FEsubscriptions', 'newsubs', 12))))]
+        for j in jobs:
+            j.start()
+        for j in jobs:
+            j.join()
+        ytrec, rc = out.get('rc') or ([], None)
+        ytrec = [x for x in ytrec if x['type'] != 'channel']
+        ytmore = '%syt/FEwhat_to_watch?c=%s' % (P, urllib.parse.quote(rc)) if ytrec and rc else None
+        rec = recommended(s) if hist and not ytrec else []
+        return {'ytrec': ytrec, 'ytmore': ytmore, 'sec': out.get('sec'), 'feed': None, 'rec': rec}
+    out = {'feed': None, 'rec': []}
+    jobs = []
+    if U()['subs']:
+        jobs.append(threading.Thread(target=bind(lambda: out.update(feed=sub_feed(s, 12)[0]))))
+    if hist:
+        jobs.append(threading.Thread(target=bind(lambda: out.update(rec=recommended(s)))))
+    for j in jobs:
+        j.start()
+    for j in jobs:
+        j.join()
+    return {'ytrec': [], 'ytmore': None, 'sec': None, 'feed': out['feed'], 'rec': out['rec']}
+
+
+def _home_key(s):
+    return (REQ.uid,) + tuple(hlg(s)) + (s.get('fs'), bool(acc()), tuple(sorted(U()['subs'])))
+
+
+def _refresh(key, s):
+    try:
+        data = fetch_sections(s)
+        with _home_lock:
+            _home[key] = {'t': time.time(), 'data': data, 'busy': False}
+    except Exception:
+        traceback.print_exc()
+        with _home_lock:
+            if key in _home:
+                _home[key]['busy'] = False
+
+
+def home_sections(s):
+    """The home page's YouTube sections at once: the profile's last snapshot, refreshed in the background once it is
+    older than HOME_FRESH. Only the very first open of a profile waits for YouTube. Videos watched since the
+    snapshot are left out of it."""
+    key = _home_key(s)
+    with _home_lock:
+        e = _home.get(key)
+        stale = e is not None and time.time() - e['t'] > HOME_FRESH and not e['busy']
+        if stale:
+            e['busy'] = True
+    if e is None:
+        _refresh(key, s)
+        e = _home.get(key) or {'data': {'ytrec': [], 'ytmore': None, 'sec': None, 'feed': None, 'rec': []}}
+    elif stale:
+        threading.Thread(target=bind(lambda: _refresh(key, s)), daemon=True).start()
+    seen = U()['hist']
+    return dict(e['data'], rec=[v for v in e['data']['rec'] if v['id'] not in seen])
+
+
 def p_home(h, s, qs):
     hist = sorted(U()['hist'].values(), key=lambda e: -e.get('ts', 0))
     cont = [dict(e, type='video') for e in hist if e.get('len') and 20 < e.get('pos', 0) < e['len'] - 30][:12]
-    ytrec, ytmore, sec, feed = [], None, None, None
     chans = my_channels(s)
-    if acc():
-        ytrec, rc = _safe(lambda: yt.feed('FEwhat_to_watch', None, *hlg(s)), ([], None))
-        ytrec = [x for x in ytrec if x['type'] != 'channel']
-        sec = yt_section(s, 'FEsubscriptions', 'newsubs', 12)
-        if ytrec:
-            ytmore = '%syt/FEwhat_to_watch?c=%s' % (P, urllib.parse.quote(rc)) if rc else None
-    elif U()['subs']:
-        feed, _ = sub_feed(s, 12)
-    rec = recommended(s) if hist and not ytrec else []
+    d = home_sections(s)
+    ytrec, ytmore, sec, feed, rec = d['ytrec'], d['ytmore'], d['sec'], d['feed'], d['rec']
     chips = [{'q': urllib.parse.quote(c), 'label': c} for c in T(s, 'chips').split('|')]
     return page(s, 'Tube', 'home/index.html', 'home', chips=chips, cont=cards(cont), chans=strip(chans, 30), sec=sec,
                 ytrec=cards(ytrec), ytrec_more=ytmore, feed=None if feed is None else cards(feed), rec=cards(rec),
