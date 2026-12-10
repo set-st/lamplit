@@ -183,14 +183,21 @@
   /* ---------- footnotes: a layer at the bottom, shown on tap ---------- */
   function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   var curRef = null, ORIG = '', placed = false, hasNotes = false;
-  function noteBox(refs) {
-    var box = document.createElement('div'), h = '', i, j, o;
+  /* A note box shows pieces of notes: [key, from, to] in the note text (paragraphs joined by
+     "\n"), so a long note can start under its page and continue at the bottom of the next one. */
+  function noteText(k) { return NOTES[k] ? NOTES[k].p.join('\n') : ''; }
+  function segsOf(refs) {
+    var s = [], i, k;
+    for (i = 0; i < refs.length; ++i) { k = refs[i].getAttribute('data-n'); if (NOTES[k]) s.push([k, 0, noteText(k).length]); }
+    return s;
+  }
+  function noteBox(segs) {
+    var box = document.createElement('div'), h = '', i, j, s, p;
     box.className = 'fnbox';
-    for (i = 0; i < refs.length; ++i) {
-      o = NOTES[refs[i].getAttribute('data-n')];
-      if (!o) continue;
-      h += '<div class="fni"><b>' + esc(o.l) + '</b>';
-      for (j = 0; j < o.p.length; ++j) h += (j ? '<br>' : '') + esc(o.p[j]);
+    for (i = 0; i < segs.length; ++i) {
+      s = segs[i]; p = noteText(s[0]).slice(s[1], s[2]).split('\n');
+      h += '<div class="fni">' + (s[1] ? '' : '<b>' + esc(NOTES[s[0]].l) + '</b>');
+      for (j = 0; j < p.length; ++j) h += (j ? '<br>' : '') + esc(p[j]);
       h += '</div>';
     }
     box.innerHTML = h;
@@ -296,7 +303,7 @@
   function fnKey(ch, cstep) {
     var k = ['fs', 'lh', 'mh', 'mv', 'ind', 'ps', 'al', 'hy', 'ff', 'co', 'st'], v = [], i;
     for (i = 0; i < k.length; ++i) v.push(S[k[i]]);
-    return 'fn3:' + B + ':' + C + ':' + W + 'x' + ch + ':' + cstep + ':' + v.join(',') + ':' + ORIG.length;
+    return 'fn4:' + B + ':' + C + ':' + W + 'x' + ch + ':' + cstep + ':' + v.join(',') + ':' + ORIG.length;
   }
   function colOf(el, base, cstep) { return Math.floor((el.getBoundingClientRect().left - base.left + 1) / cstep); }
   function fitBox(box, col, base, ch, cstep) {      /* returns the margin that puts the box on the column bottom */
@@ -313,8 +320,7 @@
         var o = ops[i], el;
         if (o.k === 'r') { el = document.createElement('div'); el.className = 'fnbr'; }
         else {
-          el = noteBox(Array.prototype.slice.call(refs, o.f, o.f + o.n));
-          if (o.m) el.style.maxHeight = maxh + 'px';
+          el = noteBox(o.s);
           boxes.push([el, o.c]);
         }
         insertAtPos(posOf(o.g), el);
@@ -329,15 +335,39 @@
     meas.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;width:' + colw + 'px';
     document.body.appendChild(meas);
     FN = {refs: refs, i: 0, ops: [], key: key, ch: ch, cstep: cstep, maxh: maxh, meas: meas, guard: 0,
-          pm: Math.ceil(+S.ps * +S.fs) + 6, last: null};
+          pm: Math.ceil(+S.ps * +S.fs) + 6, last: null, carry: null};
     if (!refs.length) fnFinish();
   }
-  function fnMeasure(group) {
+  function fnMeasure(segs) {
+    if (!segs.length) return 0;
     FN.meas.innerHTML = '';
-    var bx = noteBox(group);
+    var bx = noteBox(segs);
     FN.meas.appendChild(bx);
-    var h = bx.offsetHeight;
-    return h > FN.maxh ? FN.maxh : h;
+    return bx.offsetHeight;
+  }
+  /* end of the last whole word of t[a..b) */
+  function wordEnd(t, a, b) {
+    if (b < t.length && !/\s/.test(t.charAt(b))) while (b > a && !/\s/.test(t.charAt(b))) b--;
+    while (b > a && /\s/.test(t.charAt(b - 1))) b--;
+    return b;
+  }
+  /* split note pieces into [what fits in lim pixels, the rest] (cut between words) */
+  function fnSplit(segs, lim) {
+    if (fnMeasure(segs) <= lim) return [segs, []];
+    var fit = [], k, s, t, lo, hi, mid, b;
+    for (k = 0; k < segs.length - 1; ++k) {
+      if (fnMeasure(fit.concat([segs[k]])) > lim) break;
+      fit.push(segs[k]);
+    }
+    s = segs[k]; t = noteText(s[0]); lo = s[1]; hi = s[2];
+    while (hi - lo > 1) {
+      mid = (lo + hi) >> 1;
+      if (fnMeasure(fit.concat([[s[0], s[1], wordEnd(t, s[1], mid)]])) <= lim) lo = mid; else hi = mid;
+    }
+    b = wordEnd(t, s[1], lo);
+    if (b > s[1]) fit.push([s[0], s[1], b]);
+    while (b < s[2] && /\s/.test(t.charAt(b))) b++;
+    return [fit, [[s[0], b, s[2]]].concat(segs.slice(k + 1))];
   }
   function fnFinish() {
     if (!FN) return;
@@ -357,46 +387,81 @@
   /* last column whose layout is final (all columns before the next unplaced reference) */
   function fnFinalCol() {
     if (!FN) return 1e9;
+    if (FN.carry) return FN.carry.col - 1;
     return colOf(FN.refs[FN.i], tx.getBoundingClientRect(), FN.cstep) - 1;
   }
+  /* [column, bottom] of the last line of the chapter text */
+  function textEnd(base, cstep) {
+    var a = allText(), i, n, k, rg = document.createRange(), r;
+    for (i = a.length - 1; i >= 0; --i) {
+      n = a[i]; k = n.data.length;
+      while (k > 0 && /\s/.test(n.data.charAt(k - 1))) k--;
+      if (!k) continue;
+      rg.setStart(n, k - 1); rg.setEnd(n, k); r = rg.getBoundingClientRect();
+      return [Math.floor((r.left - base.left + 1) / cstep), r.bottom - base.top];
+    }
+    return null;
+  }
   function fnStep() {
-    var F = FN, refs = F.refs, ch = F.ch, cstep = F.cstep, i = F.i;
-    if (i >= refs.length || F.guard++ > 400) { fnFinish(); return; }
+    var F = FN, refs = F.refs, ch = F.ch, cstep = F.cstep, i = F.i, carry = F.carry;
+    if ((i >= refs.length && !carry) || F.guard++ > 1000) { fnFinish(); return; }
     /* reads (one full layout) */
-    var base = tx.getBoundingClientRect(), col = colOf(refs[i], base, cstep), group = [], j;
+    var base = tx.getBoundingClientRect(), group = [], j, el, sp;
+    var col = carry ? carry.col : colOf(refs[i], base, cstep), pre = carry ? carry.segs : [];
     var lastMargin = F.last ? fitBox(F.last[0], F.last[1], base, ch, cstep) : 0;
     for (j = i; j < refs.length; ++j) { if (colOf(refs[j], base, cstep) !== col) break; group.push(refs[j]); }
-    var h = fnMeasure(group), cut = ch - h - F.pm, popTop = 1e9;
+    /* the text carried over from the previous page goes first; what does not fit in half a
+       page is carried on to the next one */
+    if (!group.length && !posAt(col, 2, cstep)) {    /* the text has ended: the notes fill whole pages */
+      sp = fnSplit(pre, ch - F.pm);
+      el = noteBox(sp[0].length ? sp[0] : pre);
+      if (lastMargin) F.last[0].style.marginTop = lastMargin + 'px';
+      insertAtPos(null, el);
+      F.ops.push({k: 'b', g: 1e9, s: sp[0].length ? sp[0] : pre, c: -1});
+      F.last = null;
+      F.carry = sp[0].length && sp[1].length ? {segs: sp[1], col: col + 1} : null;
+      if (!F.carry) fnFinish();
+      return;
+    }
+    var te = textEnd(base, cstep), lim = te && te[0] === col ? Math.max(F.maxh, ch - te[1] - F.pm - 4) : F.maxh;
+    sp = fnSplit(pre.concat(segsOf(group)), lim); var cut = ch - fnMeasure(sp[0]) - F.pm, popTop = 1e9;
     while (group.length > 1 && group[group.length - 1].getBoundingClientRect().bottom - base.top > cut) {
       popTop = group.pop().getBoundingClientRect().top - base.top;
-      h = fnMeasure(group); cut = ch - h - F.pm;
+      sp = fnSplit(pre.concat(segsOf(group)), lim); cut = ch - fnMeasure(sp[0]) - F.pm;
     }
-    var first = group[0].getBoundingClientRect(), pos, el, g;
-    var moveRef = first.bottom - base.top > cut;  /* the reference itself does not fit: move it on */
-    pos = wordStart(posAt(col, moveRef ? first.top - base.top + 2 : Math.min(cut, popTop + 2), cstep));
-    if (!moveRef && pos) {          /* only references that stay above the cut go into this box */
+    var first = group.length ? group[0].getBoundingClientRect() : null, pos, g, y = Math.min(cut, popTop + 2);
+    var moveRef = false;
+    if (first && first.bottom - base.top > cut) {   /* the reference itself does not fit: move it on */
+      y = first.top - base.top + 2;
+      if (carry) { group = []; sp = fnSplit(pre, Math.min(lim, ch - y - F.pm)); } /* the carried text still goes here */
+      else moveRef = true;
+    }
+    pos = wordStart(posAt(col, y, cstep));
+    if (!moveRef && group.length && pos) {      /* only references that stay above the cut go into this box */
+      j = group.length;
       while (group.length && !precedes(group[group.length - 1], pos)) group.pop();
-      if (!group.length) moveRef = true;
-      else h = fnMeasure(group);
+      if (!group.length && !carry) moveRef = true;
+      else if (group.length !== j) sp = fnSplit(pre.concat(segsOf(group)), lim);
     }
+    if (!sp[0].length) moveRef = true;      /* no room at all */
     /* writes */
     if (lastMargin) F.last[0].style.marginTop = lastMargin + 'px';
     if (moveRef) {
       el = document.createElement('div'); el.className = 'fnbr';
       g = insertAtPos(pos, el);
       if (g >= 0) F.ops.push({k: 'r', g: g});
-      if (g < 0 || F.guard > 300) F.i += group.length;
+      if (g < 0 || F.guard > 900) { F.i += group.length; F.carry = null; }
+      else if (carry) F.carry = {segs: pre, col: col + 1};
       F.last = null;
     } else {
-      var big = h >= F.maxh;
-      el = noteBox(group);
-      if (big) el.style.maxHeight = F.maxh + 'px';
+      el = noteBox(sp[0]);
       g = insertAtPos(pos, el);
-      if (g >= 0) { F.ops.push({k: 'b', g: g, f: i, n: group.length, c: col, m: big ? 1 : 0}); F.last = [el, col]; }
+      if (g >= 0) { F.ops.push({k: 'b', g: g, s: sp[0], c: col}); F.last = [el, col]; }
       else F.last = null;
       F.i += group.length;
+      F.carry = sp[1].length ? {segs: sp[1], col: col + 1} : null;
     }
-    if (F.i >= refs.length) fnFinish();
+    if (F.i >= refs.length && !F.carry) fnFinish();
   }
   function fnEnsure(col) { while (FN && fnFinalCol() < col) fnStep(); }
   function countPages() { pages = Math.max(1, Math.round((tx.scrollWidth + GAP) / step)); }

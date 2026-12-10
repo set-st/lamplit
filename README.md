@@ -33,7 +33,7 @@ Everything runs with one command via Docker Compose on a home Linux server.
 - live appearance settings: 6 fonts, font size, line spacing, margins, indents, alignment, hyphenation,
   columns, 7 colour themes + custom colours, separate day and night themes with a schedule,
   screen dimming by swiping along the left edge;
-- footnotes: pop-up layer on tap, notes at the bottom of the page, or a plain link to the notes section;
+- footnotes: pop-up layer on tap, notes at the bottom of the page (a long note continues on the next page, as in a printed book), or a plain link to the notes section;
 - bookmarks and quotes (text selection), quote highlighting;
 - reading position, bookmarks and quotes are stored on the server (per profile) and shared between devices;
 - the battery level next to the clock (in the Android app; in Chrome-based browsers too);

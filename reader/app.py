@@ -704,7 +704,7 @@ def mark_notes(body, info, chap_path, bid, book_path):
             return m.group(0)
         n = str(len(notes))
         text = ' '.join(paras)
-        notes[n] = dict(l=label.strip().strip('[]') or '*', p=paras if len(text) <= 1200 else [text[:1200] + '…'])
+        notes[n] = dict(l=label.strip().strip('[]') or '*', p=paras if len(text) <= 8000 else [text[:8000] + '…'])
         return '<a class="fn" data-n="%s"%s href="%s"%s>%s</a>' % (n, m.group(1), m.group(2), m.group(3), inner)
 
     body = re.sub(r'<a\b([^>]*?)\shref="([^"]*)"([^>]*)>(.*?)</a>', sub, body, flags=re.S | re.I)
