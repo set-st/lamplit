@@ -189,6 +189,19 @@ def ffmpeg_mp3(st, kbps=192):
 # ---------------------------------------------------------------- what plays now (the ICY title)
 _now = {}
 _info = {}
+_hist = {}                                         # station → [(when, title)], newest first, while the app runs
+
+
+def _hdr(h, k):
+    """A header as the station meant it: http.client reads them as Latin-1, most stations send UTF-8."""
+    v = (h.get(k) or '').strip()
+    try:
+        return v.encode('latin-1').decode('utf-8')
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return v
+
+
+_JUNK = ('default genre', 'description', 'radio name', 'unspecified', 'n/a')
 
 
 def stream_info(st, h):
@@ -201,8 +214,10 @@ def stream_info(st, h):
     num = lambda *v: next((int(x) for x in v if x and str(x).split(',')[0].isdigit()), 0)
     return {'codec': codec, 'kbps': num((h.get('icy-br') or '').split(',')[0], ai.get('ice-bitrate'), ai.get('bitrate'), st['bitrate']),
             'hz': num(h.get('icy-sr'), h.get('icy-samplerate'), ai.get('ice-samplerate'), ai.get('samplerate')),
-            'ch': num(ai.get('ice-channels'), ai.get('channels')), 'genre': (h.get('icy-genre') or '').strip()[:60],
-            'desc': (h.get('icy-description') or '').strip()[:120]}
+            'ch': num(ai.get('ice-channels'), ai.get('channels')),
+            'genre': '' if _hdr(h, 'icy-genre').lower() in _JUNK else _hdr(h, 'icy-genre')[:60],
+            'desc': '' if _hdr(h, 'icy-description').lower() in _JUNK else _hdr(h, 'icy-description')[:120],
+            'name': _hdr(h, 'icy-name')}
 
 
 def now(i):
@@ -232,5 +247,21 @@ def now(i):
                         title = m.group(1).strip() if m else ''
         except Exception:
             title = c[1] if c else ''
+    if title and st and title.lower() in (st['name'].lower(), (_info.get(i) or {}).get('name', '').lower()):
+        title = ''                                   # some stations put just their own name there
     _now[i] = (time.time(), title)
+    h = _hist.setdefault(i, [])
+    if title and (not h or h[0][1] != title):
+        h.insert(0, (time.time(), title))
+        del h[20:]
     return title
+
+
+def split(title):
+    """'Artist - Song' → (artist, song); otherwise ('', title)."""
+    for sep in (' - ', ' – ', ' — '):
+        if sep in title:
+            a, b = title.split(sep, 1)
+            if a.strip() and b.strip():
+                return a.strip(), b.strip()
+    return '', title

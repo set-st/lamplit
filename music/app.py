@@ -619,6 +619,18 @@ def suggest(qv):
     return out
 
 
+def radio_now(s, i):
+    """What a station plays now, split into artist and song, the artist / the song when the library has them, and the
+    titles heard before."""
+    title = radio.now(i)
+    a, song = radio.split(title)
+    ar = lib.q1('SELECT id FROM artists WHERE fold(name)=fold(?) LIMIT 1', (a,)) if a else None
+    tr = lib.q1('SELECT id, album_id FROM tracks WHERE fold(artist)=fold(?) AND fold(title)=fold(?) LIMIT 1', (a, song)) if a else None
+    hist = [{'t': t, 'ago': ago(s, ts)} for ts, t in radio._hist.get(i, []) if t != title]
+    return {'title': title, 'artist': a, 'song': song, 'ar': ar[0] if ar else '', 'tr': tr[0] if tr else '',
+            'al': tr[1] if tr else '', 'info': radio._info.get(i, {}), 'hist': hist}
+
+
 def ago(s, ts):
     """'5 min ago' in the interface language."""
     d = max(0, time.time() - ts)
@@ -880,7 +892,7 @@ class H(BaseHTTPRequestHandler):
         if p == 'api/radio/now':
             i = qs.get('id', '')
             ok = radio.is_station(i)
-            self.jsn({'title': radio.now(i) if ok else '', 'info': radio._info.get(i, {}) if ok else {}})
+            self.jsn(radio_now(s, i) if ok else {'title': '', 'info': {}})
         if p == 'api/suggest':
             self.jsn(suggest(qs.get('q')))
         if p == 'api/tracks':

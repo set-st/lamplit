@@ -36,7 +36,10 @@ into playlists like songs.
 - The stream goes through the server (`/music/radio/<id>/stream`): an https page plays http stations, old Safari gets
   MP3 and AAC as they come, other codecs and HLS come as MP3 made by ffmpeg.
 - What plays now (the stream's ICY title) and what the stream is (codec, kbps, kHz, stereo, genre) show in the player,
-  asked every 15 s. A stream that drops is opened again.
+  asked every 15 s: the song big, the artist under it (a link when the library has the artist, "In the library" when
+  it has the song), the station in the info line. A station has no queue or lyrics; its side panel is "Played before",
+  the titles heard on it while it played. Some stations send no titles at all (Kiss FM, Radio ROKS, Radio NV).
+  A stream that drops is opened again.
 - On network devices (Cast, AirPlay, Squeezebox, Bluetooth) stations play as MP3 (`?fmt=mp3`); no seeking.
 
 Settings → Playback devices sets each device's quality: Google Cast gets the original file or MP3 at 320–96 kbps,

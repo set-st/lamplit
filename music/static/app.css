@@ -120,8 +120,10 @@ h2 a:after{content:" ›";color:#888}
 #npside{display:none;width:44%;margin-left:24px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 #np.side #npside{display:block}
 @media(max-width:800px){#np.side #npart{display:none}#np.side #npside{width:100%;margin:0}}
-#nplyr,#npqueue{display:none}
-#np.lyr #nplyr,#np.que #npqueue{display:block}
+#nplyr,#npqueue,#npair,#npr{display:none}
+#np.lyr #nplyr,#np.que #npqueue,#np.air #npair,#np.live #npr{display:block}
+#np.live #npq,#np.live #npl{display:none}
+#npinfo a{color:#ff9e40;margin-left:6px}
 #nplyr p{margin:0;padding:7px 0;font-size:21px;line-height:1.35;font-weight:600;color:#5f5f5f;cursor:pointer;-webkit-transition:color .25s;transition:color .25s}
 #nplyr p.past{color:#8a8a8a}
 #nplyr p.on{color:#fff}
@@ -261,3 +263,5 @@ html.sa #nphd{padding-top:28px}   /* iOS home-screen app: the status bar is draw
 #outs a.oadd{-webkit-flex:0 0 44px;flex:0 0 44px;-webkit-justify-content:center;justify-content:center;padding:9px 0;font-size:20px;color:#888}
 #outs .orow.on a.oadd{color:#ff6d00}
 #outs .ovol small{color:#aaa;font-size:12px;width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:8px;-webkit-flex-shrink:0;flex-shrink:0}
+#npair .tr{padding-left:4px;cursor:default}
+#npair .empty{color:#888}
