@@ -13,6 +13,10 @@
 #   tools/manage.sh plan               what deploy would do, as plain lines (for ./manage, the server panel)
 #   tools/manage.sh logs     svc [n]   the last n lines (default 80)
 #   tools/manage.sh apk                fetch the newest Android APK built by GitHub Actions
+#   tools/manage.sh https [status]     https: token, certificate, DNS name, renewal (README: "HTTPS (optional)")
+#   tools/manage.sh https token        save the Cloudflare API token (read from stdin / asked) into certs/cloudflare.ini
+#   tools/manage.sh https issue NAME [IP]   DNS record NAME → this server (made in Cloudflare if missing), certificate
+#   tools/manage.sh https renew        renew the certificate now if it is due, reload nginx
 set -u
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$PWD
@@ -70,7 +74,7 @@ status_box() {
 }
 
 # what the services answer through nginx (port 8080) and the VNC port
-CHECKS=("Library|http://127.0.0.1:8080/books/" "Reader|http://127.0.0.1:8080/" "Movies|http://127.0.0.1:8080/movies/api/ping"
+CHECKS=("Library|http://127.0.0.1:8080/books/" "Start page|http://127.0.0.1:8080/" "Movies|http://127.0.0.1:8080/movies/api/ping"
         "Tube|http://127.0.0.1:8080/tube/" "Music|http://127.0.0.1:8080/music/api/ping"
         "Music devices|http://127.0.0.1:8080/music/api/out/devices")
 checks_rows() {
@@ -87,15 +91,123 @@ checks_rows() {
   else
     row "$(printf '%s %-15s %s' "${R}✖${N}" "VNC panel" "${D}port ${VNC_PORT:-5900} closed${N}")"
   fi
-  local cert
-  cert=$(ls certs/letsencrypt/live/*/cert.pem 2>/dev/null | head -1)
-  if [ -n "$cert" ] && [ -r "$cert" ] && command -v openssl >/dev/null; then
-    row "$(printf '%s %-15s %s' "${G}✔${N}" "Certificate" "${D}$(basename "$(dirname "$cert")") until $(openssl x509 -enddate -noout -in "$cert" | cut -d= -f2)${N}")"
+  local name days
+  name=$(https_name)
+  if [ -n "$name" ]; then
+    days=$(https_days "$name")
+    if [ -z "$days" ]; then row "$(printf '%s %-15s %s' "${R}✖${N}" "HTTPS" "${D}$name: no answer on port $(https_port)${N}")"
+    elif [ "$days" -lt 14 ]; then row "$(printf '%s %-15s %s' "${Y}▲${N}" "HTTPS" "$name: ${Y}$days days left${N}")"
+    else row "$(printf '%s %-15s %s' "${G}✔${N}" "HTTPS" "${D}$name · $days days left${N}")"; fi
   fi
 }
 
+# ---------------------------------------------------------------- https (tools/cert.sh does the certificate itself)
+env_get() { local v; v=$(sed -n "s/^$1=//p" .env 2>/dev/null | tail -1 | tr -d '"'"'"); printf '%s' "${v:-$2}"; }
+https_port() { env_get HTTPS_PORT 443; }
+https_name() { sed -n 's#.*/live/\([^/]*\)/fullchain.pem;#\1#p' certs/tls/https.conf 2>/dev/null | head -1; }
+lan_ip() { ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p'; }
+# days until the certificate nginx serves for NAME expires (empty: no answer); curl prints "expire date:" with -v
+https_days() {
+  local d end
+  d=$(curl -skv -o /dev/null -m 8 --resolve "$1:$(https_port):127.0.0.1" "https://$1:$(https_port)/" 2>&1 |
+      sed -n 's/^\*  *expire date: //p' | head -1)
+  [ -n "$d" ] && end=$(date -d "$d" +%s 2>/dev/null) && echo $(( (end - $(date +%s)) / 86400 ))
+}
+cf_token() { sed -n 's/^[[:space:]]*dns_cloudflare_api_token[[:space:]]*=[[:space:]]*//p' certs/cloudflare.ini 2>/dev/null | tr -d '[:space:]'; }
+# the Cloudflare API: cf METHOD PATH [JSON]; the token goes in through stdin, not the command line
+cf() {
+  curl -s -m 20 -X "$1" -H @- -H 'Content-Type: application/json' ${3:+--data "$3"} \
+    "https://api.cloudflare.com/client/v4$2" <<<"Authorization: Bearer $(cf_token)"
+}
+json_first() { grep -o "\"$1\":\"[^\"]*\"" | head -1 | cut -d'"' -f4; }   # the first "key":"value" of a JSON answer
+
+https_status() {
+  local name port tok ip got days
+  name=$(https_name); port=$(https_port); ip=$(lan_ip)
+  if [ -d certs/cloudflare.ini ]; then warn "token: certs/cloudflare.ini is a folder left by docker (t replaces it)"
+  elif [ -z "$(cf_token)" ]; then warn "token: none yet (t: paste a Cloudflare API token, template “Edit zone DNS”)"
+  elif cf GET /user/tokens/verify | grep -q '"status":"active"'; then ok "token: saved and active"
+  else warn "token: saved, but Cloudflare does not confirm it (expired, wrong, or no internet)"; fi
+  if [ -z "$name" ]; then
+    say "  certificate: none yet (i: enter a name like media.example.com; this server: ${ip:-?})"
+    return 0
+  fi
+  days=$(https_days "$name")
+  if [ -z "$days" ]; then err "certificate: $name, but nothing answers on port $port"
+  elif [ "$days" -lt 14 ]; then warn "certificate: $name, $days days left (r: renew)"
+  else ok "certificate: $name, $days days left (renewed automatically 30 days before)"; fi
+  got=$(getent hosts "$name" | awk '{print $1; exit}')
+  if [ -z "$got" ]; then warn "name: $name does not resolve here (router “rebind protection”? see README)"
+  elif [ "$got" = "$ip" ]; then ok "name: $name → $got (this server)"
+  else warn "name: $name → $got, but this server is ${ip:-?}"; fi
+  if is_running certbot; then ok "renewal: the certbot service runs"
+  else warn "renewal: the certbot service is not running (COMPOSE_PROFILES=https in .env, then start all)"; fi
+  say "  open: https://$name$([ "$port" = 443 ] || echo ":$port")/"
+}
+
+https_token() {
+  local tok
+  if [ -t 0 ]; then read -r -s -p "Cloudflare API token (input hidden): " tok; echo; else read -r tok || true; fi
+  tok=$(printf '%s' "$tok" | tr -d '[:space:]')
+  [[ $tok =~ ^[A-Za-z0-9_-]{20,}$ ]] || { err "that does not look like a Cloudflare API token"; return 1; }
+  tools/cert.sh --prepare || return 1
+  ( umask 077; printf 'dns_cloudflare_api_token = %s\n' "$tok" > certs/cloudflare.ini ) || { err "cannot write certs/cloudflare.ini"; return 1; }
+  chmod 600 certs/cloudflare.ini
+  if cf GET /user/tokens/verify | grep -q '"status":"active"'; then ok "token saved, Cloudflare confirms it is active"
+  else warn "token saved, but Cloudflare does not confirm it (check it, or the internet connection)"; fi
+}
+
+https_issue() {
+  local name=${1:-} ip=${2:-$(lan_ip)} d zone rec cur got
+  name=${name,,}
+  [[ $name =~ ^([a-z0-9-]+\.)+[a-z]{2,}$ ]] || { err "usage: https issue NAME [IP], e.g. media.example.com"; return 1; }
+  [[ $ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { err "cannot tell this server's LAN address: give it, https issue $name 192.168.1.10"; return 1; }
+  [ -n "$(cf_token)" ] || { err "no Cloudflare token yet: tools/manage.sh https token (in ./manage: h, then t)"; return 1; }
+  d=$name
+  while [[ $d == *.* ]]; do
+    zone=$(cf GET "/zones?name=$d" | json_first id)
+    [ -n "$zone" ] && break
+    d=${d#*.}
+  done
+  [ -n "$zone" ] || { err "no Cloudflare zone for $name that the token may edit (is the domain in this Cloudflare account?)"; return 1; }
+  rec=$(cf GET "/zones/$zone/dns_records?type=A&name=$name")
+  cur=$(json_first content <<<"$rec")
+  if [ -z "$cur" ]; then
+    if cf POST "/zones/$zone/dns_records" "{\"type\":\"A\",\"name\":\"$name\",\"content\":\"$ip\",\"ttl\":1,\"proxied\":false}" |
+       grep -q '"success":true'; then ok "DNS: $name → $ip created in Cloudflare (DNS only)"
+    else err "DNS: could not create the record (does the token have Zone → DNS → Edit?)"; return 1; fi
+  elif [ "$cur" = "$ip" ]; then ok "DNS: $name → $ip already"
+  else warn "DNS: $name points to $cur, not to this server ($ip): left as it is, change it in Cloudflare if needed"; fi
+  grep -q '"proxied":true' <<<"$rec" && warn "DNS: the record is proxied (orange cloud): switch it to DNS only, Cloudflare cannot reach a LAN address"
+  tools/cert.sh "$name" || return 1
+  got=$(getent hosts "$name" | awk '{print $1; exit}')
+  if [ "$got" = "$ip" ]; then ok "$name resolves to $ip here"
+  else warn "$name does not resolve to $ip here yet (${got:-nothing}): wait a minute, or the router blocks it (“rebind protection”, see README)"; fi
+}
+
+https_renew() {
+  is_running certbot || $DC --profile https up -d certbot || return 1
+  $DC --profile https exec -T certbot certbot renew && $DC exec -T proxy nginx -s reload && ok "done (renews only when 30 days or less are left)"
+}
+
+do_https() {
+  local sub=${1:-status}; shift || true
+  case $sub in
+    status) https_status ;;
+    token) https_token ;;
+    issue) https_issue "$@" ;;
+    renew) https_renew ;;
+    *) err "https: status | token | issue NAME [IP] | renew"; return 1 ;;
+  esac
+}
+
 # ---------------------------------------------------------------- actions
-do_up() { if [ $# -eq 0 ]; then $DC up -d; else $DC --profile '*' up -d "$@"; fi; }
+# a fresh clone: the folders the services mount (else docker makes them root-owned) and .env from the example
+first_run() {
+  mkdir -p books export certs/tls certs/letsencrypt 2>/dev/null
+  [ -f .env ] || { cp .env.example .env && warn "created .env from .env.example: check it (HA_URL, MEDIA_SOURCES, …)"; }
+}
+do_up() { first_run; if [ $# -eq 0 ]; then $DC up -d; else $DC --profile '*' up -d "$@"; fi; }
 do_restart() { [ $# -gt 0 ] || { err "which service?"; return 1; }
   local s; for s in "$@"; do
     if [ "$s" = proxy ]; then $DC up -d --force-recreate proxy    # nginx files are mounted one by one: recreate, don't reload
@@ -202,6 +314,7 @@ menu() {
     row "${B}2${N} start all          ${B}6${N} deploy from git       ${B}0${N} quit"
     row "${B}3${N} restart…           ${B}7${N} logs…"
     row "${B}4${N} stop…              ${B}8${N} follow logs… ${D}(Ctrl+C back)${N}"
+    row "${B}h${N} https: status ${D}(set up: tools/manage.sh https token | issue NAME, or ./manage → h)${N}"
     bot
     read -r -s -n1 -p "  › " k; echo
     case $k in
@@ -214,6 +327,7 @@ menu() {
       7) mapfile -t s < <(pick); [ ${#s[@]} -gt 0 ] && { do_logs "${s[0]}" 120 | less -R +G; } ;;
       8) mapfile -t s < <(pick); [ ${#s[@]} -gt 0 ] && { trap ':' INT; $DC --profile '*' logs -f --tail 40 "${s[0]}"; trap - INT; } ;;
       9) do_apk; pause ;;
+      h|H) https_status; pause ;;
       0|q|Q) clear 2>/dev/null; exit 0 ;;
     esac
   done
@@ -236,6 +350,7 @@ case $cmd in
   plan) PLAN_ONLY=1; do_deploy ;;
   logs) do_logs "$@" ;;
   apk) do_apk ;;
-  -h|--help|help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+  https) do_https "$@" ;;
+  -h|--help|help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) err "unknown command: $cmd (see tools/manage.sh help)"; exit 1 ;;
 esac

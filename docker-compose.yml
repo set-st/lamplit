@@ -46,9 +46,12 @@ services:
       - ./export:/srv/export:ro
       - ./music-data/out:/run/music-out        # music-out's unix socket
 
-  # Renews the Let's Encrypt certificate of the https address (DNS check through Cloudflare); see tools/cert.sh
+  # Renews the Let's Encrypt certificate of the https address (DNS check through Cloudflare); see tools/cert.sh.
+  # Optional (profile "https"): tools/cert.sh adds COMPOSE_PROFILES=https to .env once it has a certificate, so
+  # a fresh machine does not start it before certs/cloudflare.ini exists.
   certbot:
     image: certbot/dns-cloudflare
+    profiles: ["https"]
     container_name: certbot
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --quiet; sleep 12h & wait $$!; done"]
@@ -135,7 +138,7 @@ services:
       - TUBE_AUTOUPDATE=${TUBE_AUTOUPDATE:-1}
     volumes:
       - ./tube:/app:ro
-      - ./shared:/shared:ro          # styles and templates shared by Movies, Music and Tube
+      - ./shared:/shared:ro          # styles and templates shared by Movies, Music, Tube and Books
       - ./tube-data:/data
 
   # Home music library: http://<server>:8080/music/
@@ -151,7 +154,7 @@ services:
       - MUSIC_ROOT=${MUSIC_ROOT:-/host/blackbox_music}   # first start only; then Settings → Library folder
     volumes:
       - ./music:/app:ro
-      - ./shared:/shared:ro          # styles and templates shared by Movies, Music and Tube
+      - ./shared:/shared:ro          # styles and templates shared by Movies, Music, Tube and Books
       - /etc/localtime:/etc/localtime:ro   # the server's time zone: statistics by local days
       - ./music-data:/data
       # the host folder in which the library folder is picked in Settings (/host inside, only read); rslave: network
@@ -202,7 +205,7 @@ services:
       - MEDIA_HWACCEL=${MEDIA_HWACCEL:-auto}
     volumes:
       - ./media:/app:ro
-      - ./shared:/shared:ro          # styles and templates shared by Movies, Music and Tube
+      - ./shared:/shared:ro          # styles and templates shared by Movies, Music, Tube and Books
       - /etc/localtime:/etc/localtime:ro   # the server's time zone: holiday looks change at local midnight
       - ./tube/vendor:/vendor:ro       # hls.js (shared with tube)
       - ./media-data:/data

@@ -198,44 +198,57 @@ Afterwards `./manage` shows what runs and restarts, rebuilds or deploys updates 
 ## HTTPS (optional)
 
 Everything works over plain `http://<server>:8080`, and old devices (an iPad on iOS 8) keep using it. https with a real
-certificate is useful for current browsers and phones; `tools/cert.sh` gets a free Let's Encrypt certificate **without
+certificate is useful for current browsers and phones; Lamplit gets a free Let's Encrypt certificate **without
 opening the server to the internet**: the certificate authority checks a DNS record, not the server, and the name points
 to the server's address in the home network.
 
 **What you need:** a domain of your own whose DNS is hosted by [Cloudflare](https://www.cloudflare.com/) (the free plan
-is enough). With another DNS provider the script needs a different certbot DNS plugin (`certbot/dns-…` image and its
-options in `tools/cert.sh` and in the `certbot` service of `docker-compose.yml`).
+is enough). With another DNS provider `tools/cert.sh` needs a different certbot DNS plugin (`certbot/dns-…` image and its
+options there and in the `certbot` service of `docker-compose.yml`), and the DNS record is made by hand.
 
-1. **A DNS record.** In Cloudflare → your domain → DNS: an `A` record, e.g. `media` → the server's LAN address
-   (`192.168.1.10`), proxy status **DNS only** (grey cloud). The name is public, the address only works at home.
-2. **An API token.** Cloudflare → My Profile → API Tokens → Create Token → template "Edit zone DNS": permission
-   Zone → DNS → Edit, Zone Resources → Include → Specific zone → your domain. Put it into a file:
-   ```sh
-   mkdir -p certs/tls certs/letsencrypt
-   echo 'dns_cloudflare_api_token = <token>' > certs/cloudflare.ini && chmod 600 certs/cloudflare.ini
-   ```
-3. **The certificate:**
-   ```sh
-   tools/cert.sh media.example.com
-   ```
-   It runs certbot once (the DNS check takes about a minute), writes `certs/tls/https.conf` for nginx, starts `proxy`
-   and `certbot` and reloads nginx. Open `https://media.example.com/` (with `:<HTTPS_PORT>` when `HTTPS_PORT` in `.env`
-   is not 443, e.g. because the port is taken on the host).
+**The easy way — the [control panel](#control-panel):** `./manage`, then `h`:
+1. **An API token.** In Cloudflare: My Profile → API Tokens → Create Token → template **"Edit zone DNS"** →
+   Zone Resources → Include → Specific zone → your domain → Create. In the panel press `t` and paste it (the input is
+   hidden); it is saved to `certs/cloudflare.ini` (`chmod 600`) and checked with Cloudflare.
+2. **The certificate.** Press `i`, type the name, e.g. `media.example.com`, and confirm. The panel:
+   - creates the DNS record `media.example.com → <this server's LAN address>` in Cloudflare, **DNS only** (an existing
+     record is left as it is, with a warning when it points elsewhere);
+   - gets the certificate through the DNS check (about a minute), writes `certs/tls/https.conf` for nginx;
+   - adds `COMPOSE_PROFILES=https` to `.env`, so the optional `certbot` service starts with `docker compose up` and
+     renews the certificate from now on.
+3. Open `https://media.example.com/` (with `:<HTTPS_PORT>` when `HTTPS_PORT` in `.env` is not 443, e.g. because the
+   port is taken on the host). The `h` window shows the token, the certificate with its days left, where the name
+   resolves and whether renewal runs; the Checks list gets an **HTTPS** line (yellow below 14 days).
+
+The same from the command line (also over ssh, without the panel):
+
+```sh
+tools/manage.sh https token            # asks for the token (hidden); or: echo "$TOKEN" | tools/manage.sh https token
+tools/manage.sh https issue media.example.com      # DNS record + certificate; a LAN address of your own: … issue NAME 192.168.1.10
+tools/manage.sh https                  # status
+tools/manage.sh https renew            # renew now if due
+```
+
+**By hand**, without the panel: make the DNS record (`A`, **DNS only**) in Cloudflare yourself, then
+
+```sh
+echo 'dns_cloudflare_api_token = <token>' > certs/cloudflare.ini && chmod 600 certs/cloudflare.ini
+tools/cert.sh media.example.com
+```
 
 **Renewal** is automatic: a certificate lives 90 days; the `certbot` service tries `certbot renew` every 12 hours
 (renews in the last 30 days) and nginx reloads itself every 12 hours. The account is registered without an email,
-so Let's Encrypt sends no expiry warnings; check with
-`docker compose exec certbot certbot certificates` (shows the expiry date).
+so Let's Encrypt sends no expiry warnings; the panel's HTTPS line shows the days left.
 
 **Pitfalls:**
-- **`docker compose up` before step 2.** The `certbot` service mounts `certs/cloudflare.ini`, so when the file does not
-  exist yet Docker creates an empty *folder* with that name, and `certs/tls` / `certs/letsencrypt` owned by root.
-  `tools/cert.sh` detects this and prints the fix (`sudo rmdir certs/cloudflare.ini`,
-  `sudo chown -R "$(id -u):$(id -g)" certs/tls`); the [quick start](#quick-start) creates the folders first.
 - **The name does not resolve at home.** Some routers and DNS filters (dnsmasq/OpenWrt "rebind protection",
-  FRITZ!Box, Pi-hole, AdGuard) refuse public names that point to a private address. Add the name (or the domain) to
-  their exceptions, or a local DNS entry `media.example.com → 192.168.1.10`. Check with `nslookup media.example.com`.
-- **The Cloudflare proxy (orange cloud)** must stay off: Cloudflare cannot reach a LAN address.
+  FRITZ!Box, Pi-hole, AdGuard) refuse public names that point to a private address; the `h` window then says
+  "does not resolve here". Add the name (or the domain) to their exceptions, or a local DNS entry
+  `media.example.com → 192.168.1.10`. Check with `nslookup media.example.com`.
+- **The Cloudflare proxy (orange cloud)** must stay off: Cloudflare cannot reach a LAN address (the panel warns).
+- **Folders owned by root.** Docker creates missing mounted folders as root (`certs/tls` when `proxy` starts before
+  them). `tools/cert.sh` puts `certs/` in order by itself, through Docker, without sudo; the [quick start](#quick-start)
+  creates the folders first anyway.
 - `certs/` is not in git (it holds the token and the keys); copy it when you move the server.
 
 ## Apps for Android and desktops
@@ -273,7 +286,7 @@ scp "Book.fb2" user@server:lamplit/books/"Author Name"/
 | Service | Port | Purpose |
 |---|---|---|
 | `proxy` | 8080, 443 | nginx: the start page, library, reader, book files, ZIP, the apps (`/apps/`, `/api/ping`); front end for all services and Browservice; https once `tools/cert.sh` has a certificate |
-| `certbot` | — | renews the Let's Encrypt certificate of the https address (DNS check through Cloudflare) |
+| `certbot` | — | optional (profile `https`, switched on by `tools/cert.sh`): renews the Let's Encrypt certificate of the https address (DNS check through Cloudflare) |
 | `reader` | (8090) | reader and library — `reader/app.py`, Python stdlib + Pillow (covers) + Jinja2; [details](docs/books.md) |
 | `fb2-converter` | — | FB2 → EPUB ([fb2converter](https://github.com/rupor-github/fb2converter)), ZIP builder |
 | `vnc-panel` | 5900 | Chromium kiosk + TigerVNC for the Home Assistant panel |
@@ -367,22 +380,24 @@ also over ssh.
 │  ○  vnc-browser     not created ·opt       ││                                                                                  │
 ╰────────────────────────────────────────────╯│                                                                                  │
 ╭ Checks ────────────────────────────────────╮│                                                                                  │
-│ ✔ Library    200 · 9 ms                    ││                                                                                  │
-│ ✔ Reader     302 · 1 ms                    ││                                                                                  │
-│ ✔ Movies     200 · 1 ms                    ││                                                                                  │
-│ ✔ Tube       302 · 1 ms                    ││                                                                                  │
-│ ✔ Music      200 · 2 ms                    ││                                                                                  │
+│ ✔ Library       200 · 9 ms                 ││                                                                                  │
+│ ✔ Start page    302 · 1 ms                 ││                                                                                  │
+│ ✔ Movies        200 · 1 ms                 ││                                                                                  │
+│ ✔ Tube          302 · 1 ms                 ││                                                                                  │
+│ ✔ Music         200 · 2 ms                 ││                                                                                  │
 │ ✔ Music devices 200 · 4 ms                 ││                                                                                  │
-│ ✔ VNC panel  port 5900                     ││                                                                                  │
+│ ✔ VNC panel     port 5900                  ││                                                                                  │
+│ ✔ HTTPS         87 days · media.example.com││                                                                                  │
 ╰────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────╯
- ↑↓  select   r  restart   u  start   s  stop   b  rebuild   l  logs   d  deploy   A  start all   p  APK   ?  help   q  quit
+ ↑↓  select   r  restart   u  start   s  stop   b  rebuild   l  logs   d  deploy   A  start all   p  APK   h  https   ?  help   q  quit
 ```
 
 - **left:** the services (● running, ○ not created, `·opt` for the optional ones) refreshed every 2 s, and what the
-  pages answer through nginx (Library, Reader, Movies, Tube, Music, Music devices) and the VNC port;
+  pages answer through nginx (Library, Start page, Movies, Tube, Music, Music devices), the VNC port and, once there is
+  a certificate, the days it has left (HTTPS);
 - **right:** the output of the last actions, or (`l` / Tab) the logs of the selected service, followed live;
 - **keys:** ↑↓ (or `j` / `k`) pick a service, `r` / Enter restart, `u` start, `s` stop, `b` rebuild the image, `A` start all,
-  `d` deploy from git, `p` the Android APK, PgUp/PgDn scroll, `?` / F1 all keys, `q` quit. Stop, rebuild and deploy ask
+  `d` deploy from git, `p` the Android APK, `h` https ([token and certificate](#https-optional)), PgUp/PgDn scroll, `?` / F1 all keys, `q` quit. Stop, rebuild and deploy ask
   first; deploy shows the new commits and the plan in a window before anything happens.
 
 Every action runs `tools/manage.sh`, the same panel in bash (also with a menu: run it without arguments) and the
@@ -400,7 +415,8 @@ command-line twin for scripts and cron:
 ```sh
 tools/manage.sh status                 # services and checks, once
 tools/manage.sh check                  # page checks only
-tools/manage.sh up                     # start all default services (or: up music music-out)
+tools/manage.sh up                     # start all default services (or: up music music-out); on a fresh clone it
+                                       # also creates books/, export/, certs/ and .env (from .env.example)
 tools/manage.sh restart media tube
 tools/manage.sh rebuild media
 tools/manage.sh stop vnc-browser
@@ -408,6 +424,7 @@ tools/manage.sh deploy -y              # pull and apply without asking
 tools/manage.sh plan                   # what deploy would do (plain lines; ./manage shows it)
 tools/manage.sh logs media 200
 tools/manage.sh apk                    # fetch the newest Android APK (needs gh)
+tools/manage.sh https                  # https: status | token | issue NAME [IP] | renew (see HTTPS)
 ```
 
 Changing the panel: edit `tui/src/main.rs` and push; the "Server panel" workflow builds the binary and commits

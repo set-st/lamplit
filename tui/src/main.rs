@@ -1,5 +1,5 @@
 //! Server panel: the services of docker-compose.yml with their state, what the pages answer, the logs of a service,
-//! and the actions of tools/manage.sh (start, restart, stop, rebuild, deploy from git, the Android APK).
+//! and the actions of tools/manage.sh (start, restart, stop, rebuild, deploy from git, the Android APK, https).
 //! The binary lives in the repository root (`./manage`, built by GitHub Actions from `tui/`); it finds the project
 //! next to itself. Everything it changes goes through tools/manage.sh, so the command line and the panel do the same.
 
@@ -100,7 +100,7 @@ fn http(path: &str) -> Option<(u16, u128)> {
 }
 
 fn checks() -> Vec<Check> {
-    let mut out: Vec<Check> = [("Library", "/books/"), ("Reader", "/"), ("Movies", "/movies/api/ping"), ("Tube", "/tube/"),
+    let mut out: Vec<Check> = [("Library", "/books/"), ("Start page", "/"), ("Movies", "/movies/api/ping"), ("Tube", "/tube/"),
         ("Music", "/music/api/ping"), ("Music devices", "/music/api/out/devices")]
         .iter()
         .map(|(name, path)| match http(path) {
@@ -116,7 +116,39 @@ fn checks() -> Vec<Check> {
         .map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok())
         .unwrap_or(false);
     out.push(Check { name: "VNC panel".into(), ok: vnc, detail: format!("port {}", port) });
+    if let Some(c) = https_check() {
+        out.push(c);
+    }
     out
+}
+
+/// The certificate check (tools/manage.sh https status, its "certificate:" line), every 10 minutes; None without https.
+fn https_check() -> Option<Check> {
+    static CACHE: Mutex<Option<(Instant, Option<Check>)>> = Mutex::new(None);
+    let root = root();
+    if !root.join("certs/tls/https.conf").exists() {
+        return None;
+    }
+    let mut c = CACHE.lock().unwrap();
+    if let Some((t, v)) = c.as_ref() {
+        if t.elapsed() < Duration::from_secs(600) {
+            return v.clone();
+        }
+    }
+    let out = run(&root, "bash", &["tools/manage.sh", "https", "status"]);
+    let v = out.lines().find(|l| l.contains("certificate:")).map(|l| {
+        let ok = l.starts_with('✔');
+        let detail = l.split_once("certificate:").map(|(_, d)| d).unwrap_or("").trim();
+        let detail = detail.split(" (").next().unwrap_or(detail);
+        // "NAME, 87 days left" → "87 days · NAME" (the column is narrow); other lines as they are
+        let detail = match detail.split_once(", ") {
+            Some((name, rest)) if rest.ends_with(" days left") => format!("{} · {}", rest.trim_end_matches(" left"), name),
+            _ => detail.replace(", ", " · "),
+        };
+        Check { name: "HTTPS".into(), ok, detail }
+    });
+    *c = Some((Instant::now(), v.clone()));
+    v
 }
 
 // ---------------------------------------------------------------- background work
@@ -127,10 +159,12 @@ enum Msg {
     Done(String, bool),
     Log(String, String),
     Plan(Vec<String>),
+    Https(Vec<String>),
 }
 
-/// Run a command, its output (stdout and stderr) line by line into the output pane.
-fn spawn_action(root: PathBuf, title: String, args: Vec<String>, tx: Sender<Msg>) {
+/// Run a command, its output (stdout and stderr) line by line into the output pane; `input` goes to its stdin
+/// (the https token, so that it is not on the command line).
+fn spawn_action(root: PathBuf, title: String, args: Vec<String>, input: Option<String>, tx: Sender<Msg>) {
     thread::spawn(move || {
         let _ = tx.send(Msg::Out(format!("$ tools/manage.sh {}", args.join(" "))));
         let child = Command::new("bash")
@@ -139,11 +173,14 @@ fn spawn_action(root: PathBuf, title: String, args: Vec<String>, tx: Sender<Msg>
             .arg("manage")
             .args(&args)
             .current_dir(&root)
-            .stdin(Stdio::null())
+            .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .spawn();
         let ok = match child {
             Ok(mut c) => {
+                if let (Some(mut i), Some(text)) = (c.stdin.take(), input) {
+                    let _ = writeln!(i, "{}", text);
+                }
                 if let Some(out) = c.stdout.take() {
                     for line in BufReader::new(out).lines().map_while(Result::ok) {
                         let _ = tx.send(Msg::Out(strip_ansi(&line)));
@@ -192,6 +229,14 @@ enum Popup {
     None,
     Help,
     Confirm { title: String, lines: Vec<String>, args: Vec<String> },
+    Https { lines: Vec<String> },
+    Input { what: Ask, value: String },
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Ask {
+    Token,
+    Name,
 }
 
 struct App {
@@ -225,6 +270,10 @@ impl App {
     }
 
     fn action(&mut self, title: &str, args: &[&str]) {
+        self.action_with(title, args, None);
+    }
+
+    fn action_with(&mut self, title: &str, args: &[&str], input: Option<String>) {
         if let Some((b, _)) = &self.busy {
             self.note = format!("busy: {}", b);
             return;
@@ -233,7 +282,7 @@ impl App {
         self.back = 0;
         self.push_out(String::new());
         self.busy = Some((title.to_string(), Instant::now()));
-        spawn_action(self.root.clone(), title.to_string(), args.iter().map(|s| s.to_string()).collect(), self.tx.clone());
+        spawn_action(self.root.clone(), title.to_string(), args.iter().map(|s| s.to_string()).collect(), input, self.tx.clone());
     }
 
     /// Follow the logs of the selected service (docker compose logs -f) in the logs pane.
@@ -332,7 +381,29 @@ impl App {
                 }
                 self.popup = Popup::Confirm { title: "Deploy from git".into(), lines: body, args: vec!["-y".into(), "deploy".into()] };
             }
+            Msg::Https(lines) => {
+                if let Popup::Https { .. } = self.popup {
+                    self.popup = Popup::Https { lines };
+                }
+            }
         }
+    }
+
+    /// The https window: what tools/manage.sh https status says, then t / i / r.
+    fn open_https(&mut self) {
+        self.popup = Popup::Https { lines: vec!["checking…".into()] };
+        let (root, tx) = (self.root.clone(), self.tx.clone());
+        thread::spawn(move || {
+            let out = run(&root, "bash", &["tools/manage.sh", "https", "status"]);
+            let _ = tx.send(Msg::Https(out.lines().map(strip_ansi).collect()));
+        });
+    }
+
+    fn https_name(&self) -> String {
+        std::fs::read_to_string(self.root.join("certs/tls/https.conf"))
+            .ok()
+            .and_then(|c| c.split("/live/").nth(1).and_then(|r| r.split('/').next()).map(String::from))
+            .unwrap_or_default()
     }
 
     fn ask_plan(&mut self) {
@@ -353,6 +424,54 @@ impl App {
 
     /// One key; false when the panel should close.
     fn key(&mut self, code: KeyCode, mods: KeyModifiers) -> bool {
+        if let Popup::Input { what, value } = &mut self.popup {
+            let what = *what;
+            match code {
+                KeyCode::Esc => self.popup = Popup::None,
+                KeyCode::Backspace => {
+                    value.pop();
+                }
+                KeyCode::Char('u') if mods.contains(KeyModifiers::CONTROL) => value.clear(),
+                KeyCode::Char(c) if !c.is_whitespace() && value.chars().count() < 200 => value.push(c),
+                KeyCode::Enter => {
+                    let v = value.trim().to_string();
+                    if v.is_empty() {
+                        return true;
+                    }
+                    self.popup = Popup::None;
+                    if what == Ask::Token {
+                        self.action_with("https token", &["https", "token"], Some(v));
+                    } else {
+                        let v = v.to_lowercase();
+                        let lines = vec![
+                            format!("Get a certificate for {}?", v),
+                            String::new(),
+                            format!("  1. Cloudflare DNS: an A record {} → this server (DNS only),", v),
+                            "     made only when there is none; an existing one is left as it is.".into(),
+                            "  2. Let's Encrypt certificate through a DNS check (about a minute).".into(),
+                            "  3. nginx gets https; COMPOSE_PROFILES=https in .env, so the".into(),
+                            "     certbot service starts and renews it from now on.".into(),
+                        ];
+                        self.popup = Popup::Confirm { title: "HTTPS".into(), lines, args: vec!["https".into(), "issue".into(), v] };
+                    }
+                }
+                _ => {}
+            }
+            return true;
+        }
+        if let Popup::Https { .. } = &self.popup {
+            match code {
+                KeyCode::Char('t') => self.popup = Popup::Input { what: Ask::Token, value: String::new() },
+                KeyCode::Char('i') => self.popup = Popup::Input { what: Ask::Name, value: self.https_name() },
+                KeyCode::Char('r') => {
+                    self.popup = Popup::None;
+                    self.action("https renew", &["https", "renew"]);
+                }
+                KeyCode::Char('g') => self.open_https(),
+                _ => self.popup = Popup::None,
+            }
+            return true;
+        }
         if let Popup::Confirm { args, title, .. } = &self.popup {
             match code {
                 KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
@@ -397,6 +516,7 @@ impl App {
             KeyCode::Char('A') => self.action("start all", &["up"]),
             KeyCode::Char('d') => self.ask_plan(),
             KeyCode::Char('p') => self.action("Android APK", &["apk"]),
+            KeyCode::Char('h') => self.open_https(),
             KeyCode::Char('l') | KeyCode::Tab => {
                 if self.pane == Pane::Logs {
                     self.stop_follow();
@@ -481,9 +601,12 @@ fn draw(f: &mut Frame, app: &mut App) {
         .checks
         .iter()
         .map(|c| {
+            let soon = c.name == "HTTPS"
+                && c.detail.split_whitespace().next().and_then(|d| d.parse::<i64>().ok()).map_or(false, |d| d < 14);
+            let (mark, col) = if soon { (" ▲ ", Color::Yellow) } else if c.ok { (" ✔ ", Color::Green) } else { (" ✖ ", Color::Red) };
             Line::from(vec![
-                Span::styled(if c.ok { " ✔ " } else { " ✖ " }, Style::new().fg(if c.ok { Color::Green } else { Color::Red })),
-                Span::styled(format!("{:<11}", c.name), Style::new().fg(Color::White)),
+                Span::styled(mark, Style::new().fg(col)),
+                Span::styled(format!("{:<14}", c.name), Style::new().fg(Color::White)),
                 Span::styled(c.detail.clone(), Style::new().fg(Color::DarkGray)),
             ])
         })
@@ -535,7 +658,7 @@ fn draw(f: &mut Frame, app: &mut App) {
     };
     let mut keys = Vec::new();
     for (a, b) in [("↑↓", "select"), ("r", "restart"), ("u", "start"), ("s", "stop"), ("b", "rebuild"), ("l", "logs"), ("d", "deploy"),
-                   ("A", "start all"), ("p", "APK"), ("?", "help"), ("q", "quit")] {
+                   ("A", "start all"), ("p", "APK"), ("h", "https"), ("?", "help"), ("q", "quit")] {
         keys.extend(k(a, b));
     }
     f.render_widget(Paragraph::new(Line::from(keys)), foot);
@@ -552,16 +675,38 @@ fn draw(f: &mut Frame, app: &mut App) {
                 "A             start all default services",
                 "d             deploy from git: new commits and a plan, then pull and apply (asks)",
                 "p             fetch the newest Android APK (GitHub CLI)",
+                "h             https: token, certificate, DNS name (t token, i issue, r renew, g refresh)",
                 "l / Tab       follow the logs of the selected service / back to the output",
                 "PgUp PgDn     scroll the pane      Home End   to the start / the end",
                 "q / Esc       quit",
                 "",
                 "Every action runs tools/manage.sh, so the same works from the command line:",
-                "tools/manage.sh status | restart svc | rebuild svc | deploy -y | logs svc",
+                "tools/manage.sh status | restart svc | rebuild svc | deploy -y | logs svc | https",
             ];
             popup(f, "Keys", text.into_iter().map(String::from).collect(), Color::Cyan, "any key closes");
         }
         Popup::Confirm { title, lines, .. } => popup(f, title, lines.clone(), Color::Yellow, "y / Enter: yes   any other key: no"),
+        Popup::Https { lines } => {
+            let mut body = lines.clone();
+            body.push(String::new());
+            body.push("t  save a Cloudflare API token (template “Edit zone DNS”)".into());
+            body.push("i  get a certificate for a name (makes the DNS record)".into());
+            body.push("r  renew now if due        g  check again".into());
+            body.push(String::new());
+            body.push("Step by step: README.md, “HTTPS (optional)”.".into());
+            popup(f, "HTTPS", body, Color::Cyan, "t / i / r / g   any other key closes");
+        }
+        Popup::Input { what, value } => {
+            let (title, prompt, shown) = match what {
+                Ask::Token => (
+                    "Cloudflare API token",
+                    "Paste the token (Cloudflare → My Profile → API Tokens → “Edit zone DNS”):",
+                    "•".repeat(value.chars().count()),
+                ),
+                Ask::Name => ("Certificate", "The name, e.g. media.example.com (its domain must be in Cloudflare):", value.clone()),
+            };
+            popup(f, title, vec![prompt.into(), String::new(), format!("› {}▏", shown)], Color::Yellow, "Enter: go   Esc: cancel   Ctrl+U: clear");
+        }
     }
 }
 

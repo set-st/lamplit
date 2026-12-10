@@ -200,44 +200,58 @@ docker compose up -d --build proxy reader fb2-converter
 ## HTTPS (необов'язково)
 
 Усе працює через звичайний `http://<сервер>:8080`, і старі пристрої (iPad на iOS 8) користуються саме ним. https зі
-справжнім сертифікатом зручний для сучасних браузерів і телефонів; `tools/cert.sh` отримує безкоштовний сертифікат
+справжнім сертифікатом зручний для сучасних браузерів і телефонів; Lamplit отримує безкоштовний сертифікат
 Let's Encrypt **без відкриття сервера в інтернет**: центр сертифікації перевіряє запис DNS, а не сервер, а ім'я вказує на
 адресу сервера в домашній мережі.
 
 **Що потрібно:** власний домен, DNS якого обслуговує [Cloudflare](https://www.cloudflare.com/) (безкоштовного тарифу
-досить). З іншим DNS-провайдером скрипту потрібен інший DNS-плагін certbot (образ `certbot/dns-…` і його параметри в
-`tools/cert.sh` та в сервісі `certbot` у `docker-compose.yml`).
+досить). З іншим DNS-провайдером `tools/cert.sh` потрібен інший DNS-плагін certbot (образ `certbot/dns-…` і його
+параметри там і в сервісі `certbot` у `docker-compose.yml`), а запис DNS доведеться створити вручну.
 
-1. **Запис DNS.** Cloudflare → ваш домен → DNS: запис `A`, наприклад `media` → локальна адреса сервера
-   (`192.168.1.10`), proxy status **DNS only** (сіра хмарка). Ім'я публічне, а адреса працює лише вдома.
-2. **Токен API.** Cloudflare → My Profile → API Tokens → Create Token → шаблон «Edit zone DNS»: право
-   Zone → DNS → Edit, Zone Resources → Include → Specific zone → ваш домен. Покладіть його у файл:
-   ```sh
-   mkdir -p certs/tls certs/letsencrypt
-   echo 'dns_cloudflare_api_token = <токен>' > certs/cloudflare.ini && chmod 600 certs/cloudflare.ini
-   ```
-3. **Сертифікат:**
-   ```sh
-   tools/cert.sh media.example.com
-   ```
-   Скрипт один раз запускає certbot (перевірка DNS триває близько хвилини), пише `certs/tls/https.conf` для nginx,
-   запускає `proxy` і `certbot` і перечитує nginx. Відкрийте `https://media.example.com/` (з `:<HTTPS_PORT>`, якщо
-   `HTTPS_PORT` у `.env` не 443, наприклад бо порт на хості зайнятий).
+**Найпростіше — [панель керування](#панель-керування):** `./manage`, потім `h`:
+1. **Токен API.** У Cloudflare: My Profile → API Tokens → Create Token → шаблон **«Edit zone DNS»** →
+   Zone Resources → Include → Specific zone → ваш домен → Create. У панелі натисніть `t` і вставте його (введення
+   приховане); він зберігається в `certs/cloudflare.ini` (`chmod 600`) і перевіряється в Cloudflare.
+2. **Сертифікат.** Натисніть `i`, введіть ім'я, наприклад `media.example.com`, і підтвердьте. Панель:
+   - створює в Cloudflare запис DNS `media.example.com → <локальна адреса цього сервера>`, **DNS only** (наявний запис
+     лишається як є, з попередженням, якщо він вказує деінде);
+   - отримує сертифікат через перевірку DNS (близько хвилини), пише `certs/tls/https.conf` для nginx;
+   - додає `COMPOSE_PROFILES=https` у `.env`, тож необов'язковий сервіс `certbot` відтепер запускається з
+     `docker compose up` і поновлює сертифікат.
+3. Відкрийте `https://media.example.com/` (з `:<HTTPS_PORT>`, якщо `HTTPS_PORT` у `.env` не 443, наприклад бо порт на
+   хості зайнятий). Вікно `h` показує токен, сертифікат і скільки днів йому лишилося, куди вказує ім'я і чи працює
+   поновлення; у списку перевірок з'являється рядок **HTTPS** (жовтий, коли лишається менше 14 днів).
+
+Те саме з командного рядка (і через ssh, без панелі):
+
+```sh
+tools/manage.sh https token            # питає токен (приховано); або: echo "$TOKEN" | tools/manage.sh https token
+tools/manage.sh https issue media.example.com      # запис DNS + сертифікат; своя локальна адреса: … issue ІМʼЯ 192.168.1.10
+tools/manage.sh https                  # стан
+tools/manage.sh https renew            # поновити зараз, якщо час
+```
+
+**Вручну**, без панелі: створіть запис DNS (`A`, **DNS only**) у Cloudflare самі, потім
+
+```sh
+echo 'dns_cloudflare_api_token = <токен>' > certs/cloudflare.ini && chmod 600 certs/cloudflare.ini
+tools/cert.sh media.example.com
+```
 
 **Поновлення** автоматичне: сертифікат діє 90 днів; сервіс `certbot` кожні 12 годин запускає `certbot renew`
 (поновлює за 30 днів до кінця), а nginx сам перечитує його кожні 12 годин. Обліковий запис реєструється без пошти,
-тож Let's Encrypt не надсилає попереджень про закінчення; перевірити можна командою
-`docker compose exec certbot certbot certificates` (показує дату закінчення).
+тож Let's Encrypt не надсилає попереджень про закінчення; скільки днів лишилося, показує рядок HTTPS у панелі.
 
 **Підводні камені:**
-- **`docker compose up` до кроку 2.** Сервіс `certbot` монтує `certs/cloudflare.ini`, тож коли файлу ще немає, Docker
-  створює порожню *теку* з цією назвою, а `certs/tls` / `certs/letsencrypt` — від root. `tools/cert.sh` це помічає й
-  підказує виправлення (`sudo rmdir certs/cloudflare.ini`, `sudo chown -R "$(id -u):$(id -g)" certs/tls`);
-  [швидкий старт](#швидкий-старт) створює теки заздалегідь.
 - **Ім'я не знаходиться вдома.** Деякі роутери й DNS-фільтри (dnsmasq/OpenWrt «rebind protection», FRITZ!Box,
-  Pi-hole, AdGuard) відкидають публічні імена, що вказують на приватну адресу. Додайте ім'я (або домен) у їхні
-  винятки або локальний запис DNS `media.example.com → 192.168.1.10`. Перевірка: `nslookup media.example.com`.
-- **Проксі Cloudflare (помаранчева хмарка)** має лишатися вимкненим: Cloudflare не дістанеться до локальної адреси.
+  Pi-hole, AdGuard) відкидають публічні імена, що вказують на приватну адресу; вікно `h` тоді пише «does not resolve
+  here». Додайте ім'я (або домен) у їхні винятки або локальний запис DNS `media.example.com → 192.168.1.10`.
+  Перевірка: `nslookup media.example.com`.
+- **Проксі Cloudflare (помаранчева хмарка)** має лишатися вимкненим: Cloudflare не дістанеться до локальної адреси
+  (панель попереджає).
+- **Теки від root.** Docker створює відсутні змонтовані теки від root (`certs/tls`, коли `proxy` стартує раніше).
+  `tools/cert.sh` сам наводить лад у `certs/` через Docker, без sudo; [швидкий старт](#швидкий-старт) і так створює
+  теки заздалегідь.
 - `certs/` не в git (там токен і ключі); переносьте його разом із сервером.
 
 ## Додатки для Android і комп'ютерів
@@ -275,7 +289,7 @@ scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 | Сервіс | Порт | Призначення |
 |---|---|---|
 | `proxy` | 8080, 443 | nginx: стартова сторінка, бібліотека, читалка, файли книг, ZIP, додатки (`/apps/`, `/api/ping`); фронт для всіх сервісів і Browservice; https, щойно `tools/cert.sh` отримав сертифікат |
-| `certbot` | — | поновлює сертифікат Let's Encrypt https-адреси (перевірка через DNS Cloudflare) |
+| `certbot` | — | необов'язковий (профіль `https`, вмикає `tools/cert.sh`): поновлює сертифікат Let's Encrypt https-адреси (перевірка через DNS Cloudflare) |
 | `reader` | (8090) | читалка та бібліотека — `reader/app.py`, Python stdlib + Pillow (обкладинки) + Jinja2; [докладно](docs/books.uk.md) |
 | `fb2-converter` | — | FB2 → EPUB ([fb2converter](https://github.com/rupor-github/fb2converter)), збирання ZIP |
 | `vnc-panel` | 5900 | Chromium-кіоск + TigerVNC для панелі Home Assistant |
@@ -369,22 +383,24 @@ scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 │  ○  vnc-browser     not created ·opt       ││                                                                                  │
 ╰────────────────────────────────────────────╯│                                                                                  │
 ╭ Checks ────────────────────────────────────╮│                                                                                  │
-│ ✔ Library    200 · 9 ms                    ││                                                                                  │
-│ ✔ Reader     302 · 1 ms                    ││                                                                                  │
-│ ✔ Movies     200 · 1 ms                    ││                                                                                  │
-│ ✔ Tube       302 · 1 ms                    ││                                                                                  │
-│ ✔ Music      200 · 2 ms                    ││                                                                                  │
+│ ✔ Library       200 · 9 ms                 ││                                                                                  │
+│ ✔ Start page    302 · 1 ms                 ││                                                                                  │
+│ ✔ Movies        200 · 1 ms                 ││                                                                                  │
+│ ✔ Tube          302 · 1 ms                 ││                                                                                  │
+│ ✔ Music         200 · 2 ms                 ││                                                                                  │
 │ ✔ Music devices 200 · 4 ms                 ││                                                                                  │
-│ ✔ VNC panel  port 5900                     ││                                                                                  │
+│ ✔ VNC panel     port 5900                  ││                                                                                  │
+│ ✔ HTTPS         87 days · media.example.com││                                                                                  │
 ╰────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────╯
- ↑↓  select   r  restart   u  start   s  stop   b  rebuild   l  logs   d  deploy   A  start all   p  APK   ?  help   q  quit
+ ↑↓  select   r  restart   u  start   s  stop   b  rebuild   l  logs   d  deploy   A  start all   p  APK   h  https   ?  help   q  quit
 ```
 
 - **ліворуч:** сервіси (● працює, ○ не створено, `·opt` — необов'язкові), оновлюються кожні 2 с, і що відповідають
-  сторінки через nginx (Library, Reader, Movies, Tube, Music, Music devices) та порт VNC;
+  сторінки через nginx (Library, Start page, Movies, Tube, Music, Music devices), порт VNC і, коли є сертифікат,
+  скільки днів йому лишилося (HTTPS);
 - **праворуч:** вивід останніх дій або (`l` / Tab) журнали вибраного сервісу наживо;
 - **клавіші:** ↑↓ (або `j` / `k`) вибір сервісу, `r` / Enter перезапуск, `u` запуск, `s` зупинка, `b` перебудова образу, `A` запустити
-  все, `d` розгортання з git, `p` APK для Android, PgUp/PgDn прокрутка, `?` / F1 усі клавіші, `q` вихід. Зупинка,
+  все, `d` розгортання з git, `p` APK для Android, `h` https ([токен і сертифікат](#https-необовязково)), PgUp/PgDn прокрутка, `?` / F1 усі клавіші, `q` вихід. Зупинка,
   перебудова й розгортання питають; розгортання спершу показує у вікні нові коміти й план.
 
 Кожна дія запускає `tools/manage.sh` — ту саму панель на bash (теж з меню: запустіть без аргументів) і двійника для
@@ -404,7 +420,8 @@ scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 ```sh
 tools/manage.sh status                 # сервіси й перевірки, один раз
 tools/manage.sh check                  # лише перевірки сторінок
-tools/manage.sh up                     # запустити всі звичайні сервіси (або: up music music-out)
+tools/manage.sh up                     # запустити всі звичайні сервіси (або: up music music-out); на свіжому клоні
+                                       # ще створює books/, export/, certs/ і .env (з .env.example)
 tools/manage.sh restart media tube
 tools/manage.sh rebuild media
 tools/manage.sh stop vnc-browser
@@ -412,6 +429,7 @@ tools/manage.sh deploy -y              # pull і застосувати без �
 tools/manage.sh plan                   # що зробить deploy (прості рядки; їх показує ./manage)
 tools/manage.sh logs media 200
 tools/manage.sh apk                    # завантажити найновіший APK для Android (потрібен gh)
+tools/manage.sh https                  # https: status | token | issue ІМʼЯ [IP] | renew (див. HTTPS)
 ```
 
 Зміни панелі: редагуйте `tui/src/main.rs` і пуште; workflow «Server panel» збирає бінарний файл і комітить `./manage`
