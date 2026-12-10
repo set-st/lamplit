@@ -140,8 +140,8 @@
 ## Швидкий старт
 
 ```sh
-git clone https://github.com/set-st/light-book-reader.git
-cd light-book-reader
+git clone https://github.com/set-st/lamplit.git
+cd lamplit
 cp .env.example .env          # вкажіть HA_URL (потрібен лише для панелі)
 mkdir -p books
 docker compose up -d --build
@@ -166,7 +166,7 @@ docker compose up -d --build proxy reader fb2-converter
 Кладіть файли в `books/` за схемою `Автор/Назва.epub` (підтримуються `.epub`, `.pdf`, `.fb2`, `.fb2.zip`):
 
 ```sh
-scp "Книга.fb2" user@server:light-book-reader/books/"Ім'я Автора"/
+scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 ```
 
 - FB2 конвертується в EPUB поруч із вихідним файлом протягом ~5 хвилин (файл має 30 секунд не змінюватися);
@@ -245,7 +245,7 @@ scp "Книга.fb2" user@server:light-book-reader/books/"Ім'я Автора"/
 `./manage` у корені репозиторію — термінальна панель керування сервером (Rust + [Ratatui](https://ratatui.rs/)).
 Це один статичний бінарний файл, який GitHub Actions збирає з `tui/` і комітить сюди, тож він приходить разом із
 `git clone` / `git pull`; Rust на сервері не потрібен. Запускається в теці проєкту або звідки завгодно
-(`~/light-book-reader/manage`), зокрема через ssh.
+(`~/lamplit/manage`), зокрема через ssh.
 
 ```
  ▣ Server panel  server      · main@3c319d6  ✔ restart media (0 s)

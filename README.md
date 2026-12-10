@@ -139,8 +139,8 @@ The books in the screenshots are public-domain editions from [Project Gutenberg]
 ## Quick start
 
 ```sh
-git clone https://github.com/set-st/light-book-reader.git
-cd light-book-reader
+git clone https://github.com/set-st/lamplit.git
+cd lamplit
 cp .env.example .env          # set HA_URL (only needed for the panel)
 mkdir -p books
 docker compose up -d --build
@@ -165,7 +165,7 @@ Afterwards `./manage` shows what runs and restarts, rebuilds or deploys updates 
 Put files into `books/` as `Author/Title.epub` (`.epub`, `.pdf`, `.fb2`, `.fb2.zip` are supported):
 
 ```sh
-scp "Book.fb2" user@server:light-book-reader/books/"Author Name"/
+scp "Book.fb2" user@server:lamplit/books/"Author Name"/
 ```
 
 - FB2 is converted to EPUB next to the source within ~5 minutes (the file must stay unchanged for 30 seconds);
@@ -243,7 +243,7 @@ Defaults, fonts and themes are at the top of `reader/app.py` (`SPEC`, `FONTS`, `
 
 `./manage` in the repository root is a terminal control panel for the server (Rust + [Ratatui](https://ratatui.rs/)).
 It is one static binary built by GitHub Actions from `tui/` and committed here, so it comes with `git clone` /
-`git pull`; the server needs no Rust. Run it in the project folder or from anywhere (`~/light-book-reader/manage`),
+`git pull`; the server needs no Rust. Run it in the project folder or from anywhere (`~/lamplit/manage`),
 also over ssh.
 
 ```

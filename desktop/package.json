@@ -6,7 +6,7 @@
   "main": "src/main.js",
   "author": "set-st",
   "license": "MIT",
-  "homepage": "https://github.com/set-st/light-book-reader",
+  "homepage": "https://github.com/set-st/lamplit",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --linux --publish never"
