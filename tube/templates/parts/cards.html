@@ -7,7 +7,7 @@
 {% if c.type == 'channel' -%}
 <a class="card ch" href="{{ P }}channel/{{ c.id }}"><span class="av"><img src="{{ c.img }}" alt=""></span><b>{{ c.title }}</b><small>{{ c.handle or '' }}<br>{{ c.subs or '' }}</small></a>
 {%- elif c.type == 'playlist' -%}
-<div class="card"><a class="th" href="{{ c.href }}"><img src="{{ c.th }}" alt="" loading="lazy"><span class="pl">&#8801; {{ c.count or '' }}</span></a><a class="t" href="{{ c.href }}">{{ c.title }}</a><small>{{ c.ch or '' }}</small></div>
+<div class="card"><a class="th" href="{{ c.href }}">{% if c.th %}<img src="{{ c.th }}" alt="" loading="lazy">{% endif %}<span class="pl">&#8801; {{ c.count or '' }}</span></a><a class="t" href="{{ c.href }}">{{ c.title }}</a><small>{{ c.ch or '' }}</small></div>
 {%- else -%}
 <div class="card{{ ' row' if c.row }}{{ ' cur' if c.cur }}{{ ' short' if c.short }}"><a class="th" href="{{ c.href }}"><img src="{{ P }}vi/{{ c.id }}/mq" alt="" loading="lazy">
 {%- if c.live %}<span class="dur live">{{ t('live') }}</span>{% elif c.dur %}<span class="dur">{{ c.dur }}</span>{% endif %}

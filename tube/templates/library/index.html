@@ -7,7 +7,7 @@
 {{ cd.h2(t('history'), P ~ 'list/hist', t('all')) }}<div class="hrow">{% if hist %}{{ cd.cards(hist) }}{% else %}{{ cd.empty() }}{% endif %}</div>
 {% for l in lists %}{{ cd.h2(t(l.key) ~ ' (' ~ l.n ~ ')', P ~ 'list/' ~ l.key, t('all')) }}<div class="hrow">{% if l['items'] %}{{ cd.cards(l['items']) }}{% else %}{{ cd.empty('font-size:14px') }}{% endif %}</div>{% endfor %}
 {{ cd.h2(t('myl')) }}
-{% for k, name, n in mylists %}<a class="lrow" href="{{ P }}list/{{ k }}">{{ name }} <small>{{ n }}</small></a>{% endfor %}
+{% if mylists %}<div class="grid">{{ cd.cards(mylists) }}</div>{% endif %}
 <form class="set" method="post" action="{{ P }}api/newlist"><input type="text" name="name" placeholder="{{ t('name') }}"> <button class="btn">+ {{ t('newl') }}</button></form>
 {% if offline %}{{ cd.h2(t('offline_list') ~ ' (' ~ offline|length ~ ')') }}<p class="pad muted" style="padding-top:0;margin:0">{{ t('offline_help') }}</p>{{ cd.grid(offline) }}{% endif %}
 {{ cd.h2(t('saved')) }}{{ cd.grid(saved) }}

@@ -486,7 +486,10 @@ def cards(its, row=False, cur=None):
         if v['type'] == 'channel':
             c['img'] = img(v.get('thumb'))
         elif v['type'] == 'playlist':
-            c['href'] = '%splaylist?list=%s' % (P, v['id'])
+            c['href'] = v.get('href') or '%splaylist?list=%s' % (P, v['id'])
+            m = re.search(r'(\d[\d\s\u00a0.,]*)\s*(?:відео|видео|videos?)', v.get('count') or '')
+            if m:      # the playlist page's meta line ("Playlist · 89 videos · 1,329,255 views") -> 89
+                c['count'] = m.group(1).strip()
             c['th'] = img(v.get('thumb')) or (P + 'vi/%s/mq' % v['first'] if v.get('first') else '')
         else:
             c['href'] = '%swatch?v=%s' % (P, v['id']) + ('&list=' + v['list'] if v.get('list') else '')
@@ -1068,7 +1071,9 @@ def p_library(h, s, qs):
             ('FEhistory', 'history', 24, True), ('VLWL', 'wl', 24, True), ('VLLL', 'likes', 24, True),
             ('FEplaylist_aggregation', 'ytpl', 24, False))) if x]
     lists = [{'key': key, 'n': len(U()['lists'][key]['items']), 'items': cards(list_items(key)[::-1][:24])} for key in ('wl', 'likes')]
-    mylists = [(k, L['name'], len(L['items'])) for k, L in U()['lists'].items() if k not in ('wl', 'likes')]
+    mylists = [{'type': 'playlist', 'id': k, 'title': L['name'], 'count': str(len(L['items'])), 'href': P + 'list/' + k,
+                'first': L['items'][0]['id'] if L['items'] else ''}
+               for k, L in U()['lists'].items() if k not in ('wl', 'likes')]
     offl = [dict(x, id=k, type='video', rm={'a': 'offline', 'p': urllib.parse.urlencode({'v': k, 'on': 0})})
             for k, x in sorted(U()['offline'].items(), key=lambda kv: -kv[1].get('ts', 0))]
     sv = [dict(x, type='playlist', id=k) for k, x in U()['saved'].items()]
@@ -1094,7 +1099,7 @@ def p_library(h, s, qs):
                         'views': '%s · %s' % (human_size(e['size']), ', '.join(q + 'p' for q in sorted(e['q'], key=int))),
                         'rm': {'a': 'cachedel', 'p': 'v=' + urllib.parse.quote(e['id'])}})
     return page(s, T(s, 'library'), 'library/index.html', 'library', yt_secs=yt_secs, hist=cards([dict(e, type='video') for e in hist]),
-                lists=lists, mylists=mylists, offline=cards(offl), saved=cards(sv), cached=cards(its),
+                lists=lists, mylists=cards(mylists), offline=cards(offl), saved=cards(sv), cached=cards(its),
                 cache_size=human_size(sum(e['size'] for e in cl)) if cl else '')
 
 
