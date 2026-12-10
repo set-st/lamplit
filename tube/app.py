@@ -1813,10 +1813,10 @@ class H(BaseHTTPRequestHandler):
                 if e.get('len') and not e.get('dur'):
                     e['dur'] = fmt_dur(e['len'])
             return ok()
-        if p == 'api/prep':
+        if p == 'api/prep':     # the player, near the end with autoplay on: get the next video ready (static/player.js)
             vid = f.get('v', '')
             if re.match(r'^[\w-]{11}$', vid):
-                pool.submit(_safe, lambda: stream.start(vid, int(s['q'])), None)
+                pool.submit(_safe, lambda: stream.prep(vid, int(s['q'])), None)
             return ok()
         if p == 'api/sub':
             cid = f.get('cid', '')

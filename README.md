@@ -66,7 +66,7 @@ offers the apps for download.
 - no Google account needed; the server downloads the video with [yt-dlp](https://github.com/yt-dlp/yt-dlp) and remuxes it
   (no re-encoding) into HLS with H.264 + AAC, which iOS 8 plays natively with sound and hardware decoding;
   the full-length playlist is ready within seconds, so seeking works while the rest is still downloading;
-- quality 360p–1080p, playback speed, autoplay of the next video, works full-screen from the home screen;
+- quality 360p–1080p, playback speed, autoplay of the next video (prepared on the server ahead, so it starts at once), works full-screen from the home screen;
 - "Download MP4" (for phones and computers) and "Save on the server": saved videos survive the cache cleanup
   and play even after they are deleted from YouTube;
 - several local profiles without passwords ("Who is watching?"): each has its own subscriptions, history, lists,

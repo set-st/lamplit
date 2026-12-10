@@ -505,6 +505,21 @@ def start(vid, q):
         return j
 
 
+def prep(vid, q):
+    """Get the next video ready ahead (autoplay, near the end of the one playing): like start(), but only into a free
+    slot, it never stops another download. Not played within 2 minutes, it stops and is removed (Job.watchdog)."""
+    with jlock:
+        j = jobs.get((vid, q))
+        if j and j.state in ('starting', 'running', 'done'):
+            return j
+        if cached(vid, q):
+            return None
+        if len([x for x in jobs.values() if x.state in ('starting', 'running')]) >= MAX_ACTIVE:
+            return None
+        j = jobs[(vid, q)] = Job(vid, q)
+        return j
+
+
 def wait_ready(j, timeout=45):
     """Wait until playback can start: finished, or a few segments ready (then the playlist grows)."""
     t0 = time.time()

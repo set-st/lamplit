@@ -99,6 +99,11 @@ document.addEventListener('click',function(e){var a=e.target;while(a&&a.nodeName
  if(a&&a.getAttribute('data-t')!==null){e.preventDefault();var t=+a.getAttribute('data-t');
   try{v.currentTime=t}catch(x){want=t;applied=false}v.play();window.scrollTo(0,0)}},false);
 /* autoplay: next video in the same <video> element (iOS allows play() after the first user tap) */
+/* near the end, with autoplay on: the server gets the next video ready, so it starts without "Preparing video…" */
+var prepped='';
+v.addEventListener('timeupdate',function(){
+ if(D.ap!='1'||!D.next||D.live)return;var d=D.len||v.duration||0,m=/[?&]v=([\w-]{11})/.exec(D.next);
+ if(!m||m[1]==prepped||!d||!isFinite(d)||d-v.currentTime>30)return;prepped=m[1];X('POST',D.P+'api/prep',E({v:m[1]}))},false);
 var ap=document.getElementById('ap');if(ap)ap.onchange=function(){D.ap=ap.checked?'1':'0';X('POST',D.P+'api/set',E({ap:D.ap}))};
 v.addEventListener('ended',function(){save(true);X('POST',D.P+'api/pos',E({v:D.id,pos:Math.floor(D.len||v.duration||0),len:Math.floor(D.len||v.duration||0),title:D.title,ch:D.ch,cid:D.cid,dur:D.dur||'',f:1}));
  if(D.ap!='1'||!D.next)return;
