@@ -10,6 +10,9 @@ iPad mini 1 with iOS 8.4.1 and Safari 8), and in the Lamplit apps for [Android a
 Everything runs with one command via Docker Compose on a home Linux server; its start page shows the sections and
 offers the apps for download.
 
+> Lamplit is meant for a private home network only and is not made to be opened to the internet: there are no
+> passwords (see [Security](#security)).
+
 > Interface languages: Ukrainian, English and Russian — chosen automatically from the browser language
 > and switchable in the library's Settings or in the reader's Appearance settings.
 
@@ -418,8 +421,12 @@ use `--force-recreate` rather than `nginx -s reload`.
 
 ## Security
 
-There is no authentication: the services are meant for a home network. Do not expose ports 8080, 443, 5900 and
-5901 to the internet; use a VPN for remote access. Anyone on the network who connects to 5901 gets the web browser
+Lamplit is a project for a private home network; it was never meant to be published on the internet. There is no
+authentication: anyone who reaches the server can use every section, change settings and profiles, delete data and
+start downloads. Do not forward any of its ports on the router (8080, 443, 5900, 5901, 3483, 6000–6031) and do not put
+it behind a public proxy or tunnel; for access from outside use a VPN into the home network (e.g. WireGuard or
+Tailscale). The https address made by `tools/cert.sh` stays local as well: its DNS name points to the server's LAN
+address and the certificate is issued through a DNS check, so no port is opened to the internet. Anyone on the network who connects to 5901 gets the web browser
 with all sites you are logged in to.
 
 `music-out` runs on the host network (with `NET_ADMIN` and `NET_RAW` for Bluetooth) and listens on TCP and UDP 3483
