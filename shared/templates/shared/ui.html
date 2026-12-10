@@ -4,8 +4,10 @@
    text), nav ([{href, on, icon (SVG), label, title}]), me (avatar data or none), input_attrs ({name: value} for the
    search field); what the caller block gives goes between the navigation and the avatar (Movies' and Tube's activity
    button). Optional, for Tube: input_id (the search field's id), sf_extra (trusted markup inside the search form after
-   its button: Tube's suggestions box), who_title (the avatar link's tooltip). #}
+   its button: Tube's suggestions box), who_title (the avatar link's tooltip).
+   Before the avatar: the button of the other sections of the server (the same in every app). #}
 {% set SEARCH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>' %}
+{% set APPS = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/></svg>' %}
 {% set BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><path d="M15 4l-8 8 8 8"/></svg>' %}
 
 {# a setting as a drop-down that saves itself (the form is sent on change; a Save button stays for old browsers) #}
@@ -29,6 +31,9 @@
 {%- for k, v in input_attrs.items() %} {{ k }}="{{ v }}"{% endfor %}><button>{{ SEARCH|safe }}</button>{% if sf_extra %}{{ sf_extra|safe }}{% endif %}</form>
 <span id="nav">{% for n in nav %}<a href="{{ n.href }}" class="{{ 'on' if n.on else '' }}"{% if n.title %} title="{{ n.title }}"{% endif %}{% if n.id %} id="{{ n.id }}"{% endif %}><i>{{ n.icon|safe }}</i>{% if n.label %}<span>{{ n.label }}</span>{% endif %}</a>{% endfor %}</span>
 {%- if caller %}{{ caller() }}{% endif %}
+{#- the other sections of the server (a menu: /start/switch.js of nginx/home/; without scripts the start page);
+    none inside the Lamplit apps, which have their own tabs #}
+<a id="apps" href="/start/" title="Lamplit">{{ APPS|safe }}</a><script>if(window.MediaApp)document.getElementById('apps').style.display='none'</script><script src="/start/switch.js" defer></script>
 {% if me %}<a id="who" href="{{ P }}who"{% if who_title %} title="{{ who_title }}"{% endif %}>{{ avatar(me) }}</a>{% endif %}
 </div>
 {%- endmacro %}

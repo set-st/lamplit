@@ -24,10 +24,21 @@ html.sa #hd{padding-top:26px}
 #nav a span{vertical-align:middle}
 #nav a i:last-child{margin-right:0}   /* an icon without a label */
 #who{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px;line-height:0}
+/* the other sections of the server: the button before the avatar and its menu (nginx/home/switch.js) */
+#apps{display:block;-webkit-flex-shrink:0;flex-shrink:0;margin-left:6px;padding:7px;border-radius:50%;line-height:0;color:#f1f1f1}
+#apps:hover,#apps.on{background:#272727}
+#apps svg{width:20px;height:20px}
+#appsm{position:fixed;z-index:30;background:#212121;border-radius:14px;padding:10px;box-shadow:0 8px 28px rgba(0,0,0,.55);width:236px;white-space:normal;line-height:1.3}
+#appsm a{display:inline-block;vertical-align:top;width:50%;box-sizing:border-box;padding:10px 4px;text-align:center;border-radius:10px;color:#f1f1f1;text-decoration:none;font-size:13px}
+#appsm a:hover,#appsm a.on{background:#2e2e2e}
+#appsm a img{display:block;width:44px;height:44px;border-radius:11px;margin:0 auto 6px}
+#appsm a.off{opacity:.35}
+#appsm .all{display:block;width:auto;margin-top:6px;border-top:1px solid #333;border-radius:0 0 10px 10px;padding:10px 4px 6px;color:#3ea6ff}
 @media (max-width:760px){#nav a span{display:none}#nav a{padding:6px 7px}#nav a i{margin-right:0}}
 /* phones: only the logo's icon, close to the search; the first button as far from the search as the buttons are
    from each other */
-@media (max-width:480px){.logo span{display:none}.logo{padding-right:8px}.logo svg{margin-right:0}#hd{padding:6px 10px 6px 6px}#nav{margin-left:8px}#nav a{padding:6px 5px}#who{margin-left:8px}}
+@media (max-width:480px){.logo span{display:none}.logo{padding-right:8px}.logo svg{margin-right:0}#hd{padding:6px 10px 6px 6px}#nav{margin-left:8px}#nav a{padding:6px 5px}#who{margin-left:8px}#apps{margin-left:4px;padding:6px 5px}}
+@media (max-width:360px){#nav{margin-left:4px}#nav a{padding:6px 3px}#apps{margin-left:2px;padding:6px 4px}#who{margin-left:6px}}
 /* phones keep the logo's icon (which of the apps this is); the narrowest screens leave its room to the search */
 @media (max-width:360px){.logo{display:none}#bk{padding-right:4px}#sf{margin-left:2px}}
 
