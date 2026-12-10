@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- a WebView's window.MediaApp (MainActivity.Bridge), kept as the view's tag -->
+    <item name="bridge" type="id" />
+</resources>

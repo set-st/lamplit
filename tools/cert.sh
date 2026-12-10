@@ -6,12 +6,19 @@
 #   2. a DNS record NAME → the server's LAN address (A, not proxied)
 #   3. tools/cert.sh NAME          (e.g. tools/cert.sh media.example.com)
 # Step by step, with the pitfalls: README.md, section "HTTPS (optional)".
-# It gets the certificate, writes certs/tls/https.conf for nginx, adds the "https" profile to .env (so the certbot
+# It gets the certificate, writes certs/tls/https.conf for nginx (and certs/tls/https.hosts: nginx only answers to
+# known names, see nginx/default.conf), adds the "https" profile to .env (so the certbot
 # service starts with docker compose and renews the certificate) and reloads nginx; nginx reloads itself every 12 hours.
 #
 #   tools/cert.sh --prepare        only put certs/ in order (folders left by docker as root, a cloudflare.ini folder)
 set -e
 cd "$(dirname "$0")/.."
+CERTBOT_IMAGE_TAG=v5.10.0   # the same as the certbot service in docker-compose.yml
+
+# nginx refuses Host names it does not know (DNS rebinding); the https name is added to its list in certs/tls/https.hosts
+write_hosts() {
+  printf '%s 0;\n' "$1" > certs/tls/https.hosts
+}
 
 # Docker creates missing bind-mount sources as root-owned folders: certs/tls and certs/letsencrypt when proxy starts
 # before this script, certs/cloudflare.ini when certbot starts before the file exists. Fixed through docker itself
@@ -20,10 +27,15 @@ prepare() {
   mkdir -p certs 2>/dev/null || true
   if [ -d certs/cloudflare.ini ] || [ ! -w certs ] || { [ -d certs/tls ] && [ ! -w certs/tls ]; }; then
     echo "putting certs/ in order (left by docker as root)…"
-    docker run --rm --entrypoint sh -v "$PWD/certs:/c" certbot/dns-cloudflare -c \
+    docker run --rm --entrypoint sh -v "$PWD/certs:/c" certbot/dns-cloudflare:$CERTBOT_IMAGE_TAG -c \
       "rmdir /c/cloudflare.ini 2>/dev/null; mkdir -p /c/tls /c/letsencrypt; chown $(id -u):$(id -g) /c /c/tls"
   fi
   mkdir -p certs/letsencrypt certs/tls
+  # certificates made before certs/tls/https.hosts existed: the name is taken from https.conf
+  if [ -f certs/tls/https.conf ] && [ ! -f certs/tls/https.hosts ]; then
+    old=$(sed -n 's#.*/live/\([a-z0-9.-]*\)/fullchain.pem;#\1#p' certs/tls/https.conf | head -1)
+    [ -z "$old" ] || write_hosts "$old"
+  fi
 }
 
 # COMPOSE_PROFILES in .env gets "https", so "docker compose up" starts the certbot service from now on
@@ -43,6 +55,12 @@ add_profile() {
 if [ "$1" = --prepare ]; then prepare; exit 0; fi
 NAME="$1"
 [ -n "$NAME" ] || { echo "usage: $0 host.name   (or: $0 --prepare)"; exit 1; }
+# a DNS name only (letters, digits, hyphens, dots; at least two labels): it goes into nginx's configuration
+NAME=$(printf '%s' "$NAME" | tr 'A-Z' 'a-z')
+if ! printf '%s' "$NAME" | grep -Eqx '([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?' \
+   || [ ${#NAME} -gt 253 ]; then
+  echo "not a valid host name: $NAME"; exit 1
+fi
 prepare
 if [ ! -s certs/cloudflare.ini ]; then
   echo "certs/cloudflare.ini is missing or empty. Easiest: ./manage → h → t, or tools/manage.sh https token."
@@ -51,7 +69,7 @@ if [ ! -s certs/cloudflare.ini ]; then
   exit 1
 fi
 docker run --rm -v "$PWD/certs/letsencrypt:/etc/letsencrypt" -v "$PWD/certs/cloudflare.ini:/cloudflare.ini:ro" \
-  certbot/dns-cloudflare certonly --non-interactive --agree-tos --register-unsafely-without-email --keep-until-expiring \
+  certbot/dns-cloudflare:$CERTBOT_IMAGE_TAG certonly --non-interactive --agree-tos --register-unsafely-without-email --keep-until-expiring \
   --dns-cloudflare --dns-cloudflare-credentials /cloudflare.ini --dns-cloudflare-propagation-seconds 30 -d "$NAME"
 cat > certs/tls/https.conf <<CONF
 listen 8443 ssl;
@@ -61,6 +79,7 @@ ssl_certificate_key /etc/letsencrypt/live/$NAME/privkey.pem;
 ssl_protocols TLSv1.2 TLSv1.3;
 ssl_session_cache shared:tls:5m;
 CONF
+write_hosts "$NAME"
 add_profile
 docker compose up -d proxy
 # recreated so that it mounts the current certs/cloudflare.ini

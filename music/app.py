@@ -697,16 +697,39 @@ def transcoded(t):
         os.utime(out)
         return out
     with _tc_lock:
-        lk = _tc_locks.setdefault(t['id'], threading.Lock())
-    with lk:
-        if not os.path.exists(out):
-            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', lib.path_of(t['path']), '-map', '0:a:0',
-                            '-codec:a', 'libmp3lame', '-q:a', '2', '-map_metadata', '-1', out + '.tmp.mp3'],
-                           capture_output=True, timeout=600)
-            if os.path.exists(out + '.tmp.mp3'):
-                os.replace(out + '.tmp.mp3', out)
+        lk, n = _tc_locks.get(t['id'], (threading.Lock(), 0))
+        _tc_locks[t['id']] = (lk, n + 1)            # how many wait for it: the last one drops the entry
+    try:
+        with lk:
+            if not os.path.exists(out):
+                _transcode(lib.path_of(t['path']), out)
+    finally:
+        with _tc_lock:
+            lk, n = _tc_locks[t['id']]
+            if n > 1:
+                _tc_locks[t['id']] = (lk, n - 1)
+            else:
+                del _tc_locks[t['id']]
     trim_cache()
     return out if os.path.exists(out) else None
+
+
+def _transcode(src, out):
+    """ffmpeg's mp3 of src into out; only a complete one is kept (a failed or cut short one would be cached forever)."""
+    tmp = out + '.tmp.mp3'
+    try:
+        r = subprocess.run(['ffmpeg', '-y', '-nostdin', '-loglevel', 'error', '-i', src, '-map', '0:a:0', '-codec:a', 'libmp3lame',
+                            '-q:a', '2', '-map_metadata', '-1', tmp], capture_output=True, timeout=600)
+        if r.returncode == 0 and os.path.exists(tmp):
+            os.replace(tmp, out)
+            return
+        print('music: transcoding %s failed (%s): %s' % (src, r.returncode, r.stderr[-300:].decode('utf-8', 'replace').strip()))
+    except (OSError, subprocess.SubprocessError) as e:      # TimeoutExpired too (ffmpeg is killed by run)
+        print('music: transcoding %s failed: %r' % (src, e))
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
 
 
 def trim_cache(limit=2 * 1024 ** 3):
@@ -757,6 +780,12 @@ class H(BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+    def finish(self):
+        try:
+            super().finish()
+        finally:
+            lib.close()                 # this browser connection's thread ends: its database connection with it
 
     def send(self, code, body=b'', ctype='text/html; charset=utf-8', headers=None):
         body = body if isinstance(body, bytes) else body.encode()

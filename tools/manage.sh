@@ -13,6 +13,8 @@
 #   tools/manage.sh plan               what deploy would do, as plain lines (for ./manage, the server panel)
 #   tools/manage.sh logs     svc [n]   the last n lines (default 80)
 #   tools/manage.sh apk                fetch the newest Android APK built by GitHub Actions
+#   tools/manage.sh desktop            fetch the newest desktop app built by GitHub Actions
+#   tools/manage.sh test [args…]       run the Python tests (tests/) in a throwaway container (tools/test.sh)
 #   tools/manage.sh https [status]     https: token, certificate, DNS name, renewal (README: "HTTPS (optional)")
 #   tools/manage.sh https token        save the Cloudflare API token (read from stdin / asked) into certs/cloudflare.ini
 #   tools/manage.sh https issue NAME [IP]   DNS record NAME → this server (made in Cloudflare if missing), certificate
@@ -209,15 +211,21 @@ first_run() {
 }
 do_up() { first_run; if [ $# -eq 0 ]; then $DC up -d; else $DC --profile '*' up -d "$@"; fi; }
 do_restart() { [ $# -gt 0 ] || { err "which service?"; return 1; }
-  local s; for s in "$@"; do
+  local s rc=0; for s in "$@"; do
     if [ "$s" = proxy ]; then $DC up -d --force-recreate proxy    # nginx files are mounted one by one: recreate, don't reload
-    else $DC --profile '*' restart "$s"; fi
-  done; }
+    else $DC --profile '*' restart "$s"; fi || { err "restart of $s failed"; rc=1; }
+  done; return $rc; }
 do_stop() { [ $# -gt 0 ] || { err "which service?"; return 1; }; $DC --profile '*' stop "$@"; }
 do_rebuild() { [ $# -gt 0 ] || { err "which service?"; return 1; }
-  $DC --profile '*' build "$@" && $DC --profile '*' up -d --force-recreate "$@"; }
+  $DC --profile '*' build "$@" || { err "build of $* failed"; return 1; }
+  $DC --profile '*' up -d --force-recreate "$@" || { err "recreating $* failed"; return 1; }; }
 do_logs() { [ $# -gt 0 ] || { err "which service?"; return 1; }; $DC --profile '*' logs --tail "${2:-80}" "$1"; }
 do_apk() { command -v gh >/dev/null || { err "the GitHub CLI (gh) is not installed"; return 1; }; tools/fetch-android-apk.sh; }
+do_desktop() { command -v gh >/dev/null || { err "the GitHub CLI (gh) is not installed"; return 1; }; tools/fetch-desktop-app.sh; }
+do_test() { tools/test.sh "$@"; }
+
+# the keys of the deploy plan in a fixed order: sorted, vnc-browser after vnc-panel (it uses vnc-panel's image)
+plan_keys() { printf '%s\n' "$@" | sort | awk '$0 == "vnc-browser" { b = 1; next } { print } END { if (b) print "vnc-browser" }'; }
 
 # git pull, then what the changed files need: a restart for mounted code, a rebuild for a Dockerfile,
 # a recreated proxy for nginx files, "up -d" for docker-compose.yml. Optional services only when they run.
@@ -225,7 +233,7 @@ do_apk() { command -v gh >/dev/null || { err "the GitHub CLI (gh) is not install
 # "P <action> <service>" per step, "S <message>" when there is nothing to do or it cannot go on.
 PLAN_ONLY=0
 do_deploy() {
-  local up base files f svc kind
+  local up base files f svc kind failed=()
   if [ "$PLAN_ONLY" = 1 ]; then
     git fetch -q || { say "S git fetch failed"; return 1; }
     up=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || { say "S the branch has no upstream"; return 1; }
@@ -258,21 +266,24 @@ do_deploy() {
       nginx/*) plan[proxy]=recreate ;;
       docker-compose.yml) plan[_compose]=up ;;
       android/*) plan[_android]=apk ;;
+      desktop/*) plan[_desktop]=desktop ;;
       tui/*) plan[_tui]=manage ;;
+      tests/*|tools/test.sh|.github/*) ;;   # tests and CI: nothing runs from them
     esac
   done
   if [ "$PLAN_ONLY" = 1 ]; then
-    for svc in "${!plan[@]}"; do say "P ${plan[$svc]} $svc"; done
+    for svc in $(plan_keys "${!plan[@]}"); do say "P ${plan[$svc]} $svc"; done
     [ -n "$(git status --porcelain --untracked-files=no)" ] && say "S uncommitted changes in the working tree: git pull may refuse"
     return 0
   fi
   mid
   if [ ${#plan[@]} -eq 0 ]; then row "nothing to restart (docs, tools)"; fi
-  for svc in "${!plan[@]}"; do
+  for svc in $(plan_keys "${!plan[@]}"); do
     kind=${plan[$svc]}
     case $svc in
       _compose) row "${M}up -d${N}      docker-compose.yml changed: recreate what it changes" ;;
       _android) row "${Y}apk${N}        the Android app changed: GitHub Actions builds it, then “Android APK”" ;;
+      _desktop) row "${Y}desktop${N}    the desktop app changed: GitHub Actions builds it, then tools/manage.sh desktop" ;;
       _tui) row "${Y}manage${N}     the server panel changed: GitHub Actions builds ./manage, it comes with a later pull" ;;
       *) row "$(printf '%s%-10s%s %s' "$M" "$kind" "$N" "$svc")" ;;
     esac
@@ -282,16 +293,19 @@ do_deploy() {
   ask "Pull and apply?" || { say "cancelled"; return 0; }
   git pull --ff-only -q || { err "git pull failed"; return 1; }
   ok "now at $(git rev-parse --short HEAD)"
-  [ -n "${plan[_compose]:-}" ] && { $DC up -d && $DC restart proxy || return 1; }   # nginx keeps the old addresses of recreated services
-  for svc in "${!plan[@]}"; do
+  if [ -n "${plan[_compose]:-}" ]; then   # nginx keeps the old addresses of recreated services: restarted too
+    { $DC up -d && $DC restart proxy; } || { err "docker compose up -d failed"; return 1; }
+  fi
+  for svc in $(plan_keys "${!plan[@]}"); do
     case ${plan[$svc]} in
-      restart) $DC restart "$svc" ;;
-      rebuild) do_rebuild "$svc" ;;
-      recreate) $DC up -d --force-recreate "$svc" ;;
+      restart) $DC restart "$svc" || failed+=("restart $svc") ;;
+      rebuild) do_rebuild "$svc" || failed+=("rebuild $svc") ;;
+      recreate) $DC up -d --force-recreate "$svc" || failed+=("recreate $svc") ;;
     esac
   done
   sleep 3
   status_box
+  if [ ${#failed[@]} -gt 0 ]; then err "failed: ${failed[*]}"; return 1; fi
 }
 
 # ---------------------------------------------------------------- the menu
@@ -350,7 +364,9 @@ case $cmd in
   plan) PLAN_ONLY=1; do_deploy ;;
   logs) do_logs "$@" ;;
   apk) do_apk ;;
+  desktop) do_desktop ;;
+  test) do_test "$@" ;;
   https) do_https "$@" ;;
-  -h|--help|help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) err "unknown command: $cmd (see tools/manage.sh help)"; exit 1 ;;
 esac

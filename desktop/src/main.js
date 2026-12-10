@@ -13,6 +13,7 @@
  */
 'use strict';
 
+const crypto = require('crypto');
 const { app, BaseWindow, WebContentsView, ipcMain, shell, Menu, net, session, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -234,7 +235,8 @@ function makeTab(key) {
   keys(wc);
   wc.setWindowOpenHandler(({ url }) => { route(t, url, true); return { action: 'deny' }; });
   wc.on('will-navigate', (e, url) => { if (route(t, url, false)) e.preventDefault(); });
-  wc.on('will-redirect', (e, url) => { if (!sameServer(url)) { e.preventDefault(); shell.openExternal(url); } });
+  // a redirect off the server: as a link (http(s) to the browser, mailto/magnet to their apps, anything else nowhere)
+  wc.on('will-redirect', (e, url) => { if (!sameServer(url)) { e.preventDefault(); route(t, url, false); } });
   const visited = url => {
     const r = key === 'books' && /\/read\/[0-9a-f]{12}\/\d+$/.test(new URL(url).pathname);
     if (r !== t.reading) { t.reading = r; if (!r) readOut = false; layout(); }
@@ -546,9 +548,15 @@ ipcMain.handle('ui:versions', async () => {
   return out;
 });
 
+/** The server's entry for [file] in its /api/ping ({"file", "size", "sha256"}); null when it does not offer it. */
+async function offered(file) {
+  const d = JSON.parse((await ping(cfg.url)).body || '{}').desktop || {};
+  return Object.values(d.files || {}).find(f => f && f.file === file) || null;
+}
+
 let updating = false;
 ipcMain.handle('ui:update', async (e, file) => {
-  if (updating || !cfg.url || !/^desktop\/[\w.+-]+$/.test(file || '')) return { error: 'busy' };
+  if (updating || !cfg.url || !/^desktop\/[\w.+-]+$/.test(file || '') || file.includes('..')) return { error: 'busy' };
   updating = true;
   const k = kind(), sender = e.sender;
   const dest = k === 'AppImage' ? process.env.APPIMAGE
@@ -556,9 +564,17 @@ ipcMain.handle('ui:update', async (e, file) => {
   const tmp = dest + '.part';
   try {
     if (k === 'AppImage' && !dest) throw new Error('APPIMAGE is not set');
-    const r = await net.fetch(cfg.url + 'apps/' + file, { cache: 'no-store' });
+    // the size and the sha256 the server lists for the file (tools/apps-index.py); an older server lists no sha256
+    const want = await offered(file);
+    if (!want) throw new Error('the server does not offer ' + file);
+    const sha = typeof want.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(want.sha256) ? want.sha256.toLowerCase() : '';
+    if (!sha) console.warn('update: the server lists no sha256 for ' + file + ', only its size is checked');
+    const r = await net.fetch(cfg.url + 'apps/' + file, { cache: 'no-store', redirect: 'error' });
     if (r.status !== 200) throw new Error('HTTP ' + r.status);
-    const len = +r.headers.get('content-length') || 0;
+    const len = Number.isSafeInteger(want.size) && want.size > 0 ? want.size : (+r.headers.get('content-length') || 0);
+    // the AppImage replaces the running app: never with a file whose end cannot be checked
+    if (k === 'AppImage' && !sha && !len) throw new Error('the size of the download is unknown');
+    const hash = crypto.createHash('sha256');
     const fd = fs.openSync(tmp, 'w', 0o755);
     let got = 0, shown = 0;
     try {
@@ -567,11 +583,14 @@ ipcMain.handle('ui:update', async (e, file) => {
         const { done, value } = await rd.read();
         if (done) break;
         fs.writeSync(fd, value);
+        hash.update(value);
         got += value.length;
         if (len && got - shown > len / 50) { shown = got; if (!sender.isDestroyed()) sender.send('progress', Math.round(got * 100 / len) + '%'); }
       }
+      fs.fsyncSync(fd);
     } finally { fs.closeSync(fd); }
-    if (len && got !== len) throw new Error('incomplete download');
+    if (!got || (len && got !== len)) throw new Error('incomplete download');
+    if (sha && hash.digest('hex') !== sha) throw new Error('the download is damaged (sha256 mismatch)');
     fs.renameSync(tmp, dest);
     if (k === 'AppImage') {
       fs.chmodSync(dest, 0o755);

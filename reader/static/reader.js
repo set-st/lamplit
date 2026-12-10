@@ -485,9 +485,12 @@
   function showNote(a) {
     var o = NOTES[a.getAttribute('data-n')], h = '<div class="fni"><b>' + esc(o.l) + '</b>', j;
     for (j = 0; j < o.p.length; ++j) h += (j ? '<br>' : '') + esc(o.p[j]);
-    h += '</div><a class="fnlink" href="' + a.getAttribute('href') + '">' + L.open_notes + ' &#8250;</a>';
-    var l = $('fnl');
+    h += '</div>';
+    var l = $('fnl'), ln = document.createElement('a');
     l.innerHTML = h; l.scrollTop = 0;
+    ln.className = 'fnlink'; ln.setAttribute('href', a.getAttribute('href') || '#');   /* no markup built from the href */
+    ln.innerHTML = L.open_notes + ' &#8250;';
+    l.appendChild(ln);
     if (curRef) rm(curRef, 'cur');
     curRef = a; add(a, 'cur');
     add(root, 'fnopen');
@@ -559,12 +562,16 @@
   function addMark(k, text, y) {
     xhr('/read/_mark?b=' + B + '&c=' + C + '&y=' + y.toFixed(4) + '&k=' + k, 'x=' + encodeURIComponent(text),
       function (st, res) {
-        if (st === 200) { MARKS.push(JSON.parse(res)); markState(); toast(k === 'b' ? L.bm_added : L.q_saved); }
+        var m = null;
+        if (st === 200) { try { m = JSON.parse(res); } catch (e) { m = null; } }
+        if (m) { MARKS.push(m); markState(); toast(k === 'b' ? L.bm_added : L.q_saved); }
         else toast(L.save_fail);
       });
   }
   function delMark(id) {
-    xhr('/read/_mark?b=' + B + '&del=' + id);
+    xhr('/read/_mark?b=' + B + '&del=' + encodeURIComponent(id), '', function (st) {
+      if (st < 200 || st >= 300) toast(L.save_fail);
+    });
     for (var i = MARKS.length - 1; i >= 0; --i) if (MARKS[i].id === id) MARKS.splice(i, 1);
   }
   function toggleBm() {

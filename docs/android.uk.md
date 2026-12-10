@@ -135,15 +135,17 @@ MX Player тощо; посилання на інші сайти (TMDB) відк�
 GitHub Actions (`.github/workflows/android.yml`) збирає підписаний APK після кожної зміни в `android/` (або вручну:
 Actions → «Android app» → «Run workflow») і зберігає його як артефакт `movies-app` на 90 днів. Версія —
 `1.0.<номер запуску>` цього workflow (номер запуску є й `versionCode`). На сервері
-`tools/fetch-android-apk.sh` (потрібен GitHub CLI) завантажує найновіший у `apps-data/android/lamplit.apk` (а його версію —
+`tools/fetch-android-apk.sh` (потрібен GitHub CLI) завантажує найновішу успішну збірку `main` у `apps-data/android/lamplit.apk` (а його версію —
 в `apps-data/android/version`) і оновлює `apps-data/apps.json`. Звідти його пропонує стартова сторінка
 (`/apps/android/lamplit.apk`) і сервіс «Фільми» (`/movies/app.apk`, через нього оновлювався додаток до Lamplit і досі оновлюється, коли `/api/ping` сервера не
 пропонує APK; сервер,
 налаштований до появи `apps-data/`, тримає файл у `media-data/app/movies-app.apk`, і його досі читають, коли в
 `apps-data/` файлу немає).
 
+Перед встановленням оновлення додаток перевіряє завантажений APK за розміром і sha256, які `/api/ping` пропонує для нього (старіший сервер без sha256 встановлює без перевірки).
+
 Підпис бере секрети репозиторію `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-`ANDROID_KEY_PASSWORD`; без них APK отримує одноразовий debug-ключ (оновлення з іншим ключем не встановиться поверх).
+`ANDROID_KEY_PASSWORD`; без них збірка після push не проходить, і лише ручний запуск отримує одноразовий debug-ключ (оновлення з іншим ключем не встановиться поверх).
 Зберігайте резервну копію `android-signing/`: без ключа перед наступним оновленням додаток доведеться видалити.
 
 Сам додаток: Kotlin без бібліотек, Android 5.0+ (`minSdk 21`), `android.software.leanback` і сенсорний екран

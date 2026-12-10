@@ -107,6 +107,8 @@ Settings → "App" shows the installed version and the one the server offers for
 - **macOS**: the new disk image is downloaded to the Downloads folder and opened; drag Lamplit into Applications,
   replacing the old one, and start it again.
 
+Each download is checked against the size and sha256 that `/api/ping` lists for it before it is used; an older server that lists no sha256 is checked by size only.
+
 ## Settings file
 
 `~/.config/Lamplit/config.json` on Linux, `%APPDATA%\Lamplit\config.json` on Windows,
@@ -128,7 +130,7 @@ GitHub Actions (`.github/workflows/desktop.yml`) builds the app on every change 
 | `macos` | `macos-latest` | `desktop-macos` | `lamplit-<version>.dmg` (universal: Intel and Apple silicon, signed ad hoc) |
 
 On the server `tools/fetch-desktop-app.sh` (needs the GitHub CLI logged in to the repository) downloads all three of
-the newest run into `apps-data/desktop/` (only that build stays), writes its version to
+the newest successful build of `main` into `apps-data/desktop/` (only that build stays), writes its version to
 `apps-data/desktop/version` and runs `tools/apps-index.py`, which lists the files in `apps-data/apps.json`. nginx
 serves them as `/apps/desktop/…` and the list as `/api/ping`: the start page and the app's updates read it.
 

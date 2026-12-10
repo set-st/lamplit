@@ -2,7 +2,7 @@
 found by mDNS (_raop._tcp), ffmpeg decodes the track from the position into WAV, pyatv streams it (RAOP).
 Pausing stops the stream; resuming starts it again at the position. A Mac takes it only when System Settings →
 General → AirDrop & Handoff → "Allow AirPlay for" is "Anyone on the same network" (or "Everyone")."""
-import asyncio, os, time
+import asyncio, logging, os, time
 import pyatv
 from pyatv import conf
 from pyatv.storage.memory_storage import MemoryStorage
@@ -13,17 +13,23 @@ import outputs as O
 import out_cast
 
 from pyatv.support import rtsp as _rtsp
+from pyatv.exceptions import ProtocolError as _ProtocolError
 
 _info = _rtsp.RtspSession.info
 
 
 async def _safe_info(self):
     """Older receivers (AirPlay 1: Squeezelite-ESP32, shairport) answer /info with something else than a binary
-    plist and pyatv gives up; treat that as "no /info", as pyatv does when /info is not supported at all."""
+    plist and pyatv gives up; treat that as "no /info", as pyatv does when /info is not supported at all. Other
+    failures (the connection) stay failures."""
     try:
         return await _info(self)
-    except Exception:
+    except (ValueError, _ProtocolError) as e:        # plistlib's InvalidFileException is a ValueError
+        logging.getLogger(__name__).debug('airplay: /info is not a plist (%r), taken as none', e)
         return {}
+    except Exception as e:
+        logging.getLogger(__name__).debug('airplay: /info failed: %r', e)
+        raise
 _rtsp.RtspSession.info = _safe_info
 
 

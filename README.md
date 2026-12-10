@@ -261,7 +261,7 @@ tools/fetch-android-apk.sh     # Android → apps-data/android/lamplit.apk and i
 tools/fetch-desktop-app.sh     # desktop-linux, -windows, -macos → apps-data/desktop/: AppImage, pacman, deb, rpm, exe, dmg
 ```
 
-Both end with `tools/apps-index.py`, which writes `apps-data/apps.json`: the apps with their versions, files and sizes.
+Both end with `tools/apps-index.py`, which writes `apps-data/apps.json`: the apps with their versions, files, sizes and sha256 sums. The apps check a download against them before installing it. The scripts take only the newest successful build from `main`. A push build of the Android app fails without its signing secrets; only a manual run may sign with a debug key.
 nginx serves the files as `/apps/…` and the list as `/api/ping` (without any app just `{"app":"lamplit"}`); the start
 page reads it, and both apps check a server address and look for updates with it. For older versions of the Android
 app Movies also serves the APK at `/movies/app.apk` (`apps-data/android/lamplit.apk`). `./manage` → `p` runs the Android script.
@@ -297,6 +297,8 @@ scp "Book.fb2" user@server:lamplit/books/"Author Name"/
 | `music-out` | host network | music on Google Cast, AirPlay, Squeezebox (port 3483) and Bluetooth devices |
 | `browservice` | (8080) | optional image-based panel for old Safari, `panel` profile |
 
+The `reader`, `tube`, `media` and `music` services have a healthcheck (`docker compose ps` shows `healthy` or `unhealthy`).
+
 Data (not part of the repository):
 
 | Directory | Contents |
@@ -330,8 +332,9 @@ Data (not part of the repository):
 | `TUBE_CACHE_GB` | `20` | video cache of the YouTube client; the oldest videos are deleted first |
 | `TUBE_CACHE_DAYS` | `30` | cached videos not watched for this many days are deleted (`0` — only the size limit) |
 | `TUBE_AUTOUPDATE` | `1` | update yt-dlp on every start of the `tube` container |
-| `MEDIA_HOST_DIR` | `/media` | host folder in which the movie library's sources and cache folder are chosen (in its Settings) |
+| `MEDIA_HOST_DIR` | `/media` | host folder (read-only) in which the movie library's sources are chosen (in its Settings); the transcoding cache is kept in `media-data/` by default |
 | `MEDIA_SOURCES` | — | first start only: `name=/host/path,…`; more `MEDIA_*` settings in [docs/movies.md](docs/movies.md#configuration) |
+| `TMDB_API_KEY` | — | TMDB key of Movies (descriptions, posters); used when no key is saved in Movies' Settings (a saved key wins) |
 | `BOOKS_HOST_DIR` | `/media` | host folder (read-only) in which the library's books folder may be chosen (in its Settings) |
 | `MUSIC_HOST_DIR` | `/media` | host folder (read-only) in which the music library folder is chosen (in its Settings) |
 | `MUSIC_ROOT` | `/host/blackbox_music` | first start only: the music library folder inside the container (`/host/…` = inside `MUSIC_HOST_DIR`); then Settings |
@@ -397,7 +400,7 @@ also over ssh.
   a certificate, the days it has left (HTTPS);
 - **right:** the output of the last actions, or (`l` / Tab) the logs of the selected service, followed live;
 - **keys:** ↑↓ (or `j` / `k`) pick a service, `r` / Enter restart, `u` start, `s` stop, `b` rebuild the image, `A` start all,
-  `d` deploy from git, `p` the Android APK, `h` https ([token and certificate](#https-optional)), PgUp/PgDn scroll, `?` / F1 all keys, `q` quit. Stop, rebuild and deploy ask
+  `d` deploy from git, `p` the Android APK, `T` the tests, `h` https ([token and certificate](#https-optional)), PgUp/PgDn scroll, `?` / F1 all keys, `q` quit. Stop, rebuild and deploy ask
   first; deploy shows the new commits and the plan in a window before anything happens.
 
 Every action runs `tools/manage.sh`, the same panel in bash (also with a menu: run it without arguments) and the
@@ -409,7 +412,7 @@ command-line twin for scripts and cron:
 - **deploy** — `git fetch`, the new commits and a plan from the changed files: a restart for mounted code (`shared/`
   restarts `media`, `music`, `tube` and `reader`; `music/out_*` and `music/outputs.py` restart `music-out`, `music/lib.py`
   both `music` and `music-out`), a rebuild for a changed Dockerfile (`music/Dockerfile.out` rebuilds `music-out`) or `vnc/`,
-  a recreated proxy for `nginx/`, `up -d` for `docker-compose.yml`, a note for `android/` (fetch the APK once it is built) and `tui/` (the new `./manage` comes with a later pull); optional
+  a recreated proxy for `nginx/`, `up -d` for `docker-compose.yml`, a note for `android/` (fetch the APK once it is built), `desktop/` (`tools/manage.sh desktop` once it is built) and `tui/` (the new `./manage` comes with a later pull); optional
   services only when they run. Then `git pull --ff-only` (local commits not on the remote stop it), the plan, the status.
 
 ```sh
@@ -420,10 +423,12 @@ tools/manage.sh up                     # start all default services (or: up musi
 tools/manage.sh restart media tube
 tools/manage.sh rebuild media
 tools/manage.sh stop vnc-browser
-tools/manage.sh deploy -y              # pull and apply without asking
+tools/manage.sh deploy -y              # pull and apply without asking (a failed step: exit code 1)
 tools/manage.sh plan                   # what deploy would do (plain lines; ./manage shows it)
 tools/manage.sh logs media 200
 tools/manage.sh apk                    # fetch the newest Android APK (needs gh)
+tools/manage.sh desktop                # fetch the newest desktop app (needs gh)
+tools/manage.sh test [args]            # the Python tests in a container (tools/test.sh)
 tools/manage.sh https                  # https: status | token | issue NAME [IP] | renew (see HTTPS)
 ```
 
@@ -457,9 +462,14 @@ use `--force-recreate` rather than `nginx -s reload`.
   ```
 - `tools/fetch-android-apk.sh`, `tools/fetch-desktop-app.sh`, `tools/apps-index.py` — put the newest app builds into
   `apps-data/` and list them for the start page ([Apps](#apps-for-android-and-desktops)).
+- `tools/test.sh [pytest args]` — the Python tests in a throwaway container ([Development and tests](#development-and-tests)).
 - `tools/md2pdf.py` — Markdown → PDF using Chromium from the panel image (nothing to install on the server).
 - `tools/cert.sh NAME` — https with a Let's Encrypt certificate through a Cloudflare DNS check, without opening the
   server to the internet; step by step in [HTTPS (optional)](#https-optional).
+
+## Development and tests
+
+`tools/test.sh [pytest arguments]` runs the Python tests in `tests/` in a throwaway Docker container. The image (`tests/Dockerfile`) holds the packages of the four Python services (reader, music, media, tube) and pytest. Example: `tools/test.sh tests/test_reader_store.py -q`. `tools/manage.sh test` and the panel's `T` key run the same.
 
 ## Technologies
 
@@ -485,6 +495,10 @@ it behind a public proxy or tunnel; for access from outside use a VPN into the h
 Tailscale). The https address made by `tools/cert.sh` stays local as well: its DNS name points to the server's LAN
 address and the certificate is issued through a DNS check, so no port is opened to the internet. Anyone on the network who connects to 5901 gets the web browser
 with all sites you are logged in to.
+
+Web pages of other sites open in your browser get no access either: nginx answers only to the server's own names. A Host name is accepted when it is an IP address, `localhost`, a one-word name, a name ending in `.local`, `.lan`, `.home`, `.home.arpa` or `.internal`, or the https name that `tools/cert.sh` writes to `certs/tls/https.hosts` (add any other name you use there, one `name 0;` per line); any other name gets 403. Requests that change something (POST and the like) from a page of another site (its Origin or Referer) get 403 too; requests without these headers (the apps, curl, players) pass.
+
+Book files are untrusted: the reader keeps only an allowlist of HTML tags and attributes (scripts, inline SVG and MathML and unsafe links are removed) and serves other files of a book as downloads unless they are images, fonts or CSS. API keys saved in Movies' Settings are not shown again (only their last 4 characters).
 
 `music-out` runs on the host network (with `NET_ADMIN` and `NET_RAW` for Bluetooth) and listens on TCP and UDP 3483
 (Squeezebox) and UDP 6000–6031 (AirPlay timing and resend requests): allow them from the home network only, e.g.

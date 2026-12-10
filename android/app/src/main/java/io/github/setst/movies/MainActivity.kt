@@ -73,7 +73,7 @@ class MainActivity : AppCompatActivity() {
     private var musicPlaying = false
     private var navBottom = 0           // height of the system navigation bar (the tab bar is drawn over it)
     private var imeBottom = 0
-    private val restored = HashMap<String, Bundle>()    // WebView states after the activity was re-created
+    private val restored = HashMap<String, String>()    // each tab's page after the activity was re-created
 
     /** One section of the server in its own WebView (made when the tab is first opened). */
     private inner class Tab(val key: String, val icon: Int, val label: Int) {
@@ -157,7 +157,7 @@ class MainActivity : AppCompatActivity() {
         // remote debugging of the pages (chrome://inspect) only in debug builds
         WebView.setWebContentsDebuggingEnabled((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
         if (savedInstanceState != null) {
-            for (t in tabs) savedInstanceState.getBundle("web_" + t.key)?.let { restored[t.key] = it }
+            for (t in tabs) savedInstanceState.getString("url_" + t.key)?.let { restored[t.key] = it }
             tabs.firstOrNull { it.key == savedInstanceState.getString("tab") }?.let { cur = it }
             if (restored.isNotEmpty()) loadedBase = Prefs.url(this)
         } else {
@@ -179,7 +179,9 @@ class MainActivity : AppCompatActivity() {
         val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "1" }
         st.userAgentString = st.userAgentString + " MediaLibApp/" + version + (if (isTv) " (tv)" else " (phone)")
 
-        w.addJavascriptInterface(Bridge(), "MediaApp")
+        val bridge = Bridge()
+        w.setTag(R.id.bridge, bridge)
+        w.addJavascriptInterface(bridge, "MediaApp")
         w.webViewClient = Client()
         w.webChromeClient = Chrome()
         // downloads go to other apps; an APK is never installed from a page (updates: the Settings screen only)
@@ -195,7 +197,9 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("tab", cur.key)
-        for (t in tabs) t.web?.let { w -> val b = Bundle(); w.saveState(b); outState.putBundle("web_" + t.key, b) }
+        // only each tab's page (the WebViews' whole states could pass the binder's size limit:
+        // TransactionTooLargeException); it is opened again by select()
+        for (t in tabs) t.web?.url?.let { u -> if (ours(Uri.parse(u))) outState.putString("url_" + t.key, u) }
     }
 
     override fun onResume() {
@@ -229,7 +233,7 @@ class MainActivity : AppCompatActivity() {
         Thread {
             val found = Prefs.probeSections(url) ?: return@Thread       // the server does not answer: keep what was known
             runOnUiThread {
-                if (isFinishing || Prefs.url(this) != url || !Prefs.setRunning(this, found)) return@runOnUiThread
+                if (!alive() || Prefs.url(this) != url || !Prefs.setRunning(this, found)) return@runOnUiThread
                 for (t in tabs) if (!t.on) drop(t)
                 makeBar()
                 if (!cur.on) select(tabs.firstOrNull { it.on } ?: tabs[0])
@@ -245,7 +249,14 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------ tabs
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    companion object { const val SETTINGS = 100 }      // menu id of the gear (the tabs are 1…4)
+    companion object {
+        const val SETTINGS = 100      // menu id of the gear (the tabs are 1…4)
+        /** An Android package name ("org.videolan.vlc"): the only thing put into a market:// link. */
+        private val PACKAGE_NAME = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+    }
+
+    /** Not closed yet: a background thread's or a page's late call may still touch the views. */
+    private fun alive() = !isFinishing && !isDestroyed
 
     private fun makeBar() {
         val m = bar.menu
@@ -374,7 +385,7 @@ class MainActivity : AppCompatActivity() {
             home(t, url)
         } else if (first) {
             val saved = restored.remove(t.key)
-            if (saved != null) { t.web?.restoreState(saved); t.done = true } else home(t)
+            if (saved != null && ours(Uri.parse(saved))) home(t, saved) else home(t)
         } else {
             t.error?.let { showError(it.first, it.second) }
         }
@@ -391,6 +402,7 @@ class MainActivity : AppCompatActivity() {
             ui.removeCallbacks(watchdog)
             ui.postDelayed(watchdog, 30000)
         }
+        trust(w, url)              // before the page's first script can ask (onPageStarted comes a little later)
         w.loadUrl(url)
         w.requestFocus()
     }
@@ -491,22 +503,43 @@ class MainActivity : AppCompatActivity() {
             .getButton(DialogInterface.BUTTON_POSITIVE)?.requestFocus()
     }
 
+    /** A page of the configured server (its host and port)? */
+    private fun ours(uri: Uri): Boolean {
+        val scheme = uri.scheme ?: return false
+        if (scheme != "http" && scheme != "https") return false
+        val base = Uri.parse(Prefs.url(this))
+        return base.host != null && uri.host == base.host && uri.port == base.port
+    }
+
+    /** Remember whether the page [url] that [view] now shows is one of our server's (for its Bridge, which is called
+     *  on another thread and must not touch the WebView). */
+    private fun trust(view: WebView, url: String?) {
+        (view.getTag(R.id.bridge) as? Bridge)?.trusted = url != null && ours(Uri.parse(url))
+    }
+
     // ------------------------------------------------------------ the page side
+    /** window.MediaApp of one WebView. Its methods run on a binder thread and are offered to every page and frame the
+     *  WebView shows, so each acts only while the WebView's page is one of the configured server's ([trusted], set on
+     *  the UI thread when a page starts or its address changes). */
     inner class Bridge {
-        @JavascriptInterface
-        fun openSettings() { runOnUiThread { this@MainActivity.openSettings() } }
+        @Volatile var trusted = false
 
         @JavascriptInterface
-        fun isTv(): Boolean = isTv
+        fun openSettings() { if (trusted) runOnUiThread { if (alive()) this@MainActivity.openSettings() } }
+
+        @JavascriptInterface
+        fun isTv(): Boolean = trusted && isTv
 
         /** The Music page: playback started or stopped (a dot on the Music tab while it plays). */
         @JavascriptInterface
-        fun playing(on: Boolean) { runOnUiThread { musicPlaying = on; badge() } }
+        fun playing(on: Boolean) { if (trusted) runOnUiThread { if (alive()) { musicPlaying = on; badge() } } }
 
         /** TV mode: a text field starts or ends editing (OK / up, down, Back): show or hide the on-screen keyboard. */
         @JavascriptInterface
         fun keyboard(show: Boolean) {
+            if (!trusted) return
             runOnUiThread {
+                if (!alive()) return@runOnUiThread
                 val w = cur.web ?: return@runOnUiThread
                 val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
                 if (show) imm.showSoftInput(w, 0) else imm.hideSoftInputFromWindow(w.windowToken, 0)
@@ -515,11 +548,12 @@ class MainActivity : AppCompatActivity() {
 
         /** The camera cutout and the screen's corner radii for the reading page: {"cut": {l, t, r, b}, "rt", "rb"}. */
         @JavascriptInterface
-        fun screen(): String = screenJson
+        fun screen(): String = if (trusted) screenJson else "{}"
 
         /** The phone's battery for the reading page's status line: {"l": percent, "c": charging}. */
         @JavascriptInterface
         fun battery(): String {
+            if (!trusted) return "{}"
             val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return "{}"
             val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
@@ -530,7 +564,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun version(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
+        fun version(): String = if (!trusted) "" else try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
     }
 
     inner class Client : WebViewClient() {
@@ -538,8 +572,7 @@ class MainActivity : AppCompatActivity() {
             val uri = request.url
             val scheme = uri.scheme ?: ""
             if (scheme == "http" || scheme == "https") {
-                val base = Uri.parse(Prefs.url(this@MainActivity))
-                if (uri.host == base.host && uri.port == base.port) {             // our server: stay inside
+                if (ours(uri)) {             // our server: stay inside
                     // a link to another section opens in its tab (when that tab is on)
                     val to = ownerOf(uri)
                     val from = tabOf(view)
@@ -547,6 +580,7 @@ class MainActivity : AppCompatActivity() {
                         select(to, uri.toString())
                         return true
                     }
+                    if (request.isForMainFrame) trust(view, uri.toString())
                     return false
                 }
                 openOutside(uri, null)
@@ -554,9 +588,13 @@ class MainActivity : AppCompatActivity() {
             }
             if (scheme == "intent") {
                 try {
+                    // as a browser does: only what a link may ask for (no explicit component or selector, no
+                    // permission grants or other flags), and only activities that accept links
                     val it = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
-                    it.addCategory(Intent.CATEGORY_BROWSABLE)
+                    it.selector = null
                     it.component = null
+                    it.flags = it.flags and Intent.FLAG_ACTIVITY_NEW_TASK
+                    it.addCategory(Intent.CATEGORY_BROWSABLE)
                     try {
                         // "Open in a player" names no app: always ask which one (Android would reuse a remembered
                         // default player without asking); VLC names its package and opens directly
@@ -565,7 +603,7 @@ class MainActivity : AppCompatActivity() {
                         else startActivity(it)
                     } catch (e: ActivityNotFoundException) {
                         // a named player (VLC) that is not installed: its store page instead
-                        val pkg = it.`package` ?: throw e
+                        val pkg = it.`package`?.takeIf { p -> PACKAGE_NAME.matches(p) } ?: throw e
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")))
                     }
                 } catch (e: Exception) {
@@ -595,13 +633,19 @@ class MainActivity : AppCompatActivity() {
                 fail(t, request.url.toString(), "HTTP " + response.statusCode + " " + (response.reasonPhrase ?: ""))
         }
 
+        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+            trust(view, url)
+        }
+
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            trust(view, url)
             val t = tabOf(view) ?: return
             val r = t.key == "books" && isReading(url)
             if (r != t.reading) { t.reading = r; if (t === cur) readingMode() }
         }
 
         override fun onPageFinished(view: WebView, url: String) {
+            trust(view, url)
             val t = tabOf(view) ?: return
             if (t.error == null) { t.done = true; if (t === cur) ui.removeCallbacks(watchdog) }
         }
@@ -700,7 +744,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         ui.removeCallbacks(watchdog)
-        for (t in tabs) t.web?.destroy()
+        for (t in tabs) t.web?.let { w ->
+            pages.removeView(w)
+            w.destroy()
+            t.web = null
+        }
         super.onDestroy()
     }
 }
@@ -738,14 +786,15 @@ object Prefs {
         val out = HashMap<String, Boolean>()
         var answered = false
         for ((k, path) in PROBE) {
+            var c: java.net.HttpURLConnection? = null
             try {
-                val c = java.net.URL(root + path).openConnection() as java.net.HttpURLConnection
-                c.connectTimeout = 5000
-                c.readTimeout = 5000
-                out[k] = c.responseCode == 200
-                c.disconnect()
+                val conn = java.net.URL(root + path).openConnection() as java.net.HttpURLConnection
+                c = conn
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
+                out[k] = conn.responseCode == 200
                 answered = true
-            } catch (e: Exception) { out[k] = false }
+            } catch (e: Exception) { out[k] = false } finally { c?.disconnect() }
         }
         return if (answered) out else null
     }

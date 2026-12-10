@@ -1,5 +1,5 @@
 """The music library: SQLite, the scanner (tags by mutagen, folder names when tags are missing) and album covers."""
-import hashlib, json, os, re, sqlite3, subprocess, threading, time
+import hashlib, json, os, re, sqlite3, subprocess, tempfile, threading, time
 import mutagen
 
 DATA = os.environ.get('DATA', '/data')
@@ -62,6 +62,14 @@ def con():
         c.execute('PRAGMA synchronous=NORMAL')
         _db.c = c
     return c
+
+
+def close():
+    """Closes this thread's connection (the web server's threads, one per browser connection, end with it)."""
+    c = getattr(_db, 'c', None)
+    if c is not None:
+        _db.c = None
+        c.close()
 
 
 def q(sql, args=()):
@@ -321,27 +329,43 @@ def embedded_picture(fp):
 
 
 # ---------------------------------------------------------------- images (resized by ffmpeg, no Python imaging)
+# what a picture starts with -> the ffmpeg demuxer of that format only (a "picture" that is really a playlist or anything
+# else ffmpeg could open never reaches a demuxer that would read other files or URLs)
+MAGIC = ((b'\xff\xd8\xff', 'jpeg_pipe'), (b'\x89PNG\r\n\x1a\n', 'png_pipe'), (b'GIF87a', 'gif'), (b'GIF89a', 'gif'),
+         (b'BM', 'bmp_pipe'))
+
+
+def image_format(data):
+    """The ffmpeg demuxer for these bytes (JPEG, PNG, GIF, WebP, BMP), else None."""
+    if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
+        return 'webp_pipe'
+    return next((f for m, f in MAGIC if data.startswith(m)), None)
+
+
 def save_image(data, dest, size=600):
     """Write an image (bytes) as a JPEG at most size px wide (and a 240 px copy dest_s.jpg). True when done."""
-    tmp = dest + '.in'
-    try:
-        with open(tmp, 'wb') as f:
-            f.write(data)
-        for px, out in ((size, dest), (240, dest[:-4] + '_s.jpg')):
-            r = subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', tmp, '-frames:v', '1',
-                                '-vf', "scale='min(%d,iw)':-2" % px, '-q:v', '4', out + '.tmp.jpg'],
-                               capture_output=True, timeout=60)
-            if r.returncode != 0 or not os.path.exists(out + '.tmp.jpg'):
-                return False
-            os.replace(out + '.tmp.jpg', out)
-        return True
-    except Exception:
+    fmt = image_format(data or b'')
+    if not fmt:
         return False
-    finally:
+    for px, out in ((size, dest), (240, dest[:-4] + '_s.jpg')):
         try:
-            os.remove(tmp)
+            fd, tmp = tempfile.mkstemp(suffix='.tmp.jpg', dir=os.path.dirname(out))      # unique: two savers never share it
         except OSError:
-            pass
+            return False
+        os.close(fd)
+        try:
+            r = subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', fmt, '-i', 'pipe:0', '-frames:v', '1',
+                                '-vf', "scale='min(%d,iw)':-2" % px, '-q:v', '4', '-update', '1', tmp],
+                               input=data, capture_output=True, timeout=60)
+            if r.returncode != 0 or not os.path.getsize(tmp):
+                return False
+            os.replace(tmp, out)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+    return True
 
 
 def art_path(kind, i, small=False):
@@ -404,71 +428,73 @@ def album_dir(rel):
     return d
 
 
+_scan_lock = threading.Lock()
+_again = threading.Event()              # asked for while a scan ran (the folder changed in Settings): one more after it
+
+
 def scan():
-    if STATE['scanning']:
-        return
-    STATE.update(scanning=True, done=0, total=0, changed=0)
-    try:
-        _scan()
-    except Exception:
-        import traceback
-        traceback.print_exc()
-    finally:
-        STATE.update(scanning=False, last=time.time())
+    _again.set()
+    while _again.is_set() and _scan_lock.acquire(blocking=False):     # busy: the running scan sees the flag
+        try:
+            _again.clear()
+            STATE.update(scanning=True, done=0, total=0, changed=0)
+            _scan()
+        except Exception:
+            import traceback
+            traceback.print_exc()
+        finally:
+            STATE.update(scanning=False, last=time.time())
+            _scan_lock.release()
+
+
+def _walk(top, errs):
+    """Audio files under top (relative paths); folders that could not be read go to errs."""
+    files = []
+    for d, dirs, fs in os.walk(top, onerror=errs.append):
+        dirs[:] = sorted(x for x in dirs if not x.startswith('.') and x != '@eaDir')
+        for f in fs:
+            if f.lower().endswith(AUDIO) and not f.startswith('._'):
+                files.append(os.path.relpath(os.path.join(d, f), top))
+    return files
+
+
+def _changed(top, files, old, errs):
+    """The files to read again: (rel, stat, new). Every file found leaves `old` (even one stat cannot read now), so what
+    stays in `old` is gone for sure."""
+    todo = []
+    for rel in files:                        # unchanged files (same time and size) are not opened
+        o = old.pop(rel, None)
+        try:
+            st = os.stat(os.path.join(top, rel))
+        except OSError as e:
+            errs.append(e)
+            continue
+        if o and abs(o[0] - st.st_mtime) < 1 and o[1] == st.st_size:
+            continue
+        todo.append((rel, st, o is None))
+    return todo
 
 
 def _scan():
-    files = []
     ROOT = root()
     if not os.path.isdir(ROOT):
         print('music: the music folder %s is not there (not mounted?), nothing changed' % ROOT)
         STATE['err'] = 'missing'
         return
     STATE['err'] = ''
-    for d, dirs, fs in os.walk(ROOT):
-        dirs[:] = sorted(x for x in dirs if not x.startswith('.') and x != '@eaDir')
-        for f in fs:
-            if f.lower().endswith(AUDIO) and not f.startswith('._'):
-                files.append(os.path.relpath(os.path.join(d, f), ROOT))
+    errs = []
+    files = _walk(ROOT, errs)
     if not files and not os.listdir(ROOT):
         print('music: the music folder is empty or not mounted, nothing changed')
         return
     STATE['total'] = len(files)
     old = {r['path']: (r['mtime'], r['size']) for r in q('SELECT path, mtime, size FROM tracks')}
-    now = time.time()
-    changed = 0
-    batch = []
-    todo = []
-    for rel in files:                        # unchanged files (same time and size) are not opened
-        fp = os.path.join(ROOT, rel)
-        try:
-            st = os.stat(fp)
-        except OSError:
-            continue
-        o = old.pop(rel, None)
-        if o and abs(o[0] - st.st_mtime) < 1 and o[1] == st.st_size:
-            continue
-        todo.append((rel, st, o is None))
+    todo = _changed(ROOT, files, old, errs)
     STATE.update(done=len(files) - len(todo))
-
-    def one(job):
-        rel, st, new = job
-        t = read_tags(os.path.join(ROOT, rel), rel)
-        return (hid(rel), rel, st.st_mtime, st.st_size, t['title'], t['artist'], t['album'], t['albumartist'],
-                t['track'], t['disc'], t['year'], t['genre'], t['dur'], t['codec'], t['bitrate'], t['pic'],
-                now if new else None)
-    # several files at once: a network share answers slowly, but to many requests in parallel
-    from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(8) as pool:
-        for row in pool.map(one, todo):
-            batch.append(row)
-            STATE['done'] += 1
-            changed += 1
-            if len(batch) >= 200:
-                _write(batch)
-                batch = []
-    _write(batch)
-    if old:                 # files that are gone
+    changed = _read_all(ROOT, todo)
+    if errs:                 # a folder or file could not be read: what seems gone may be there, nothing is removed
+        print('music: %d folders / files could not be read (%s), no track removed this time' % (len(errs), errs[0]))
+    elif old:                # files that are gone
         with LOCK:
             c = con()
             c.executemany('DELETE FROM tracks WHERE path=?', [(p,) for p in old])
@@ -484,6 +510,31 @@ def _scan():
                 import traceback
                 traceback.print_exc()
     print('music: scan done, %d files, %d changed' % (len(files), changed))
+
+
+def _read_all(top, todo):
+    """Tags of the new and changed files into the database; how many."""
+    now = time.time()
+
+    def one(job):
+        rel, st, new = job
+        t = read_tags(os.path.join(top, rel), rel)
+        return (hid(rel), rel, st.st_mtime, st.st_size, t['title'], t['artist'], t['album'], t['albumartist'],
+                t['track'], t['disc'], t['year'], t['genre'], t['dur'], t['codec'], t['bitrate'], t['pic'],
+                now if new else None)
+    # several files at once: a network share answers slowly, but to many requests in parallel
+    from concurrent.futures import ThreadPoolExecutor
+    batch, changed = [], 0
+    with ThreadPoolExecutor(8) as pool:
+        for row in pool.map(one, todo):
+            batch.append(row)
+            STATE['done'] += 1
+            changed += 1
+            if len(batch) >= 200:
+                _write(batch)
+                batch = []
+    _write(batch)
+    return changed
 
 
 def _write(batch):

@@ -11,8 +11,11 @@ DEFAULT_CACHE = os.path.join(lib.DATA, 'cache')
 
 
 def cache_dir():
-    """Folder for transcoded segments: Settings (lib.CFG['cache_dir']) or /data/cache."""
+    """Folder for transcoded segments: Settings (lib.CFG['cache_dir']) or /data/cache. A chosen folder that cannot be
+    written now (the host folder is mounted read-only, a share is down) falls back to /data/cache."""
     d = lib.CFG.get('cache_dir') or DEFAULT_CACHE
+    if d != DEFAULT_CACHE and not (os.path.isdir(d) and os.access(d, os.W_OK | os.X_OK)):
+        d = DEFAULT_CACHE
     try:
         os.makedirs(d, exist_ok=True)
     except OSError:
@@ -21,9 +24,12 @@ def cache_dir():
 
 
 def writable(d):
+    """The folder exists (or can be made) and a file can be written in it (os.access alone misses some mounts)."""
     try:
         os.makedirs(d, exist_ok=True)
-        t = os.path.join(d, '.write-test')
+        if not os.access(d, os.W_OK | os.X_OK):
+            return False
+        t = os.path.join(d, '.write-test-%d' % threading.get_ident())
         with open(t, 'w') as fh:
             fh.write('x')
         os.unlink(t)

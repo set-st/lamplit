@@ -93,15 +93,17 @@ if(TV){
   e.preventDefault();move(d)},true);
  setTimeout(function(){if(!document.activeElement||document.activeElement==document.body)window.M$.tvFirst()},50)}
 /* background activity */
-var act=$('act'),actp=null,actT=null;
+var act=$('act'),actp=null,actT=null,actBusy=false;   /* one request at a time: its answer schedules the next */
 /* "being transcoded" badge on the video cards */
 function marks(ids){var cs=document.querySelectorAll('.card[data-id]');for(var i=0;i<cs.length;i++){var c=cs[i],on=ids.indexOf(c.getAttribute('data-id'))>=0,
  has=(' '+c.className+' ').indexOf(' tr ')>=0;if(on&&!has)c.className+=' tr';else if(!on&&has)c.className=(' '+c.className+' ').replace(' tr ',' ').replace(/^ +| +$/g,'')}}
-function actPoll(){clearTimeout(actT);
+function actPoll(){clearTimeout(actT);actT=null;
+ if(actBusy)return;
  if(document.hidden){actT=setTimeout(actPoll,5000);return}
- xhr('GET',D.P+'api/activity',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
+ actBusy=true;
+ xhr('GET',D.P+'api/activity',null,function(s,t){actBusy=false;var r=null;try{r=JSON.parse(t)}catch(e){}
   if(r){act.className=r.n?'':'off';if(actp)actp.innerHTML=r.html;marks(r.ids||[]);trs(r.ids||[])}
-  actT=setTimeout(actPoll,actp?2000:(r&&r.n?4000:8000))})}
+  clearTimeout(actT);actT=setTimeout(actPoll,actp?2000:(r&&r.n?4000:8000))})}
 /* home page: the "being transcoded" list follows the jobs */
 function trs(ids){var b=$('trs');if(!b)return;var u={},l=[];for(var i=0;i<ids.length;i++)if(!u[ids[i]]){u[ids[i]]=1;l.push(ids[i])}
  if(l.sort().join(',')==b.getAttribute('data-ids'))return;b.setAttribute('data-ids',l.join(','));
@@ -137,8 +139,15 @@ function spotId(){var st=history.state||{};return st.sid||('s'+(+new Date())+Mat
 function keepSpot(grids){if(!history.replaceState)return;var sid=spotId();
  try{if(grids){var gs=document.querySelectorAll('.grid'),out=[];
    for(var i=0;i<gs.length;i++)if(gs[i].getAttribute('data-grown'))out.push([i,gs[i].innerHTML]);
-   sessionStorage.setItem('spot:'+sid,JSON.stringify(out))}}catch(e){}
+   saveSpot(sid,JSON.stringify(out))}}catch(e){}
  try{history.replaceState({sid:sid,y:window.pageYOffset||0},'')}catch(e){}}
+/* the saved grids of the newest SPOTS visits only (the list of their ids is kept in 'spots') */
+var SPOTS=20;
+function saveSpot(sid,v){var l=[];try{l=JSON.parse(sessionStorage.getItem('spots')||'[]')}catch(e){}
+ for(var i=l.length-1;i>=0;i--)if(l[i]==sid)l.splice(i,1);l.push(sid);
+ while(l.length>SPOTS)sessionStorage.removeItem('spot:'+l.shift());
+ try{sessionStorage.setItem('spot:'+sid,v)}catch(e){while(l.length>1)sessionStorage.removeItem('spot:'+l.shift());sessionStorage.setItem('spot:'+sid,v)}
+ sessionStorage.setItem('spots',JSON.stringify(l))}
 var spotT=null;
 window.addEventListener('scroll',function(){clearTimeout(spotT);spotT=setTimeout(function(){keepSpot(false)},250)},false);
 (function(){var st=history.state;if(!st||!st.sid)return;
@@ -148,13 +157,14 @@ window.addEventListener('scroll',function(){clearTimeout(spotT);spotT=setTimeout
   if(gs.length){waitThumbs();watchMore()}}catch(e){}
  var y=st.y||0;window.scrollTo(0,y);setTimeout(function(){window.scrollTo(0,y)},60)})();
 /* previews that are still being made: reload them when ready */
-var pend=[],chkT=null;
-function waitThumbs(){pend=document.querySelectorAll('img[data-wait]');if(pend.length&&!chkT){tries=0;chk()}}
-var tries=0;
+/* one check loop: new images join it (the in-flight request or the timer picks them up) instead of starting another */
+var pend=[],chkT=null,chkBusy=false,tries=0;
+function waitThumbs(){pend=document.querySelectorAll('img[data-wait]');tries=0;if(pend.length&&!chkT&&!chkBusy)chk()}
 function chk(){chkT=null;var ids=[];for(var i=0;i<pend.length;i++)if(pend[i].getAttribute('data-wait'))ids.push(pend[i].getAttribute('data-wait'));
  if(!ids.length||++tries>120)return;
- xhr('GET',D.P+'api/thumbs?ids='+ids.join(','),null,function(s,t){var r={};try{r=JSON.parse(t)}catch(e){}
+ chkBusy=true;
+ xhr('GET',D.P+'api/thumbs?ids='+ids.join(','),null,function(s,t){chkBusy=false;var r={};try{r=JSON.parse(t)}catch(e){}
   for(var i=0;i<pend.length;i++){var id=pend[i].getAttribute('data-wait');if(id&&r[id]){pend[i].src=D.P+'th/'+id+'.jpg?v='+r[id];pend[i].removeAttribute('data-wait')}}
-  chkT=setTimeout(chk,5000)})}
+  clearTimeout(chkT);chkT=setTimeout(chk,5000)})}
 waitThumbs();
 })();

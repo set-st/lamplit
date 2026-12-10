@@ -19,7 +19,17 @@ function store(k,v){try{localStorage[k]=JSON.stringify(v)}catch(e){}}
 function load(k){try{return JSON.parse(localStorage[k]||'null')}catch(e){return null}}
 
 /* ================================================================ the queue */
-var QK='mq-'+D.U,Q=load(QK)||load('mq')||{list:[],order:[],pos:0,shuf:false,rep:0,t:0};   /* per profile */
+/* a saved queue is used only when its shape is right (another version or a broken write could leave anything there) */
+function isIdx(v,n){return typeof v=='number'&&v>=0&&v<n&&v%1===0}
+function okQ(q){var i;if(!q||typeof q!='object'||!(q.list instanceof Array)||!(q.order instanceof Array))return null;
+ for(i=0;i<q.list.length;i++)if(!q.list[i]||typeof q.list[i]!='object'||typeof q.list[i].i!='string')return null;
+ for(i=0;i<q.order.length;i++)if(!isIdx(q.order[i],q.list.length))return null;
+ return {list:q.list,order:q.order,pos:isIdx(q.pos,q.order.length)?q.pos:0,shuf:!!q.shuf,rep:q.rep===1||q.rep===2?q.rep:0,
+  t:typeof q.t=='number'&&q.t>=0?q.t:0}}
+var QK='mq-'+D.U,Q=okQ(load(QK));   /* per profile */
+if(!Q){Q=okQ(load('mq'));if(Q)store(QK,Q)}           /* the queue from before the profiles: the first profile takes it over */
+try{localStorage.removeItem('mq')}catch(e){}
+Q=Q||{list:[],order:[],pos:0,shuf:false,rep:0,t:0};
 var canFlac=!!(au.canPlayType&&au.canPlayType('audio/flac').replace(/no/,''));
 function cur(){return Q.list[Q.order[Q.pos]]}
 function save(){Q.t=au.currentTime||Q.t||0;store(QK,Q)}
@@ -171,9 +181,9 @@ function radioNow(){var t=cur();if(!t||!t.live||!isOn())return;
   if(navigator.mediaSession&&window.MediaMetadata){try{navigator.mediaSession.metadata=new MediaMetadata({title:r.song||t.t,artist:r.title?(r.artist||t.t):t.a,
    album:r.title?t.t:'',artwork:[{src:location.protocol+'//'+location.host+coverOf(t,true),sizes:'300x300',type:'image/jpeg'}]})}catch(e){}}})}
 function airView(t){var r=t.nw||{},a=$('npa'),sub=r.title?(r.artist?r.artist+' · ':'')+t.t:t.a;
- $('npt').querySelector('b').innerHTML=esc(r.song||t.t);a.innerHTML=esc(r.title?(r.artist||t.t):t.a);a.href=r.ar?P+'artist/'+r.ar:'#';
+ $('npt').querySelector('b').innerHTML=esc(r.song||t.t);a.innerHTML=esc(r.title?(r.artist||t.t):t.a);a.href=r.ar?P+'artist/'+encodeURIComponent(r.ar):'#';
  $('pnow').firstChild.innerHTML=esc(r.song||t.t);$('pnow').lastChild.innerHTML=esc(sub);
- $('npinfo').innerHTML=esc([r.title?t.t:'',t.q||''].filter(function(v){return v}).join(' · '))+(r.tr?' <a href="'+P+'album/'+r.al+'">'+esc(T.in_lib)+'</a>':'');
+ $('npinfo').innerHTML=esc([r.title?t.t:'',t.q||''].filter(function(v){return v}).join(' · '))+(r.tr?' <a href="'+P+'album/'+esc(r.al)+'">'+esc(T.in_lib)+'</a>':'');
  var h=r.hist||[],box=$('npair');
  box.innerHTML=h.length?'<div class="tl">'+h.map(function(x){var p=x.t.split(' - ');
    return '<div class="tr"><span class="tt"><b>'+esc(p.length>1?p.slice(1).join(' - '):x.t)+'</b><span>'+esc(p.length>1?p[0]:'')+'</span></span><span class="du">'+esc(x.ago)+'</span></div>'}).join('')+'</div>'
@@ -286,8 +296,8 @@ $('menu').addEventListener('click',function(e){var a=e.target.getAttribute('data
 function toast(msg){var t=$('toast');t.innerHTML=esc(msg);setCls(t,'off',false);clearTimeout(toast.t);toast.t=setTimeout(function(){setCls(t,'off',true)},2500)}
 function plPick(anchor,ids){var m=$('menu');m.innerHTML='<p class="mh">…</p>';setCls(m,'off',false);
  xhr('GET',P+'api/playlists',null,function(s,t){var l=[];try{l=JSON.parse(t)}catch(e){}var j=ids.join(',');
-  var h=['<p class="mh">'+esc(T.pl_add)+'</p><a href="#" data-pla="new" data-ids="'+j+'">'+esc(T.pl_new_item)+'</a>'];
-  for(var i=0;i<l.length;i++)h.push('<a href="#" data-pla="'+l[i].id+'" data-ids="'+j+'" data-n="'+esc(l[i].name)+'">'+esc(l[i].name)+' <small>'+l[i].n+'</small></a>');
+  var h=['<p class="mh">'+esc(T.pl_add)+'</p><a href="#" data-pla="new" data-ids="'+esc(j)+'">'+esc(T.pl_new_item)+'</a>'];
+  for(var i=0;i<l.length;i++)h.push('<a href="#" data-pla="'+esc(l[i].id)+'" data-ids="'+esc(j)+'" data-n="'+esc(l[i].name)+'">'+esc(l[i].name)+' <small>'+esc(l[i].n)+'</small></a>');
   m.innerHTML=h.join('');if(anchor!=m){var r=anchor.getBoundingClientRect();m.style.left=Math.max(8,Math.min(window.innerWidth-m.offsetWidth-8,r.left))+'px';
    m.style.top=(r.bottom+m.offsetHeight>window.innerHeight-70?Math.max(8,r.top-m.offsetHeight):r.bottom)+'px'}})}
 function plAdd(pl,ids,name){menuOff();if(pl=='new'){name=window.prompt(T.pl_new_q,'');if(!name)return}
@@ -408,11 +418,11 @@ var io=window.IntersectionObserver?new IntersectionObserver(function(es){for(var
 function watchMore(){if(!io)return;var b=document.querySelectorAll('#main .more a[data-u]');for(var i=0;i<b.length;i++)if(!b[i].getAttribute('data-busy'))io.observe(b[i])}
 
 /* ================================================================ pages swapped in place */
-var navX=null;
-function nav(u,push,scroll){if(navX)navX.abort();
+var navX=null,navN=0;
+function nav(u,push,scroll){var n=++navN;if(navX){var old=navX;navX=null;old.abort()}   /* an aborted one answers status 0: ignored below */
  if(push){try{history.replaceState({y:window.pageYOffset},'',location.href)}catch(e){}}
- navX=xhr('GET',u,null,function(s,t){navX=null;var r=null;try{r=JSON.parse(t)}catch(e){}
-  if(!r){location.href=u;return}
+ navX=xhr('GET',u,null,function(s,t){if(n!=navN)return;navX=null;var r=null;try{r=JSON.parse(t)}catch(e){}
+  if(!r){location.href=u;return}           /* the page itself failed (not JSON): load it the usual way */
   $('main').innerHTML=r.h;var d=document.createElement('div');d.innerHTML=r.t;document.title=cur()&&!au.paused?document.title:(d.textContent||r.t);
   if(push)history.pushState({y:0},'',u);
   document.body.setAttribute('data-nav',r.n);   /* the header's back arrow shows on Settings only (app.css) */

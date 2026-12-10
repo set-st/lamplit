@@ -1,6 +1,6 @@
 """Video jobs: download YouTube DASH streams in byte-range chunks (fast, not throttled) and remux them with
 ffmpeg (no re-encoding) into HLS that old iOS plays natively. Finished videos stay in a size-limited cache."""
-import json, math, os, shutil, struct, subprocess, threading, time, urllib.request
+import json, math, os, shutil, struct, subprocess, sys, threading, time, traceback, urllib.request
 
 import yt
 
@@ -10,9 +10,23 @@ CACHE_DAYS = float(os.environ.get('TUBE_CACHE_DAYS', '30'))
 MAX_ACTIVE = int(os.environ.get('TUBE_MAX_JOBS', '3'))
 CHUNK = 4 << 20
 JUMP_AHEAD = 100        # a jump download stays at most ~10 minutes (100 segments) ahead of playback
+SAVE_WAIT = 6 * 3600    # saving on the server gives up on a download that has not finished in 6 hours
 
 jobs = {}
 jlock = threading.Lock()
+
+
+def log(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+def write_meta(d, meta):
+    """<d>/meta.json: title etc. for the cache list in the library (a failure is logged, the video still plays)."""
+    try:
+        with open(os.path.join(d, 'meta.json'), 'w') as fh:
+            json.dump(meta, fh)
+    except (OSError, TypeError, ValueError) as e:
+        log('meta.json', d, e)
 
 
 def get_range(f, a, b):
@@ -203,6 +217,7 @@ class Job:
                 return
 
     def run(self):
+        fifos = []
         try:
             info = yt.stream_info(self.vid)
             v, a, h, hs = yt.pick_formats(info, self.q)
@@ -212,60 +227,15 @@ class Job:
             if os.path.isdir(self.dir):
                 shutil.rmtree(self.dir, ignore_errors=True)
             os.makedirs(self.dir)
-            try:   # title etc. for the cache list in the library
-                with open(os.path.join(self.dir, 'meta.json'), 'w') as fh:
-                    json.dump({'title': info.get('title') or '', 'ch': info.get('channel') or info.get('uploader') or '',
-                               'cid': info.get('channel_id') or '', 'len': info.get('duration') or 0,
-                               'live': bool(info.get('is_live'))}, fh)
-            except Exception:
-                pass
-            segs = None
-            if a:
-                try:
-                    vix = dash_index(v)
-                    if vix:
-                        segs, first = group(vix['durs'])
-                        try:
-                            aix = dash_index(a)
-                        except Exception:
-                            aix = None
-                        self.fmt = (v, a, vix, aix, segs, first)
-                except Exception as e:
-                    print('sidx', self.vid, e, flush=True)
-            if segs:
-                # Full-length VOD playlist right away: players see the whole duration and can start at once.
-                lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:%d' % math.ceil(max(segs) + 0.5),
-                         '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:VOD']
-                for i, d in enumerate(segs):
-                    lines += ['#EXTINF:%.3f,' % d, 's%05d.ts' % i]
-                lines.append('#EXT-X-ENDLIST')
-                with open(os.path.join(self.dir, 'index.m3u8.tmp'), 'w') as fh:
-                    fh.write('\n'.join(lines) + '\n')
-                os.replace(os.path.join(self.dir, 'index.m3u8.tmp'), os.path.join(self.dir, 'index.m3u8'))
-                self.planned = len(segs)
-                self.total = sum(segs)
-            fifos = []
+            write_meta(self.dir, {'title': info.get('title') or '', 'ch': info.get('channel') or info.get('uploader') or '',
+                                  'cid': info.get('channel_id') or '', 'len': info.get('duration') or 0,
+                                  'live': bool(info.get('is_live'))})
+            segs = self.plan(v, a)
             for name in ('v', 'a') if a else ('v',):
                 p = os.path.join(self.dir, name + '.fifo')
                 os.mkfifo(p)
                 fifos.append(p)
-            # -copyts: keep the original timestamps, so segments made by a Jump download match these exactly
-            cmd = ['ffmpeg', '-nostdin', '-loglevel', 'error', '-copyts', '-i', fifos[0]]
-            if a:
-                cmd += ['-i', fifos[1], '-map', '0:v:0', '-map', '1:a:0']
-            if segs:
-                cuts, t = [], 0.0
-                for d in segs[:-1]:
-                    t += d
-                    cuts.append('%.3f' % (t - 0.05))   # cut at the keyframe that starts the next segment
-                cmd += ['-c', 'copy', '-f', 'segment', '-segment_format', 'mpegts', '-segment_times', ','.join(cuts),
-                        '-segment_list', os.path.join(self.dir, 'list.csv'), '-segment_list_type', 'csv',
-                        os.path.join(self.dir, 's%05d.ts')]
-            else:
-                cmd += ['-c', 'copy', '-f', 'hls', '-hls_time', '6', '-hls_list_size', '0',
-                        '-hls_playlist_type', 'event', '-hls_segment_filename', os.path.join(self.dir, 's%05d.ts'),
-                        os.path.join(self.dir, 'index.m3u8')]
-            self.proc = subprocess.Popen(cmd, stderr=subprocess.PIPE)
+            self.proc = subprocess.Popen(self.ffmpeg_cmd(fifos, segs), stderr=subprocess.PIPE)
             self.state = 'running'
             ts = [threading.Thread(target=pump, args=(self, v, fifos[0]), daemon=True)]
             if a:
@@ -279,35 +249,102 @@ class Job:
             close_fifos(fifos)
             for t in ts:
                 t.join(5)
-            for p in fifos:
-                try:
-                    os.unlink(p)
-                except OSError:
-                    pass
-            if self.stop:
-                self.state = 'stopped'
-            elif rc == 0 and not self.err:
-                if self.planned:
-                    n = self.segments()
-                    if n != self.planned:
-                        print('segment count mismatch', self.vid, n, self.planned, flush=True)
-                open(os.path.join(self.dir, 'done'), 'w').close()
-                self.state = 'done'
-            else:
-                self.state = 'error'
-                self.err = self.err or err.strip()[-300:] or 'ffmpeg exited with %s' % rc
-                if '403' in self.err:
-                    yt.forget_info(self.vid)
+            self.finish(rc, err)
         except Exception as e:
             self.state, self.err = 'error', str(e)[:300]
             yt.forget_info(self.vid)
         finally:
+            self.reap(fifos)
             self.stop_jump()
             shutil.rmtree(os.path.join(self.dir, 'jump'), ignore_errors=True)
             self.done_ev.set()
             if self.state in ('stopped', 'error'):
                 shutil.rmtree(self.dir, ignore_errors=True)
             prune_cache()
+
+    def plan(self, v, a):
+        """Read the DASH indexes; when they are there, write the full-length VOD playlist right away (players see the
+        whole duration and can start at once). Returns the segment durations, or None (growing EVENT playlist)."""
+        segs = None
+        if a:
+            try:
+                vix = dash_index(v)
+                if vix:
+                    segs, first = group(vix['durs'])
+                    try:
+                        aix = dash_index(a)
+                    except Exception:
+                        aix = None
+                    self.fmt = (v, a, vix, aix, segs, first)
+            except Exception as e:
+                print('sidx', self.vid, e, flush=True)
+        if segs:
+            lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:%d' % math.ceil(max(segs) + 0.5),
+                     '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:VOD']
+            for i, d in enumerate(segs):
+                lines += ['#EXTINF:%.3f,' % d, 's%05d.ts' % i]
+            lines.append('#EXT-X-ENDLIST')
+            with open(os.path.join(self.dir, 'index.m3u8.tmp'), 'w') as fh:
+                fh.write('\n'.join(lines) + '\n')
+            os.replace(os.path.join(self.dir, 'index.m3u8.tmp'), os.path.join(self.dir, 'index.m3u8'))
+            self.planned = len(segs)
+            self.total = sum(segs)
+        return segs
+
+    def ffmpeg_cmd(self, fifos, segs):
+        # -copyts: keep the original timestamps, so segments made by a Jump download match these exactly
+        cmd = ['ffmpeg', '-nostdin', '-loglevel', 'error', '-copyts', '-i', fifos[0]]
+        if len(fifos) > 1:
+            cmd += ['-i', fifos[1], '-map', '0:v:0', '-map', '1:a:0']
+        if segs:
+            cuts, t = [], 0.0
+            for d in segs[:-1]:
+                t += d
+                cuts.append('%.3f' % (t - 0.05))   # cut at the keyframe that starts the next segment
+            return cmd + ['-c', 'copy', '-f', 'segment', '-segment_format', 'mpegts', '-segment_times', ','.join(cuts),
+                          '-segment_list', os.path.join(self.dir, 'list.csv'), '-segment_list_type', 'csv',
+                          os.path.join(self.dir, 's%05d.ts')]
+        return cmd + ['-c', 'copy', '-f', 'hls', '-hls_time', '6', '-hls_list_size', '0',
+                      '-hls_playlist_type', 'event', '-hls_segment_filename', os.path.join(self.dir, 's%05d.ts'),
+                      os.path.join(self.dir, 'index.m3u8')]
+
+    def finish(self, rc, err):
+        """Final state after ffmpeg has exited."""
+        if self.stop:
+            self.state = 'stopped'
+        elif rc == 0 and not self.err:
+            if self.planned:
+                n = self.segments()
+                if n != self.planned:
+                    print('segment count mismatch', self.vid, n, self.planned, flush=True)
+            open(os.path.join(self.dir, 'done'), 'w').close()
+            self.state = 'done'
+        else:
+            self.state = 'error'
+            self.err = self.err or err.strip()[-300:] or 'ffmpeg exited with %s' % rc
+            if '403' in self.err:
+                yt.forget_info(self.vid)
+
+    def reap(self, fifos):
+        """ffmpeg must not outlive run(): after an exception it would stay blocked on its FIFOs."""
+        p = self.proc
+        if p:
+            self.kill()
+            try:
+                p.wait(10)
+            except Exception as e:
+                log('ffmpeg wait', self.vid, e)
+            try:
+                if p.stderr:
+                    p.stderr.close()
+            except Exception:
+                pass
+        close_fifos(fifos)
+        for f in fifos:
+            try:
+                os.unlink(f)
+            except OSError:
+                pass
 
     def kill(self):
         p = self.proc
@@ -648,11 +685,7 @@ def cached_list():
 def set_meta(vid, meta):
     for n in os.listdir(CACHE):
         if '-' in n and n.rsplit('-', 1)[0] == vid:
-            try:
-                with open(os.path.join(CACHE, n, 'meta.json'), 'w') as fh:
-                    json.dump(meta, fh)
-            except OSError:
-                pass
+            write_meta(os.path.join(CACHE, n), meta)
 
 
 def remove_cached(vid):
@@ -678,33 +711,62 @@ def saved_dir(vid):
     return d if os.path.exists(os.path.join(d, 'done')) else None
 
 
+_save_locks = {}      # vid -> lock: one save / removal of a video's saved copy at a time
+
+
+def _save_lock(vid):
+    with jlock:
+        return _save_locks.setdefault(vid, threading.Lock())
+
+
 def save_copy(vid, src):
-    """Keep a finished video outside the cache (hard links: no extra space, survives cache cleanup)."""
+    """Keep a finished video outside the cache (hard links: no extra space, survives cache cleanup).
+    The new copy is built aside and swapped in, so an older copy keeps playing until then."""
     dst = os.path.join(SAVED, vid)
-    tmp = dst + '.tmp'
-    shutil.rmtree(tmp, ignore_errors=True)
-    os.makedirs(tmp)
-    for n in os.listdir(src):
-        if n.endswith(('.ts', '.m3u8')) or n in ('done', 'meta.json'):
-            try:
-                os.link(os.path.join(src, n), os.path.join(tmp, n))
-            except OSError:
-                shutil.copy2(os.path.join(src, n), os.path.join(tmp, n))
-    shutil.rmtree(dst, ignore_errors=True)
-    os.replace(tmp, dst)
+    tmp, old = dst + '.tmp', dst + '.old'
+    with _save_lock(vid):
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.makedirs(tmp)
+        try:
+            for n in os.listdir(src):
+                if n.endswith(('.ts', '.m3u8')) or n in ('done', 'meta.json'):
+                    try:
+                        os.link(os.path.join(src, n), os.path.join(tmp, n))
+                    except OSError:
+                        shutil.copy2(os.path.join(src, n), os.path.join(tmp, n))
+            shutil.rmtree(old, ignore_errors=True)
+            if os.path.exists(dst):
+                os.rename(dst, old)
+            os.replace(tmp, dst)
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        shutil.rmtree(old, ignore_errors=True)
     _lx['t'] = 0
     return dst
 
 
 def save_when_done(j, vid):
+    """Wait for a download, then keep it (save_copy). False (logged) if it was stopped, failed, took too long,
+    or the copy failed."""
     j.keep = True
-    j.done_ev.wait()
-    if j.state == 'done':
+    try:
+        if not j.done_ev.wait(SAVE_WAIT):
+            log('save', vid, 'download not finished in %d s' % SAVE_WAIT)
+            return False
+        if j.state != 'done':
+            log('save', vid, 'download ended:', j.state, j.err)
+            return False
         save_copy(vid, j.dir)
+        return True
+    except Exception:
+        log('save', vid, traceback.format_exc())
+        return False
 
 
 def remove_saved(vid):
-    shutil.rmtree(os.path.join(SAVED, vid), ignore_errors=True)
+    with _save_lock(vid):
+        shutil.rmtree(os.path.join(SAVED, vid), ignore_errors=True)
     _lx['t'] = 0
 
 
@@ -728,6 +790,12 @@ def mp4_file(d):
             subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-allowed_extensions', 'ALL',
                             '-i', os.path.join(d, 'index.m3u8'), '-c', 'copy', '-bsf:a', 'aac_adtstoasc',
                             '-movflags', '+faststart', tmp], check=True, timeout=1800)
+        except BaseException:
+            try:
+                os.unlink(tmp)        # a partial file would be served or counted as progress later
+            except OSError:
+                pass
+            raise
         finally:
             _mp4_busy.pop(d, None)
         os.replace(tmp, out)

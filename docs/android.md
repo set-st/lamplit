@@ -134,14 +134,14 @@ VLC, MX Player etc.; links to other sites (TMDB) open in the browser.
 GitHub Actions (`.github/workflows/android.yml`) builds a signed APK on every change in `android/` (or by hand: Actions
 → "Android app" → "Run workflow") and keeps it as the `movies-app` artifact for 90 days. The version is
 `1.0.<run number>` of that workflow (the run number is also the `versionCode`). On the server,
-`tools/fetch-android-apk.sh` (needs the GitHub CLI) downloads the newest one to `apps-data/android/lamplit.apk` (and its
+`tools/fetch-android-apk.sh` (needs the GitHub CLI) downloads the newest successful build of `main` to `apps-data/android/lamplit.apk` (and its
 version to `apps-data/android/version`) and refreshes `apps-data/apps.json`. From there the start page offers it
 (`/apps/android/lamplit.apk`) and the Movies service too (`/movies/app.apk`, which the app's updates used before Lamplit and still use when the server's `/api/ping` offers no APK; a server
 set up before `apps-data/` keeps the file in `media-data/app/movies-app.apk`, still read when `apps-data/` has none).
 
 Signing uses the repository secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-`ANDROID_KEY_PASSWORD`; without them the APK gets a throwaway debug key (an update signed with another key cannot
-replace it). Keep a backup of `android-signing/`: losing the key means uninstalling the app before the next update.
+`ANDROID_KEY_PASSWORD`; without them a push build fails, and only a manual run gets a throwaway debug key (an update signed with another key cannot
+replace it). Before it installs an update, the app checks the download against the size and sha256 that `/api/ping` lists for the APK (an older server that lists no sha256 is installed unchecked). Keep a backup of `android-signing/`: losing the key means uninstalling the app before the next update.
 
 The app itself: Kotlin, no libraries, Android 5.0+ (`minSdk 21`), `android.software.leanback` and the touch screen
 optional, the lamp icon (adaptive on Android 8+, `mipmap-anydpi-v26`) and a 320×180 banner

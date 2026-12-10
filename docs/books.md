@@ -167,8 +167,8 @@ appear at once: the folder is read on every library page.
 | POST `/read/_pos`, `/read/_mark` | save the position; add or delete a bookmark or quote |
 
 - A book's `<id>` is the first 12 hex digits of the SHA-1 of its path inside the books folder.
-- A chapter is the chapter's `<body>` without scripts, styles, classes and event handlers; its links lead to other
-  chapters (`/read/<id>/<n>`) or to `/read/<id>/res/…`.
+- A chapter is the chapter's `<body>` cleaned with an allowlist of tags and attributes: scripts, styles, classes, event handlers, inline SVG and MathML (an SVG cover becomes its image) and unsafe links go; its links lead to other
+  chapters (`/read/<id>/<n>`) or to `/read/<id>/res/…`. Files inside a book are served from `/res/…` as they are only for images, fonts and CSS; anything else (XHTML, scripts) only as a download.
 - A parsed book (spine, contents, metadata, cover candidates) is kept in memory by file and time (up to 50 books).
 - Covers are made once: 300×450 at most, JPEG quality 82 (about 25 KB), in `reader-data/thumbs/<id>-<time>.jpg`
   (`.none` when a book has none); a new version of the file gets a new one. A background thread makes them all at

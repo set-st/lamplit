@@ -119,15 +119,18 @@ class SettingsActivity : AppCompatActivity() {
         val u = Prefs.url(this)
         Thread {
             val found = Prefs.probeSections(u) ?: return@Thread
-            runOnUiThread { if (!isFinishing && Prefs.url(this) == u) { Prefs.setRunning(this, found); markTabs() } }
+            runOnUiThread { if (alive() && Prefs.url(this) == u) { Prefs.setRunning(this, found); markTabs() } }
         }.start()
     }
+
+    /** Not closed yet: a background thread's answer may still touch the views. */
+    private fun alive() = !isFinishing && !isDestroyed
 
     private fun installed(): String =
         try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
 
     /** "Installed: 1.0.7 / On the server: 1.0.8" and the button that installs the server's version. */
-    private fun showVersions(server: String?, apk: String?) {
+    private fun showVersions(server: String?, apk: String?, sha256: String? = null, size: Long = -1) {
         val mine = installed()
         var t = getString(R.string.ver_installed, mine.ifEmpty { getString(R.string.ver_unknown) })
         if (!server.isNullOrEmpty()) t += "\n" + getString(R.string.ver_server, server)
@@ -136,7 +139,7 @@ class SettingsActivity : AppCompatActivity() {
         if (server.isNullOrEmpty() || apk == null) { b.visibility = View.GONE; return }
         b.visibility = View.VISIBLE
         b.text = if (newer(server, mine)) getString(R.string.update_to, server) else getString(R.string.reinstall)
-        b.setOnClickListener { Installer.install(this, apk) }
+        b.setOnClickListener { Installer.install(this, apk, sha256, size) }
     }
 
     private fun newer(a: String, b: String): Boolean {
@@ -151,32 +154,42 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /** GET [u]: the body, "" when not 200 or no answer. (Not on the UI thread.) */
-    private fun get(u: String): String = try {
-        val c = URL(u).openConnection() as HttpURLConnection
-        c.connectTimeout = 6000
-        c.readTimeout = 6000
-        val body = if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText() } else ""
-        c.disconnect()
-        body
-    } catch (e: Exception) { "" }
+    private fun get(u: String): String {
+        var c: HttpURLConnection? = null
+        return try {
+            val conn = URL(u).openConnection() as HttpURLConnection
+            c = conn
+            conn.connectTimeout = 6000
+            conn.readTimeout = 6000
+            if (conn.responseCode == 200) conn.inputStream.bufferedReader().use { it.readText() } else ""
+        } catch (e: Exception) { "" } finally { c?.disconnect() }
+    }
 
-    /** The version of the app the server offers and its APK: the server's api/ping ({"android": {"ver", "file"}},
-     *  the file under apps/), or on an older server the Movies one ({"apk": "1.0.19"}, movies/app.apk). */
+    /** The version of the app the server offers and its APK: the server's api/ping ({"android": {"ver", "file",
+     *  "size", "sha256"}}, the file under apps/), or on an older server the Movies one ({"apk": "1.0.19"},
+     *  movies/app.apk: no sha256). */
     private fun serverVersion() {
         val u = Prefs.url(this)
         Thread {
             var v = ""
             var apk: String? = null
+            var sha: String? = null
+            var size = -1L
             try {
                 val a = JSONObject(get(u + "api/ping")).optJSONObject("android")
                 val f = a?.optString("file", "") ?: ""
-                if (a != null && f.isNotEmpty()) { v = a.optString("ver", ""); apk = u + "apps/" + f }
+                if (a != null && f.isNotEmpty() && Installer.safePath("apps/$f")) {
+                    v = a.optString("ver", "")
+                    apk = u + "apps/" + f
+                    sha = a.optString("sha256", "").ifEmpty { null }
+                    size = a.optLong("size", -1L)
+                }
             } catch (e: Exception) {}
             if (apk == null) try {
                 v = JSONObject(get(u + "movies/api/ping")).optString("apk", "")
                 if (v.isNotEmpty()) apk = u + "movies/app.apk"
             } catch (e: Exception) {}
-            runOnUiThread { if (!isFinishing) showVersions(v, apk) }
+            runOnUiThread { if (alive()) showVersions(v, apk, sha, size) }
         }.start()
     }
 
@@ -205,6 +218,7 @@ class SettingsActivity : AppCompatActivity() {
                 if (why == null) why = r
             }
             runOnUiThread {
+                if (!alive()) return@runOnUiThread
                 checking = false
                 layout.helperText = getString(R.string.settings_help)
                 if (ok != null) stored(ok, u, first)
@@ -229,14 +243,17 @@ class SettingsActivity : AppCompatActivity() {
 
     /** null when [u] is our server, else why not (in words for the user). */
     private fun probe(u: String): String? {
+        var c: HttpURLConnection? = null
         return try {
-            val c = URL(u + "api/ping").openConnection() as HttpURLConnection
-            c.connectTimeout = 6000
-            c.readTimeout = 6000
-            c.instanceFollowRedirects = true
-            val code = c.responseCode
-            val body = if (code == 200) c.inputStream.bufferedReader().use { it.readText() } else ""
-            c.disconnect()
+            val conn = URL(u + "api/ping").openConnection() as HttpURLConnection
+            c = conn
+            conn.connectTimeout = 6000
+            conn.readTimeout = 6000
+            conn.instanceFollowRedirects = true
+            val code = conn.responseCode
+            val body = if (code == 200) conn.inputStream.bufferedReader().use { it.readText() } else ""
+            conn.disconnect()
+            c = null
             if (code == 200 && body.contains("\"lamplit\"")) null
             else if (get(u + "movies/api/ping").contains("media-library")) null      // a server set up before api/ping
             else getString(R.string.check_notours, "HTTP $code")
@@ -244,6 +261,8 @@ class SettingsActivity : AppCompatActivity() {
             getString(R.string.check_ssl)
         } catch (e: Exception) {
             getString(R.string.check_down, e.message ?: e.javaClass.simpleName)
+        } finally {
+            c?.disconnect()
         }
     }
 }

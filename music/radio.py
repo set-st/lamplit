@@ -5,13 +5,70 @@ what plays now (the stream's ICY title).
   MP3/AAC as they are, other codecs (Ogg, Opus, FLAC, HLS) come as MP3 made by ffmpeg (?fmt=mp3 always does that:
   the network devices ask for it).
 - A station's id is 'r' + 11 hex digits, the same length as a song's (12), so playlists hold both."""
-import json, os, re, subprocess, threading, time, urllib.parse, urllib.request
+import ipaddress, json, os, re, socket, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
 import lib
 
 UA = 'home-music-library/1.0 (self-hosted)'
 SERVERS = ['https://de1.api.radio-browser.info', 'https://fi1.api.radio-browser.info', 'https://at1.api.radio-browser.info']
 PASS = ('MP3', 'AAC', 'AAC+')                     # codecs every browser (iOS 8 too) plays as they come
 COLS = 'id, uuid, name, url, homepage, favicon, tags, country, cc, codec, bitrate, hls, icon, added'
+HTTP = re.compile(r'^https?://', re.I)
+
+
+def warn(*a):
+    print('music: warning:', *a, flush=True)
+
+
+# ---------------------------------------------------------------- where we may connect (a station's address is anyone's text)
+def _addr_ok(host, port, lan):
+    """Every address host resolves to is allowed: never this machine or link-local (169.254…, cloud metadata), the
+    home network's ones only when lan (a station may well be on the LAN, a station's icon may not)."""
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split('%')[0])
+        ip = getattr(ip, 'ipv4_mapped', None) or ip
+        if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast:
+            return False
+        if not lan and not ip.is_global:
+            return False
+    return bool(infos)
+
+
+def check_url(url, lan):
+    """url itself when it is http(s) and its host is allowed (_addr_ok), else ValueError."""
+    if not HTTP.match(url or ''):
+        raise ValueError('not an http(s) address: %r' % (url or '')[:200])
+    u = urllib.parse.urlsplit(url)
+    try:
+        ok = bool(u.hostname) and _addr_ok(u.hostname, u.port or (443 if u.scheme.lower() == 'https' else 80), lan)
+    except (OSError, ValueError) as e:
+        raise ValueError('cannot resolve %s: %s' % (u.hostname, e))
+    if not ok:
+        raise ValueError('address not allowed: %s' % url[:200])
+    return url
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    """Redirects are checked as the first address was."""
+    def __init__(self, lan):
+        self.lan = lan
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        try:
+            check_url(newurl, self.lan)
+        except ValueError as e:
+            raise urllib.error.HTTPError(newurl, code, 'redirect refused: %s' % e, headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch(url, lan, timeout, headers=None):
+    """urlopen for addresses from outside: http(s) only (no file:, ftp:, data:), the address and every redirect checked."""
+    check_url(url, lan)
+    o = urllib.request.OpenerDirector()
+    for h in (urllib.request.UnknownHandler(), urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(), _Redirects(lan),
+              urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor()):
+        o.add_handler(h)
+    return o.open(urllib.request.Request(url, headers={'User-Agent': UA, **(headers or {})}), timeout=timeout)
 
 
 def init():
@@ -107,27 +164,33 @@ def countries():
 # ---------------------------------------------------------------- the library's stations
 def add(d):
     """A station from the catalogue (or typed by hand: name + url) into the library; its id."""
+    if not HTTP.match(d.get('url') or ''):
+        raise ValueError('a station needs an http(s) address')
+    fav = d.get('favicon') or ''
+    fav = fav if HTTP.match(fav) else ''         # file:, ftp: and the like are never fetched
     i = sid(d.get('uuid') or d['url'])
     lib.ex('INSERT OR IGNORE INTO stations(id, uuid, name, url, homepage, favicon, tags, country, cc, codec, bitrate, hls, icon, added) '
            'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,?)',
-           (i, d.get('uuid', ''), d['name'], d['url'], d.get('homepage', ''), d.get('favicon', ''), d.get('tags', ''),
+           (i, d.get('uuid', ''), d['name'], d['url'], d.get('homepage', ''), fav, d.get('tags', ''),
             d.get('country', ''), d.get('cc', ''), (d.get('codec') or '').upper(), int(d.get('bitrate') or 0), int(d.get('hls') or 0),
             time.time()))
-    if d.get('favicon'):
-        threading.Thread(target=fetch_icon, args=(i, d['favicon']), daemon=True).start()
+    if fav:
+        threading.Thread(target=fetch_icon, args=(i, fav), daemon=True).start()
     return i
 
 
 def fetch_icon(i, url):
+    """The station's icon: from the internet only (never this machine or the home network)."""
     try:
-        r = urllib.request.Request(url, headers={'User-Agent': UA})
-        with urllib.request.urlopen(r, timeout=15) as x:
+        with fetch(url, False, 15) as x:
             data = x.read(2_000_000)
         os.makedirs(os.path.dirname(lib.art_path('st', i)), exist_ok=True)
         if lib.save_image(data, lib.art_path('st', i), 300):
             lib.ex('UPDATE stations SET icon=1 WHERE id=?', (i,))
-    except Exception:
-        pass
+        else:
+            warn('the icon of station %s (%s) is not a picture' % (i, url))
+    except Exception as e:
+        warn('the icon of station %s (%s) failed: %r' % (i, url, e))
 
 
 def remove(i):
@@ -150,18 +213,20 @@ def tj(r):
 
 # ---------------------------------------------------------------- the stream
 def resolve(url):
-    """A playlist link (.pls / .m3u) gives the stream inside it."""
+    """The stream's address: a playlist link (.pls / .m3u) gives the stream inside it. ValueError when the address (or
+    the one in the playlist) is not http(s) or is this machine / link-local (check_url; the home network is fine)."""
+    check_url(url, True)
     low = url.lower().split('?')[0]
     if low.endswith(('.pls', '.m3u')) and not low.endswith('.m3u8'):
         try:
-            r = urllib.request.Request(url, headers={'User-Agent': UA})
-            with urllib.request.urlopen(r, timeout=10) as x:
+            with fetch(url, True, 10) as x:
                 txt = x.read(65536).decode('utf-8', 'replace')
-            m = re.search(r'(https?://\S+)', txt)
-            if m:
-                return m.group(1)
-        except Exception:
-            pass
+        except Exception as e:
+            warn('the playlist %s failed: %r' % (url, e))
+            return url
+        m = re.search(r'(https?://\S+)', txt)
+        if m:
+            return check_url(m.group(1), True)
     return url
 
 
@@ -171,17 +236,20 @@ def needs_mp3(st):
 
 def open_upstream(st):
     """(response, content type) of the station's stream as it comes (no metadata in it)."""
-    r = urllib.request.Request(resolve(st['url']), headers={'User-Agent': UA, 'Icy-MetaData': '0'})
-    x = urllib.request.urlopen(r, timeout=15)
+    x = fetch(resolve(st['url']), True, 15, {'Icy-MetaData': '0'})
     ct = x.headers.get('Content-Type') or 'audio/mpeg'
     if not ct.startswith('audio/'):
         ct = 'audio/aac' if 'AAC' in (st['codec'] or '').upper() else 'audio/mpeg'
     return x, ct
 
 
+FF_PROTOCOLS = 'http,https,tcp,tls,crypto'       # what ffmpeg may open for a station (HLS segments too): no file, no pipe
+
+
 def ffmpeg_mp3(st, kbps=192):
     return subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-reconnect', '1', '-reconnect_streamed', '1',
-                             '-reconnect_delay_max', '5', '-user_agent', UA, '-i', resolve(st['url']), '-vn',
+                             '-reconnect_delay_max', '5', '-user_agent', UA, '-protocol_whitelist', FF_PROTOCOLS,
+                             '-i', resolve(st['url']), '-vn',
                              '-c:a', 'libmp3lame', '-b:a', '%dk' % kbps, '-f', 'mp3', '-'],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
@@ -230,8 +298,7 @@ def now(i):
     title = ''
     if st and not st['hls']:
         try:
-            r = urllib.request.Request(resolve(st['url']), headers={'User-Agent': UA, 'Icy-MetaData': '1'})
-            with urllib.request.urlopen(r, timeout=8) as x:
+            with fetch(resolve(st['url']), True, 8, {'Icy-MetaData': '1'}) as x:
                 _info[i] = stream_info(st, x.headers)
                 n = int(x.headers.get('icy-metaint') or 0)
                 if n and n < 200000:

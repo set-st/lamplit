@@ -38,12 +38,12 @@
 {#- #}<textarea name="ex" rows="6" style="width:100%">{{ exclude }}</textarea><p><button class="btn">{{ t('save') }}</button></p></form>
 {#- DeepL key (translating biographies on request) #}
 <form class="set" method="post" action="{{ P }}api/deepl_key"><label>{{ t('deepl_key') }}</label>
-{#- #}<input type="text" name="key" value="{{ deepl_key }}" style="width:100%;box-sizing:border-box" autocomplete="off" spellcheck="false">
-{#- #}<p class="muted" style="font-size:13px;margin:6px 0">{{ t('deepl_help') }}</p><p><button class="btn">{{ t('save') }}</button></p></form>
+{#- #}<input type="text" name="key" value="" placeholder="{{ deepl_key }}" style="width:100%;box-sizing:border-box" autocomplete="off" spellcheck="false">{% if deepl_key %}<p class="muted" style="font-size:13px;margin:4px 0">{{ t('key_keep') }}</p>{% endif %}
+{#- #}<p class="muted" style="font-size:13px;margin:6px 0">{{ t('deepl_help') }}</p><p><button class="btn">{{ t('save') }}</button>{% if deepl_key %} <button class="btn" name="clear" value="1">{{ t('delete') }}</button>{% endif %}</p></form>
 {#- TMDB key #}
 <form class="set" method="post" action="{{ P }}api/tmdb_key"><label>{{ t('tmdb_key') }}</label>
-{#- #}<input type="text" name="key" value="{{ tmdb_key }}" style="width:100%;box-sizing:border-box" autocomplete="off" spellcheck="false">
-{#- #}<p class="muted" style="font-size:13px;margin:6px 0">{{ t('tmdb_help')|safe }}</p><p><button class="btn">{{ t('save') }}</button></p>
+{#- #}<input type="text" name="key" value="" placeholder="{{ tmdb_key }}" style="width:100%;box-sizing:border-box" autocomplete="off" spellcheck="false">{% if tmdb_key %}<p class="muted" style="font-size:13px;margin:4px 0">{{ t('key_keep') }}</p>{% endif %}
+{#- #}<p class="muted" style="font-size:13px;margin:6px 0">{{ t('tmdb_help')|safe }}</p><p><button class="btn">{{ t('save') }}</button>{% if tmdb_key %} <button class="btn" name="clear" value="1">{{ t('delete') }}</button>{% endif %}</p>
 {#- #}<p class="muted" style="font-size:12px">{{ t('tmdb_note') }}</p></form>
 {{- sm.nometa(nometa) }}
 {#- leftovers of removed files #}

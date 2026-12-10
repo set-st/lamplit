@@ -21,6 +21,7 @@ use ratatui::widgets::{Block, BorderType, Cell, Clear, Paragraph, Row, Table, Ta
 use ratatui::Frame;
 
 const MAX_LINES: usize = 3000;
+const DOCKER_ERR: &str = "✖ docker: ";   // the status line while docker does not answer
 
 // ---------------------------------------------------------------- the project and its services
 
@@ -52,26 +53,37 @@ fn root() -> PathBuf {
     std::env::current_dir().unwrap_or_default()
 }
 
-fn run(root: &PathBuf, cmd: &str, args: &[&str]) -> String {
-    Command::new(cmd)
+/// The output of a command; Err: why it failed (cannot start, or its exit status and the first line of its stderr).
+fn run_checked(root: &PathBuf, cmd: &str, args: &[&str]) -> Result<String, String> {
+    let o = Command::new(cmd)
         .args(args)
         .current_dir(root)
-        .stderr(Stdio::null())
+        .stdin(Stdio::null())
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default()
+        .map_err(|e| format!("cannot run {}: {}", cmd, e))?;
+    if o.status.success() {
+        return Ok(String::from_utf8_lossy(&o.stdout).into_owned());
+    }
+    let err = String::from_utf8_lossy(&o.stderr);
+    let first = err.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    Err(format!("{} {} failed ({}) {}", cmd, args.first().unwrap_or(&""), o.status, first).trim_end().to_string())
 }
 
-fn services(root: &PathBuf) -> Vec<Svc> {
-    let default: Vec<String> = run(root, "docker", &["compose", "config", "--services"]).lines().map(String::from).collect();
-    let mut all: Vec<String> = run(root, "docker", &["compose", "--profile", "*", "config", "--services"])
+fn run(root: &PathBuf, cmd: &str, args: &[&str]) -> String {
+    run_checked(root, cmd, args).unwrap_or_default()
+}
+
+/// The services with their state; Err: docker did not answer (the panel shows why in its status line).
+fn services(root: &PathBuf) -> Result<Vec<Svc>, String> {
+    let default: Vec<String> = run_checked(root, "docker", &["compose", "config", "--services"])?.lines().map(String::from).collect();
+    let mut all: Vec<String> = run_checked(root, "docker", &["compose", "--profile", "*", "config", "--services"])?
         .lines()
         .map(String::from)
         .collect();
     all.sort_by_key(|s| (!default.contains(s), s.clone()));        // the default ones first, the optional ones after
     all.dedup();
-    let ps = run(root, "docker", &["compose", "--profile", "*", "ps", "-a", "--format", "{{.Service}}|{{.State}}|{{.Status}}"]);
-    all.into_iter()
+    let ps = run_checked(root, "docker", &["compose", "--profile", "*", "ps", "-a", "--format", "{{.Service}}|{{.State}}|{{.Status}}"])?;
+    Ok(all.into_iter()
         .map(|name| {
             let mut s = Svc { optional: !default.contains(&name), ..Default::default() };
             if let Some(l) = ps.lines().find(|l| l.split('|').next() == Some(name.as_str())) {
@@ -82,7 +94,7 @@ fn services(root: &PathBuf) -> Vec<Svc> {
             s.name = name;
             s
         })
-        .collect()
+        .collect())
 }
 
 /// A plain HTTP/1.0 GET to nginx on this machine: (status code, milliseconds).
@@ -154,12 +166,33 @@ fn https_check() -> Option<Check> {
 // ---------------------------------------------------------------- background work
 
 enum Msg {
-    Status(Vec<Svc>, Vec<Check>, String),
+    Status(Result<Vec<Svc>, String>, Vec<Check>, String),
     Out(String),
     Done(String, bool),
     Log(String, String),
     Plan(Vec<String>),
     Https(Vec<String>),
+}
+
+/// Each line of `r` (invalid UTF-8 replaced, so one odd byte does not stop the reading and leave the writer blocked
+/// on a full pipe) to `f`, until the end or until `f` returns false.
+fn each_line(r: impl Read, mut f: impl FnMut(String) -> bool) {
+    let mut r = BufReader::new(r);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match r.read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {
+                while matches!(buf.last(), Some(b'\n' | b'\r')) {
+                    buf.pop();
+                }
+                if !f(String::from_utf8_lossy(&buf).into_owned()) {
+                    return;
+                }
+            }
+        }
+    }
 }
 
 /// Run a command, its output (stdout and stderr) line by line into the output pane; `input` goes to its stdin
@@ -182,9 +215,10 @@ fn spawn_action(root: PathBuf, title: String, args: Vec<String>, input: Option<S
                     let _ = writeln!(i, "{}", text);
                 }
                 if let Some(out) = c.stdout.take() {
-                    for line in BufReader::new(out).lines().map_while(Result::ok) {
+                    each_line(out, |line| {
                         let _ = tx.send(Msg::Out(strip_ansi(&line)));
-                    }
+                        true
+                    });
                 }
                 c.wait().map(|s| s.success()).unwrap_or(false)
             }
@@ -306,11 +340,7 @@ impl App {
             let tx = self.tx.clone();
             thread::spawn(move || {
                 if let Some(out) = out {
-                    for line in BufReader::new(out).lines().map_while(Result::ok) {
-                        if tx.send(Msg::Log(svc.clone(), strip_ansi(&line))).is_err() {
-                            break;
-                        }
-                    }
+                    each_line(out, |line| tx.send(Msg::Log(svc.clone(), strip_ansi(&line))).is_ok());
                 }
             });
         }
@@ -326,7 +356,20 @@ impl App {
     fn handle(&mut self, m: Msg) {
         match m {
             Msg::Status(s, c, h) => {
-                self.svcs = s;
+                match s {
+                    Ok(s) => {
+                        self.svcs = s;
+                        if self.note.starts_with(DOCKER_ERR) {
+                            self.note = "? — keys".into();
+                        }
+                    }
+                    // the last known list stays; the status line says why it is not current
+                    Err(e) => {
+                        if self.busy.is_none() {
+                            self.note = format!("{}{}", DOCKER_ERR, e);
+                        }
+                    }
+                }
                 self.checks = c;
                 self.head = h;
                 if self.table.selected().is_none() && !self.svcs.is_empty() {
@@ -357,6 +400,9 @@ impl App {
                     .map(|p| match p.split_once(' ') {
                         Some(("up", _)) => "up -d       docker-compose.yml changed".to_string(),
                         Some(("apk", _)) => "apk         the Android app changed: fetch the APK once GitHub Actions built it".to_string(),
+                        Some(("desktop", _)) => {
+                            "desktop     the desktop app changed: tools/manage.sh desktop once GitHub Actions built it".to_string()
+                        }
                         Some(("manage", _)) => "manage      this panel changed: GitHub Actions builds it, it comes with a later pull".to_string(),
                         Some((kind, svc)) => format!("{:<11} {}", kind, svc),
                         None => p.to_string(),
@@ -516,6 +562,7 @@ impl App {
             KeyCode::Char('A') => self.action("start all", &["up"]),
             KeyCode::Char('d') => self.ask_plan(),
             KeyCode::Char('p') => self.action("Android APK", &["apk"]),
+            KeyCode::Char('T') => self.action("tests", &["test"]),
             KeyCode::Char('h') => self.open_https(),
             KeyCode::Char('l') | KeyCode::Tab => {
                 if self.pane == Pane::Logs {
@@ -602,7 +649,7 @@ fn draw(f: &mut Frame, app: &mut App) {
         .iter()
         .map(|c| {
             let soon = c.name == "HTTPS"
-                && c.detail.split_whitespace().next().and_then(|d| d.parse::<i64>().ok()).map_or(false, |d| d < 14);
+                && c.detail.split_whitespace().next().and_then(|d| d.parse::<i64>().ok()).is_some_and(|d| d < 14);
             let (mark, col) = if soon { (" ▲ ", Color::Yellow) } else if c.ok { (" ✔ ", Color::Green) } else { (" ✖ ", Color::Red) };
             Line::from(vec![
                 Span::styled(mark, Style::new().fg(col)),
@@ -675,6 +722,7 @@ fn draw(f: &mut Frame, app: &mut App) {
                 "A             start all default services",
                 "d             deploy from git: new commits and a plan, then pull and apply (asks)",
                 "p             fetch the newest Android APK (GitHub CLI)",
+                "T             run the Python tests (tests/, in a throwaway container)",
                 "h             https: token, certificate, DNS name (t token, i issue, r renew, g refresh)",
                 "l / Tab       follow the logs of the selected service / back to the output",
                 "PgUp PgDn     scroll the pane      Home End   to the start / the end",

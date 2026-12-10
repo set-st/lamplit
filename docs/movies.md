@@ -92,7 +92,7 @@ browser ──▶ nginx :8080 /movies/ ──▶ media :8096 (Python stdlib, Thr
                                         ├─ app.py        HTTP: routes, POST handling, files, HLS
                                         ├─ ui.py, texts.py, pages/*.py   what each page shows (data)
                                         └─ templates/ (Jinja2), static/ (app.css, app.js, player.js)
-/media (host) ─▶ /host (sources are read, the cache may be written)   ./media-data ▶ /data
+/media (host) ─▶ /host (read-only: the sources are read)   ./media-data ▶ /data
 ./media ▶ /app (ro)   ./shared ▶ /shared (ro: styles and templates shared with Music and Tube)
 ./tube/vendor ▶ /vendor (ro: hls.js)   ./apps-data ▶ /apps (ro: the Android APK)
 /etc/localtime (ro: local time zone, seasonal looks change at local midnight)
@@ -125,6 +125,8 @@ content-hash URL and cached for a year; pages and JSON are gzipped. The conventi
    (ffprobe reads its index at the end), an MKV ~0.4 s.
 
 A file opened before the analysis reached it is analysed on the spot.
+
+A file the share fails to read (a timeout, an I/O error) is not marked broken at once: it is tried again after 15 minutes, then after a doubling pause, and given up after 5 failures (previews work the same way).
 
 ## Preview frames
 
@@ -532,9 +534,9 @@ the player), `api/settings` (`lg`, `q`, `th`), `api/page_n` (tiles before "Show 
 |---|---|
 | Source folders | added with a folder picker inside the host folder (`MEDIA_HOST_DIR`, `/media` by default, seen as `/host`); each gets a name, which is the top-level folder in the library and the first part of every path (so it cannot be renamed later: ids and positions depend on it). Removing a source removes its files from the library, nothing is deleted on the disk. A source that is unavailable or empty (an unmounted share) keeps its files and previews until it is back |
 | Do not scan | one per line: a path starting with the source name (`tower_video/appdata`) or a bare folder name skipped everywhere |
-| Cache folder | picked inside `/host` or `/data`; must be writable by the service (uid 1000). Switching stops encoders and deletes the old segments. Only folders named like `<id>-<quality>-a<track>` are ever deleted there |
+| Cache folder | picked inside `/data` (the default, `media-data/`); must be writable by the service (uid 1000), a read-only folder is refused. `/host` is read-only, so the cache is not kept there. Switching stops encoders and deletes the old segments. Only folders named like `<id>-<quality>-a<track>` are ever deleted there |
 | Cache limits | size (GB) and days to keep |
-| TMDB API key | only for the "Search TMDB" button of the description form; checked on saving. Without it the `TMDB_API_KEY` environment variable is used |
+| TMDB API key | only for the "Search TMDB" button of the description form; checked on saving. Without it the `TMDB_API_KEY` environment variable (set in `.env`) is used |
 | DeepL API key | optional, for "Translate" of biographies; checked on saving (shows the used quota). Without it, or when the quota is spent, Google is used |
 | Leftovers of removed files | descriptions, positions, transcoded segments and subtitles of files no longer in the library; removed by themselves after a scan when older than `MEDIA_TAIL_DAYS`, or at once with a button |
 | Pages (per profile) | how many tiles before "Show more" (6–200; empty: the defaults) |
@@ -543,6 +545,8 @@ the player), `api/settings` (`lg`, `q`, `th`), `api/page_n` (tiles before "Show 
 | App for Android and Android TV | shown when an APK is present: download link (`app.apk`), version and size |
 | Rescan | new/changed/deleted files; also clears the transcoding and subtitle caches |
 | Full rebuild | additionally forgets the analysis and all previews (a few hours to redo) |
+
+API keys are not shown again: Settings shows `••••` and the last 4 characters of a saved key. An empty field keeps the key, the Delete button removes it.
 
 Language, default quality, autoplay and the search field look are kept per device in the `ms` cookie, e.g.
 `ms=lg-uk.q-auto.ap-1.th-auto` (`lg` uk/en/ru, `q` auto/orig/1080/720/480/360, `ap` 0/1, `th` auto/off/a seasonal
@@ -558,7 +562,7 @@ Letterbox bars are cropped in both cases.
 
 | Variable | Default | |
 |---|---|---|
-| `MEDIA_HOST_DIR` | `/media` | host folder mounted at `/host`; sources and the cache folder are chosen inside it |
+| `MEDIA_HOST_DIR` | `/media` | host folder mounted read-only at `/host`; sources are chosen inside it (the cache folder is in `media-data/` by default) |
 | `MEDIA_SOURCES` | — | first start only: `name=/host/path,…` |
 | `MEDIA_EXCLUDE` | — | first start only: paths to skip |
 | `MEDIA_CACHE_GB`, `MEDIA_CACHE_DAYS` | `20`, `14` | first start only: cache limits |
@@ -566,14 +570,14 @@ Letterbox bars are cropped in both cases.
 | `MEDIA_TAIL_DAYS` | `30` | leftovers of removed files older than this are removed after a scan |
 | `MEDIA_RESCAN_HOURS` | `6` | rescan interval |
 | `MEDIA_HWACCEL` | `auto` | `off` forces CPU encoding |
-| `TMDB_API_KEY` | — | used when no TMDB key is set in Settings (read by the app, not passed by `docker-compose.yml` as is) |
+| `TMDB_API_KEY` | — | used when no TMDB key is saved in Settings; set it in `.env` (`docker-compose.yml` passes it on); a key saved in Settings wins |
 
 Read by the app but normally left as they are (set in the container): `MEDIA_THUMB_WORKERS` (`2`, preview grabbers),
 `MEDIA_PROBE_WORKERS` (`3`, ffprobe analysis), `MEDIA_VAAPI` (`/dev/dri/renderD128`), `MEDIA_DATA` (`/data`),
 `MEDIA_HOST` (`/host`), `HLSJS` (`/vendor/hls.min.js`), `SHARED` (`/shared`), `PORT` (`8096`).
 
-The host folder is mounted with `rslave`, so network shares mounted under it later appear too. The service only reads
-sources; it writes only to the cache folder. Shares mounted for root only (`uid=0`, mode 0755) are not writable by the
+The host folder is mounted read-only with `rslave`, so network shares mounted under it later appear too. The service only reads
+sources; it writes only to the cache folder, which must be writable (by default `media-data/cache/`). Shares mounted for root only (`uid=0`, mode 0755) are not writable by the
 service; to put the cache on such a share, mount it with `uid=1000`. A local disk is still better: on a share, writing
 and reading segments competes with reading the movie itself.
 

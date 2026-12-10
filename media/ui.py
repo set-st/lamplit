@@ -106,16 +106,10 @@ class Store:
         self.dir = os.path.join(lib.DATA, 'users')
         os.makedirs(self.dir, exist_ok=True)
         self.idx_path = os.path.join(lib.DATA, 'profiles.json')
-        try:
-            self.idx = json.load(open(self.idx_path))
-        except Exception:
-            self.idx = {'order': [], 'users': {}}
+        self.idx = lib.load_json(self.idx_path, None) or {'order': [], 'users': {}}     # unreadable: kept aside as .corrupt-*
         self.data, self.dirty = {}, set()
         for u in self.idx['order']:
-            try:
-                self.data[u] = json.load(open(os.path.join(self.dir, u + '.json')))
-            except Exception:
-                self.data[u] = {'pos': {}}
+            self.data[u] = lib.load_json(os.path.join(self.dir, u + '.json'), None) or {'pos': {}}
 
     def _write(self, path, obj):
         tmp = path + '.tmp'
@@ -128,11 +122,15 @@ class Store:
             self._write(self.idx_path, self.idx)
 
     def flush(self):
+        """Write every changed profile; one that fails is logged and stays dirty (tried again next time)."""
         with self.lock:
             for u in list(self.dirty):
-                if u in self.data:
-                    self._write(os.path.join(self.dir, u + '.json'), self.data[u])
-            self.dirty.clear()
+                try:
+                    if u in self.data:
+                        self._write(os.path.join(self.dir, u + '.json'), self.data[u])
+                    self.dirty.discard(u)
+                except (OSError, TypeError, ValueError) as e:
+                    print('profile %s not saved: %s' % (u, e), flush=True)
 
     def add(self, name):
         with self.lock:

@@ -107,6 +107,8 @@ Cmd+C / Cmd+V і Cmd+Q працюють як завжди. У Linux і Windows �
 - **macOS**: новий образ диска завантажується в теку «Завантаження» й відкривається; перетягніть Lamplit у «Програми»,
   замінивши старий, і запустіть знову.
 
+Кожне завантаження перевіряється за розміром і sha256, які `/api/ping` пропонує для нього, перш ніж його використати; старіший сервер без sha256 перевіряє лише розмір.
+
 ## Файл налаштувань
 
 `~/.config/Lamplit/config.json` у Linux, `%APPDATA%\Lamplit\config.json` у Windows,
@@ -129,7 +131,7 @@ GitHub Actions (`.github/workflows/desktop.yml`) збирає додаток п�
 | `macos` | `macos-latest` | `desktop-macos` | `lamplit-<версія>.dmg` (універсальний: Intel і Apple silicon, підпис ad hoc) |
 
 На сервері `tools/fetch-desktop-app.sh` (потрібен GitHub CLI з входом у репозиторій) завантажує всі три з
-найновішого запуску в `apps-data/desktop/` (лишається тільки ця збірка), пише його версію в
+найновішої успішної збірки `main` в `apps-data/desktop/` (лишається тільки ця збірка), пише його версію в
 `apps-data/desktop/version` і запускає `tools/apps-index.py`, який записує файли в `apps-data/apps.json`. nginx
 віддає їх як `/apps/desktop/…`, а список — як `/api/ping`: його читають стартова сторінка й оновлення додатка.
 

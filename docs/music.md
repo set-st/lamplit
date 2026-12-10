@@ -43,6 +43,7 @@ into playlists like songs.
   it has the song), the station in the info line. A station has no queue or lyrics; its side panel is "Played before",
   the titles heard on it while it played. Some stations send no titles at all (Kiss FM, Radio ROKS, Radio NV).
   A stream that drops is opened again.
+- Addresses: a station and its icon must be http(s) addresses; a stream may be on the home network, but never on this machine or at a link-local address; an icon comes only from a public address. Redirects are checked the same way.
 - On network devices (Cast, AirPlay, Squeezebox, Bluetooth) stations play as MP3 (`?fmt=mp3`, or `?b=<kbps>`:
   32–320, 192 by default, which also means MP3); no seeking.
 

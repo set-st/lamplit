@@ -1,5 +1,5 @@
 """Library: scanning the folders, probing files (ffprobe) and picking preview frames. SQLite in /data/media.db."""
-import hashlib, json, os, re, shutil, sqlite3, subprocess, threading, time, collections
+import collections, contextlib, hashlib, json, os, re, shutil, sqlite3, subprocess, threading, time, traceback
 
 DATA = os.environ.get('MEDIA_DATA', '/data')
 THUMBS = os.path.join(DATA, 'thumbs')
@@ -29,10 +29,25 @@ def _default_config():
             'cache_gb': float(os.environ.get('MEDIA_CACHE_GB', '20')), 'cache_days': float(os.environ.get('MEDIA_CACHE_DAYS', '14'))}
 
 
-try:
-    CFG = json.load(open(CONFIG_PATH))
-except Exception:
-    CFG = _default_config()
+def load_json(path, default):
+    """A JSON file, or default when it is missing. A file that cannot be read is renamed to <name>.corrupt-<time>
+    (and logged) before starting empty, so the next save does not overwrite what may still be rescued."""
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except FileNotFoundError:
+        return default
+    except (OSError, ValueError) as e:
+        bad = '%s.corrupt-%d' % (path, time.time())
+        print('unreadable %s (%s), moved to %s' % (path, e, bad), flush=True)
+        try:
+            os.replace(path, bad)
+        except OSError as e2:
+            print('cannot move %s: %s' % (path, e2), flush=True)
+        return default
+
+
+CFG = load_json(CONFIG_PATH, None) or _default_config()
 for _k, _v in _default_config().items():
     CFG.setdefault(_k, _v)
 
@@ -75,6 +90,24 @@ CREATE INDEX IF NOT EXISTS subfiles_dir ON subfiles(dir);
 CREATE TABLE IF NOT EXISTS dirs(path TEXT PRIMARY KEY, parent TEXT, name TEXT, n INTEGER, newest REAL, thumbs TEXT);
 CREATE INDEX IF NOT EXISTS dirs_parent ON dirs(parent);
 ''')
+for _c, _t in (('tries', 'INTEGER DEFAULT 0'), ('retry', 'REAL DEFAULT 0')):    # transient probe/preview failures
+    if _c not in [r[1] for r in _db.execute('PRAGMA table_info(files)')]:
+        _db.execute('ALTER TABLE files ADD COLUMN %s %s' % (_c, _t))
+
+
+@contextlib.contextmanager
+def tx():
+    """One transaction on the shared connection: COMMIT at the end, ROLLBACK (and re-raise) on any error, so a failed
+    block never leaves the connection inside an open transaction."""
+    with _db_lock:
+        _db.execute('BEGIN')
+        try:
+            yield _db
+            _db.execute('COMMIT')
+        except BaseException:
+            if _db.in_transaction:
+                _db.execute('ROLLBACK')
+            raise
 
 
 def q(sql, args=()):
@@ -200,11 +233,9 @@ def walk():
             except OSError:
                 pass
         STATUS['found'] = len(out)
-    with _db_lock:       # folders of an unavailable source keep their list
-        _db.execute('BEGIN')
-        _db.execute('DELETE FROM subfiles WHERE src NOT IN (%s)' % ','.join('?' * len(down)), sorted(down)) if down else _db.execute('DELETE FROM subfiles')
-        _db.executemany('INSERT INTO subfiles(dir, name, src) VALUES(?, ?, ?)', [(d, n, d.split('/')[0]) for d, n in subs])
-        _db.execute('COMMIT')
+    with tx() as db:     # folders of an unavailable source keep their list
+        db.execute('DELETE FROM subfiles WHERE src NOT IN (%s)' % ','.join('?' * len(down)), sorted(down)) if down else db.execute('DELETE FROM subfiles')
+        db.executemany('INSERT INTO subfiles(dir, name, src) VALUES(?, ?, ?)', [(d, n, d.split('/')[0]) for d, n in subs])
     return out, down
 
 
@@ -244,22 +275,20 @@ def scan():
         now = time.time()
         gone, new = set(known) - set(files), set(files) - set(known)
         moves = find_moves({p: known[p] for p in gone}, {p: files[p] for p in new})
-        with _db_lock:
-            _db.execute('BEGIN')
+        with tx() as db:
             for old, p in moves.items():         # moved or renamed: the same row (analysis, preview) under the new path
-                _db.execute('UPDATE files SET id=?,path=?,dir=?,name=? WHERE path=?', (fid(p), p, os.path.dirname(p), os.path.basename(p), old))
+                db.execute('UPDATE files SET id=?,path=?,dir=?,name=? WHERE path=?', (fid(p), p, os.path.dirname(p), os.path.basename(p), old))
             for p in gone - set(moves):
-                _db.execute('DELETE FROM files WHERE path=?', (p,))
+                db.execute('DELETE FROM files WHERE path=?', (p,))
             for p, (sz, mt) in files.items():
                 if p in moves.values():
                     continue
                 if p not in known:
                     d = os.path.dirname(p)
-                    _db.execute('INSERT INTO files(id,path,dir,name,size,mtime,added) VALUES(?,?,?,?,?,?,?)',
+                    db.execute('INSERT INTO files(id,path,dir,name,size,mtime,added) VALUES(?,?,?,?,?,?,?)',
                                 (fid(p), p, d, os.path.basename(p), sz, mt, now))
                 elif known[p] != (sz, mt):
-                    _db.execute('UPDATE files SET size=?,mtime=?,probed=0,thumb=0 WHERE path=?', (sz, mt, p))
-            _db.execute('COMMIT')
+                    db.execute('UPDATE files SET size=?,mtime=?,probed=0,thumb=0,tries=0,retry=0 WHERE path=?', (sz, mt, p))
         for old in gone:
             try:
                 if old in moves:
@@ -300,9 +329,8 @@ def build_dirs():
             if not d:
                 break
             d = os.path.dirname(d)
-    with _db_lock:
-        _db.execute('BEGIN')
-        _db.execute('DELETE FROM dirs')
+    with tx() as db:
+        db.execute('DELETE FROM dirs')
         for d, a in agg.items():
             fs = sorted(a['files'], key=lambda x: natkey(x[0]))
             # spread the collage over the folder (first files of different subfolders/seasons)
@@ -319,16 +347,42 @@ def build_dirs():
                     break
                 if i not in pick:
                     pick.append(i)
-            _db.execute('INSERT INTO dirs VALUES(?,?,?,?,?,?)', (d, os.path.dirname(d) if d else None, os.path.basename(d),
-                                                                   a['n'], a['newest'], json.dumps(pick)))
-        _db.execute('COMMIT')
+            db.execute('INSERT INTO dirs VALUES(?,?,?,?,?,?)', (d, os.path.dirname(d) if d else None, os.path.basename(d),
+                                                                  a['n'], a['newest'], json.dumps(pick)))
 
 
 # ---------------------------------------------------------------- probing
+class Transient(Exception):
+    """A failure worth another try later (share down, timeout, read error), not a broken file."""
+
+
+MAX_TRIES = 5            # transient failures before a file is given up (probed/thumb = 2)
+RETRY_S = 900            # first retry after 15 min, then doubling
+
+
+def _reachable(src):
+    """Raise Transient when the file cannot be reached now (its share is down or it is being moved)."""
+    if not os.path.isfile(src):
+        raise Transient('file not reachable')
+
+
 def probe(rel):
-    r = subprocess.run(['ffprobe', '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', abspath(rel)],
-                       capture_output=True, timeout=120)
-    j = json.loads(r.stdout or b'{}')
+    src = abspath(rel)
+    _reachable(src)
+    try:
+        r = subprocess.run(['ffprobe', '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', src],
+                           capture_output=True, timeout=120)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        raise Transient(str(e)) from e
+    err = r.stderr.decode('utf-8', 'replace').strip()
+    if r.returncode != 0 and ('Input/output error' in err or not os.path.isfile(src)):
+        raise Transient(err or 'ffprobe failed')
+    try:
+        j = json.loads(r.stdout or b'{}')
+    except ValueError:
+        j = {}
+    if r.returncode != 0 and not j.get('streams'):
+        raise RuntimeError(err or 'ffprobe exit %d' % r.returncode)
     fmt = j.get('format') or {}
     vs = [s for s in j.get('streams', []) if s.get('codec_type') == 'video' and not (s.get('disposition') or {}).get('attached_pic')]
     aus = [s for s in j.get('streams', []) if s.get('codec_type') == 'audio']
@@ -361,29 +415,58 @@ def probe(rel):
         aus[0].get('codec_name', '') if aus else '', fmt.get('format_name', ''), json.dumps({'audio': audio, 'subs': subs}), rel))
 
 
+def defer(col, key, keyval, e):
+    """A transient failure of probing (col 'probed') or of the preview ('thumb'): try again later with a growing pause,
+    give up (2) after MAX_TRIES."""
+    with _db_lock:
+        r = q1('SELECT tries FROM files WHERE %s=?' % key, (keyval,))
+        n = (r['tries'] if r else 0) + 1
+        ex('UPDATE files SET %s=?,tries=?,retry=?,err=? WHERE %s=?' % (col, key),
+           (2 if n >= MAX_TRIES else 0, n, time.time() + RETRY_S * 2 ** (n - 1), str(e)[:200], keyval))
+
+
 def probe_one(path):
     try:
         probe(path)
+        ex('UPDATE files SET tries=0,retry=0 WHERE path=?', (path,))
+    except Transient as e:
+        defer('probed', 'path', path, e)
     except Exception as e:
         ex('UPDATE files SET probed=2,err=? WHERE path=?', (str(e)[:200], path))
 
 
-def probe_loop():
+def _probe_left():
+    STATUS['probe_left'] = q1('SELECT count(*) c FROM files WHERE probed=3 OR (probed=0 AND retry<=?)', (time.time(),))['c']
+
+
+def _claim_probe():
+    """The next file to probe, marked as in progress (probed=3); None when nothing is due."""
+    with _db_lock:
+        r = q1('SELECT path FROM files WHERE probed=0 AND retry<=? ORDER BY dir, name LIMIT 1', (time.time(),))
+        if r:
+            ex('UPDATE files SET probed=3 WHERE path=?', (r['path'],))
+    return r
+
+
+def _probe_round():
+    _probe_ev.wait(600)
+    _probe_ev.clear()
     while True:
-        _probe_ev.wait(600)
-        _probe_ev.clear()
-        while True:
-            with _db_lock:          # claim (probed=3: in progress)
-                r = q1('SELECT path FROM files WHERE probed=0 ORDER BY dir, name LIMIT 1')
-                if r:
-                    ex('UPDATE files SET probed=3 WHERE path=?', (r['path'],))
-            STATUS['probe_left'] = q1('SELECT count(*) c FROM files WHERE probed IN (0,3)')['c']
-            if not r:
-                break
+        r = _claim_probe()
+        _probe_left()
+        if not r:
+            break
+        try:
             yield_to_viewers()
             probe_one(r['path'])
-            _thumb_ev.set()
-        STATUS['probe_left'] = q1('SELECT count(*) c FROM files WHERE probed IN (0,3)')['c']
+        finally:
+            ex('UPDATE files SET probed=0 WHERE path=? AND probed=3', (r['path'],))     # not left claimed after an error
+        _thumb_ev.set()
+    _probe_left()
+
+
+def probe_loop():
+    forever('probe', _probe_round)
 
 
 # ---------------------------------------------------------------- preview frames
@@ -596,7 +679,7 @@ def remake_thumb(i, at=None):
 
 def reset_all():
     """Full rebuild: forget the analysis and previews of every file (they are made again in the background)."""
-    ex("UPDATE files SET probed=0, thumb=0, thumb_t=0, err=''")
+    ex("UPDATE files SET probed=0, thumb=0, thumb_t=0, err='', tries=0, retry=0")
     shutil.rmtree(THUMBS, ignore_errors=True)
     os.makedirs(THUMBS, exist_ok=True)
 
@@ -608,44 +691,97 @@ def want_thumbs(ids):
     _thumb_ev.set()
 
 
-def thumb_loop():
-    while True:
-        _thumb_ev.wait(600)
-        _thumb_ev.clear()
-        while True:
-            r = None
-            with _db_lock:          # claim a file (thumb=3: in progress) so the workers do not take the same one
-                while _thumb_q:
-                    i = _thumb_q.popleft()
-                    r = q1('SELECT * FROM files WHERE id=? AND probed IN (0,1) AND thumb=0', (i,))
-                    if r:
-                        break
-                if not r:
-                    r = q1('SELECT * FROM files WHERE probed=1 AND thumb=0 ORDER BY added DESC, path LIMIT 1')
-                if r:
-                    ex('UPDATE files SET thumb=3 WHERE id=?', (r['id'],))
-            STATUS['thumb_left'] = q1('SELECT count(*) c FROM files WHERE probed=1 AND thumb IN (0,3)')['c']
-            if not r:
+def _claim_thumb():
+    """The next file for a preview (folders being viewed first), marked as in progress (thumb=3)."""
+    r = None
+    with _db_lock:          # claim a file (thumb=3: in progress) so the workers do not take the same one
+        while _thumb_q:
+            i = _thumb_q.popleft()
+            r = q1('SELECT * FROM files WHERE id=? AND probed IN (0,1) AND thumb=0', (i,))
+            if r:
                 break
+        if not r:
+            r = q1('SELECT * FROM files WHERE probed=1 AND thumb=0 AND retry<=? ORDER BY added DESC, path LIMIT 1', (time.time(),))
+        if r:
+            ex('UPDATE files SET thumb=3 WHERE id=?', (r['id'],))
+    return r
+
+
+def thumb_one(r):
+    """Make the preview of a claimed file (probing it first if needed); failures are recorded, transient ones retried."""
+    if r['probed'] == 0:      # a folder being viewed: probe it right here
+        ex('UPDATE files SET probed=3 WHERE id=? AND probed=0', (r['id'],))
+        probe_one(r['path'])
+        r = q1('SELECT * FROM files WHERE id=?', (r['id'],))
+        if r['probed'] != 1:
+            ex('UPDATE files SET thumb=? WHERE id=?', (0 if r['probed'] == 0 else 2, r['id']))     # 0: retried later
+            return
+    try:
+        _reachable(abspath(r['path']))
+        make_thumb(r)
+        ex('UPDATE files SET tries=0,retry=0 WHERE id=?', (r['id'],))
+    except (Transient, subprocess.TimeoutExpired, OSError) as e:
+        defer('thumb', 'id', r['id'], e)
+    except Exception as e:
+        ex('UPDATE files SET thumb=2,err=? WHERE id=?', (str(e)[:200], r['id']))
+
+
+def _thumb_round():
+    _thumb_ev.wait(600)
+    _thumb_ev.clear()
+    while True:
+        r = _claim_thumb()
+        STATUS['thumb_left'] = q1('SELECT count(*) c FROM files WHERE probed=1 AND (thumb=3 OR (thumb=0 AND retry<=?))', (time.time(),))['c']
+        if not r:
+            break
+        try:
             yield_to_viewers()
-            if r['probed'] == 0:      # a folder being viewed: probe it right here
-                ex('UPDATE files SET probed=3 WHERE id=? AND probed=0', (r['id'],))
-                probe_one(r['path'])
-                r = q1('SELECT * FROM files WHERE id=?', (r['id'],))
-                if r['probed'] != 1:
-                    ex('UPDATE files SET thumb=2 WHERE id=?', (r['id'],))
-                    continue
-            try:
-                make_thumb(r)
-            except Exception as e:
-                ex('UPDATE files SET thumb=2,err=? WHERE id=?', (str(e)[:200], r['id']))
-        STATUS['thumb_left'] = 0
+            thumb_one(r)
+        finally:
+            ex('UPDATE files SET thumb=0 WHERE id=? AND thumb=3', (r['id'],))      # not left claimed after an error
+    STATUS['thumb_left'] = 0
+
+
+def thumb_loop():
+    forever('thumb', _thumb_round)
+
+
+def _scan_round():
+    scan()
+    time.sleep(max(600, RESCAN_H * 3600))
 
 
 def scan_loop():
+    forever('scan', _scan_round)
+
+
+# ---------------------------------------------------------------- background work that must not die silently
+ERR_PAUSE = 30           # seconds a loop waits after an unexpected error
+
+
+def forever(name, step):
+    """Run step() again and again; an error is logged and the loop goes on after a pause (one bad file or a
+    database hiccup must not stop the thread for good)."""
     while True:
-        scan()
-        time.sleep(max(600, RESCAN_H * 3600))
+        try:
+            step()
+        except Exception as e:
+            traceback.print_exc()
+            STATUS['err'] = ('%s: %s' % (name, e))[:200]
+            time.sleep(ERR_PAUSE)
+
+
+def bg(fn, *args):
+    """Run fn(*args) in a background thread; an error is logged and shown in Settings (STATUS['err'])."""
+    def run():
+        try:
+            fn(*args)
+        except Exception as e:
+            traceback.print_exc()
+            STATUS['err'] = ('%s: %s' % (getattr(fn, '__name__', 'task'), e))[:200]
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t
 
 
 THUMB_WORKERS = int(os.environ.get('MEDIA_THUMB_WORKERS', '2'))

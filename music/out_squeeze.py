@@ -9,6 +9,7 @@ import asyncio, socket, struct, time
 import outputs as O
 
 SLIM_PORT = 3483
+READ_TIMEOUT = 60       # a player answers keepalive()'s status request every 5 s: this long silent, it is gone
 
 
 def gain(v):
@@ -144,9 +145,9 @@ async def client(reader, writer):
     dev = None
     try:
         while True:
-            head = await reader.readexactly(8)
+            head = await asyncio.wait_for(reader.readexactly(8), READ_TIMEOUT)
             op, n = head[:4], struct.unpack('>I', head[4:])[0]
-            p = await reader.readexactly(n) if n else b''
+            p = await asyncio.wait_for(reader.readexactly(n), READ_TIMEOUT) if n else b''
             if op == b'HELO':
                 mac = ':'.join('%02x' % b for b in p[2:8])
                 caps = p[36:].decode('latin-1', 'replace') if len(p) > 36 else ''
@@ -155,6 +156,8 @@ async def client(reader, writer):
                 dev = O.DEVICES.get(did)
                 name = kv.get('Name') or (dev.name if dev else default_name(mac, kv))
                 if dev:
+                    if dev.w is not None and dev.w is not writer:     # the old connection (dead or not) is closed
+                        dev.w.close()
                     dev.w, dev.alive, dev.started, dev.queued = writer, True, False, None
                     if dev.state in ('play', 'load'):           # it reconnected while playing: carry on from where it was
                         O.spawn(dev.go(dev.pos, dev.at()))
@@ -177,6 +180,8 @@ async def client(reader, writer):
                 O.log('squeeze:', op, p[:120])
             elif op == b'BYE!':
                 break
+    except asyncio.TimeoutError:
+        O.log('squeeze: no word for %d s from' % READ_TIMEOUT, dev.name if dev else peer)
     except (asyncio.IncompleteReadError, ConnectionError, OSError):
         pass
     finally:

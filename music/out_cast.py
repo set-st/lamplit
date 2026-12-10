@@ -45,12 +45,24 @@ class Cast(O.Device):
         with self.clock:
             if self.cc is not None and self.cc.socket_client.is_connected:
                 return self.cc
+            old, self.cc = self.cc, None
+            if old is not None:                 # its threads and socket go (else every reconnect leaves one running)
+                self.drop(old)
             cc = pychromecast.get_chromecast_from_cast_info(self.info, zc())
-            cc.wait(timeout=15)
+            cc.wait(timeout=15)                 # returns after the timeout without raising
+            if not cc.socket_client.is_connected:
+                self.drop(cc)
+                raise ConnectionError('Cast: %s did not answer' % self.name)
             cc.media_controller.register_status_listener(self)
             cc.register_status_listener(self)
             self.cc = cc
             return cc
+
+    def drop(self, cc):
+        try:
+            cc.disconnect(timeout=5)
+        except Exception as e:
+            O.log(self.name, 'cast: disconnect failed:', repr(e))
 
     # pychromecast listeners (its threads)
     def new_media_status(self, st):

@@ -80,10 +80,11 @@ else if(NOHLS){var s0=v.getAttribute('src');v.removeAttribute('src');++gen;attac
 else if(!IOS)v.load();
 /* captions list arrives once the server has the stream info */
 var cw=document.getElementById('cwrap');
-if(cw)X('GET',D.P+'api/subs?v='+D.id,null,function(s,t){var a=[];try{a=JSON.parse(t)}catch(e){}if(!a.length)return;
- var h='<select class="btn" id="csel"><option value="">'+D.t.cc+'</option>';
- for(var i=0;i<a.length;i++)h+='<option value="'+a[i].l+'">'+a[i].name.replace(/</g,'&lt;')+(a[i].auto?' (auto)':'')+'</option>';
- cw.innerHTML=h+'</select>';cs=document.getElementById('csel');cs.onchange=ccs});
+if(cw)X('GET',D.P+'api/subs?v='+D.id,null,function(s,t){var a=[];try{a=JSON.parse(t)}catch(e){}if(!a||!a.length)return;
+ var sel=document.createElement('select');sel.className='btn';sel.id='csel';
+ function opt(val,txt){var o=document.createElement('option');o.value=val;o.text=txt;sel.appendChild(o)}
+ opt('',D.t.cc);for(var i=0;i<a.length;i++)opt(String(a[i].l),String(a[i].name)+(a[i].auto?' (auto)':''));
+ cw.innerHTML='';cw.appendChild(sel);cs=sel;cs.onchange=ccs});
 /* quality / speed / captions */
 var qs=document.getElementById('qsel');if(qs)qs.onchange=function(){D.q=qs.value;
  X('POST',D.P+'api/set',E({q:qs.value}));var src=D.P+'hls/'+D.id+'/'+qs.value+'/index.m3u8';setSrc(src,v.currentTime||want,true)};
@@ -110,7 +111,7 @@ v.addEventListener('ended',function(){save(true);X('POST',D.P+'api/pos',E({v:D.i
  X('GET',D.next,null,function(s,t){if(s!=200){location.href=D.next;return}
   var d=document.createElement('div');d.innerHTML=t.replace(/^[\s\S]*?<body[^>]*>/,'').replace(/<\/body>[\s\S]*$/,'');
   var nd=d.querySelector('#pd');if(!nd){location.href=D.next;return}
-  var nD=JSON.parse(nd.textContent||nd.innerHTML);
+  var nD;try{nD=JSON.parse(nd.textContent||nd.innerHTML)}catch(x){location.href=D.next;return}
   ['info','side'].forEach(function(id){var a=document.getElementById(id),b=d.querySelector('#'+id);if(a&&b)a.innerHTML=b.innerHTML});
   var url=D.next;for(var k in nD)D[k]=nD[k];document.title=D.title;
   try{history.replaceState(null,'',url)}catch(x){}

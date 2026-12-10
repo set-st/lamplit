@@ -485,8 +485,10 @@ def _desc_html(ad, vid, esc):
             m = re.match(r'https?://(?:www\.|m\.)?(?:youtube\.com/(?:watch\?v=|shorts/|live/)|youtu\.be/)([\w-]{11})', url)
             if m:
                 out.append('<a href="/tube/watch?v=%s">%s</a>' % (m.group(1), esc(label)))
-            else:
+            elif re.match(r'https?://', url, re.I):
                 out.append('<a href="%s" target="_blank" rel="noreferrer">%s</a>' % (esc(url), esc(label)))
+            else:            # javascript:, data: etc.: never a link
+                out.append(esc(label))
         else:
             out.append(esc(label))
         pos = a + n

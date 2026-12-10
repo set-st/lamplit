@@ -532,7 +532,7 @@ def on_scan(moves, added):
                         LINK[f] = b
     link_versions()
     if added:
-        threading.Thread(target=describe_new, args=(added,), daemon=True).start()
+        lib.bg(describe_new, added)
 
 
 def describe_new(ids):
@@ -716,5 +716,5 @@ def all_genres():
 
 
 _load()
-threading.Thread(target=link_versions, daemon=True).start()
+lib.bg(link_versions)
 lib.ON_SCAN.append(on_scan)

@@ -23,7 +23,7 @@ services:
       - --vice-opt-navigation-forwarding=no
 
   proxy:
-    image: nginx:1.27-alpine
+    image: nginx:1.27.5-alpine
     container_name: browservice-proxy
     restart: unless-stopped
     ports:
@@ -50,7 +50,7 @@ services:
   # Optional (profile "https"): tools/cert.sh adds COMPOSE_PROFILES=https to .env once it has a certificate, so
   # a fresh machine does not start it before certs/cloudflare.ini exists.
   certbot:
-    image: certbot/dns-cloudflare
+    image: certbot/dns-cloudflare:v5.10.0   # the same tag in tools/cert.sh
     profiles: ["https"]
     container_name: certbot
     restart: unless-stopped
@@ -89,6 +89,12 @@ services:
       - ./export:/export:ro                           # export/fb2: EPUBs made from FB2 files of a read-only folder
       - ${BOOKS_HOST_DIR:-/media}:/host:ro,rslave     # the host's folders: the books folder may be picked among them in Settings
     command: ["python3", "-u", "/app/app.py"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8090/read/_favicon.png', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   vnc-panel:
     build: ./vnc
@@ -140,6 +146,12 @@ services:
       - ./tube:/app:ro
       - ./shared:/shared:ro          # styles and templates shared by Movies, Music, Tube and Books
       - ./tube-data:/data
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8095/tube/favicon.png', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   # Home music library: http://<server>:8080/music/
   music:
@@ -160,6 +172,12 @@ services:
       # the host folder in which the library folder is picked in Settings (/host inside, only read); rslave: network
       # shares mounted later appear too. The choice is kept in music-data/config.json.
       - ${MUSIC_HOST_DIR:-/media}:/host:ro,rslave
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8097/music/favicon.png', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   # Music on devices in the network: Google Cast, AirPlay, Squeezebox players (port 3483), Bluetooth (the host's adapter).
   # Host network: mDNS discovery, AirPlay's UDP channels and the Squeezebox players connecting need it. nginx talks to it
@@ -173,6 +191,7 @@ services:
     restart: unless-stopped
     network_mode: host
     cap_add: [NET_ADMIN, NET_RAW]   # Bluetooth (BlueZ inside the container)
+    security_opt: [no-new-privileges:true]   # runs as root (Bluetooth needs it); nothing in it may gain more
     environment:
       - HTTP_PORT=${HTTP_PORT:-8080}
       - MUSIC_ROOT=${MUSIC_ROOT:-/host/blackbox_music}
@@ -203,6 +222,7 @@ services:
       - MEDIA_RESCAN_HOURS=${MEDIA_RESCAN_HOURS:-6}
       - MEDIA_TAIL_DAYS=${MEDIA_TAIL_DAYS:-30}
       - MEDIA_HWACCEL=${MEDIA_HWACCEL:-auto}
+      - TMDB_API_KEY=${TMDB_API_KEY:-}   # optional TMDB key (descriptions, posters); a key set in Settings wins
     volumes:
       - ./media:/app:ro
       - ./shared:/shared:ro          # styles and templates shared by Movies, Music, Tube and Books
@@ -211,5 +231,12 @@ services:
       - ./media-data:/data
       - ./apps-data:/apps:ro           # the Android app, still offered at /movies/app.apk for its older builds
       # the host folder in which source and cache folders are picked in Settings (/host inside the container);
-      # rslave: network shares mounted later appear too. The app only reads sources; it writes only to the cache folder.
-      - ${MEDIA_HOST_DIR:-/media}:/host:rslave
+      # rslave: network shares mounted later appear too. Read-only: the app only reads sources; the transcoding cache
+      # stays in media-data (a cache folder chosen under /host is refused as not writable).
+      - ${MEDIA_HOST_DIR:-/media}:/host:ro,rslave
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8096/movies/favicon.png', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s

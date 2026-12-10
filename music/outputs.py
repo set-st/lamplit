@@ -9,7 +9,7 @@ port 3483 and the Bluetooth adapter need it.
 Each device keeps its own queue here, so it plays on with every browser closed and any browser can take control.
 HTTP on a unix socket (/data/out/out.sock): nginx passes /music/api/out/* to /out/*, the devices fetch the audio
 from http://<server>:8080/music/api/out/s/<track> (no other port is opened for them)."""
-import asyncio, json, os, socket, time, traceback
+import asyncio, json, math, os, socket, time, traceback
 from aiohttp import web
 import lib
 
@@ -21,6 +21,8 @@ MIME = {'.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.mp4'
         '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.wav': 'audio/wav'}
 LOOP = None
 DEVICES = {}                      # id -> Device
+CMD_WAIT = 20                     # seconds a command's HTTP answer waits for the device (the command itself goes on)
+CMD_MAX = 90                      # a command still not done after this is given up, so a hung device can't block the next ones
 _saved = {}
 
 
@@ -68,9 +70,29 @@ def lan_ip(peer='192.168.1.1'):
 
 # ---------------------------------------------------------------- tracks
 TCOLS = 'id, title, artist, artist_id, album, album_id, dur, path, codec'
+TRACK_TTL = 120                   # seconds a song's row is kept here (status() and the clock ask for it all the time)
+_tracks = {}                      # id -> (when read, row)
 
 
 def track(tid):
+    """track_row(tid), from the memory when read lately: the event loop asks for it every second, the database is
+    asked (in a thread: warm()) when a queue comes."""
+    c = _tracks.get(tid)
+    if c and time.monotonic() - c[0] < TRACK_TTL:
+        return c[1]
+    if len(_tracks) > 5000:
+        _tracks.clear()
+    r = track_row(tid)
+    _tracks[tid] = (time.monotonic(), r)
+    return r
+
+
+def warm(ids):
+    """The rows of these tracks into the memory (blocking: call it in a thread)."""
+    return {i: track(i) for i in ids}
+
+
+def track_row(tid):
     """A song, or a radio station in the same shape (live=1, src: its MP3 stream through nginx)."""
     if tid[:1] == 'r':
         st = lib.q1('SELECT id, name, tags, country, icon FROM stations WHERE id=?', (tid,))
@@ -168,6 +190,7 @@ class Device:
         self.reported = ''
         self.alive = True
         self.lock = asyncio.Lock()
+        self.cmd_lock = asyncio.Lock()    # the browsers' commands one after another (go() inside takes self.lock)
 
     # the position
     def at(self):
@@ -213,6 +236,15 @@ class Device:
             return self.pos + 1
         return 0 if (self.rep == 1 or not auto) else None
 
+    async def serial(self, coro):
+        """A browser's command (cmd, load), after the ones before it."""
+        async with self.cmd_lock:
+            try:
+                await asyncio.wait_for(coro, CMD_MAX)
+            except asyncio.TimeoutError as e:
+                log(self.name, 'command timed out after', CMD_MAX, 's')
+                self.failed(e)
+
     async def safe(self, coro):
         try:
             await coro
@@ -233,6 +265,7 @@ class Device:
             await self.safe(self._play(t, at, self.gen))
 
     async def load(self, ids, pos, at, rep, play, cid):
+        await asyncio.to_thread(warm, ids)
         same = self.state in ('play', 'load') and play and 0 <= pos < len(ids) and self.cur() and self.cur()['id'] == ids[pos]
         self.ids, self.rep, self.cid = ids, rep, cid or self.cid
         self.qv += 1
@@ -437,7 +470,7 @@ async def h_status(req):
 
 async def h_queue(req):
     d = device(req)
-    rows = {i: track(i) for i in d.ids}
+    rows = await asyncio.to_thread(warm, list(d.ids))
     return web.json_response({**d.status(), 'tracks': tjson([rows[i] for i in d.ids if rows.get(i)])},
                              headers={'Cache-Control': 'no-store'})
 
@@ -448,8 +481,8 @@ async def h_play(req):
     ids = [i for i in (f.get('ids') or '').split(',') if len(i) == 12 and i.isalnum()]
     if not ids:
         raise web.HTTPBadRequest(text='no tracks')
-    spawn(d.load(ids, int(f.get('pos') or 0), float(f.get('at') or 0), int(f.get('rep') or 0), f.get('play', '1') == '1',
-                 f.get('u', '')))
+    spawn(d.serial(d.load(ids, int(f.get('pos') or 0), float(f.get('at') or 0), int(f.get('rep') or 0),
+                          f.get('play', '1') == '1', f.get('u', ''))))
     await asyncio.sleep(0.05)
     return web.json_response(d.status())
 
@@ -460,20 +493,34 @@ async def h_cmd(req):
     c = f.get('c', '')
     if c not in ('pause', 'resume', 'toggle', 'next', 'prev', 'jump', 'seek', 'vol', 'rep', 'stop', 'br'):
         raise web.HTTPBadRequest(text='bad command')
-    try:
-        await asyncio.wait_for(d.cmd(c, f.get('v', '0')), 20)
+    task = spawn(d.serial(d.cmd(c, f.get('v', '0'))))
+    try:                                   # only the answer stops waiting: the command is not cut in the middle
+        await asyncio.wait_for(asyncio.shield(task), CMD_WAIT)
     except asyncio.TimeoutError:
         pass
+    except Exception:
+        pass                               # logged by spawn(); the status tells the browser where the device is
     return web.json_response(d.status())
+
+
+def seconds(v):
+    """?ss=: a start position in seconds (0 when absent), else HTTPBadRequest."""
+    try:
+        ss = float(v or 0)
+    except ValueError:
+        raise web.HTTPBadRequest(text='bad ss')
+    if not math.isfinite(ss) or ss < 0:
+        raise web.HTTPBadRequest(text='bad ss')
+    return ss
 
 
 async def h_stream(req):
     """The audio a device fetches: the file itself (ranges, so it can seek) or ffmpeg's output (?f=flac|mp3|wav,
     ?ss=seconds to start later)."""
-    t = track(req.match_info['tid'])
-    if not t or not os.path.exists(fpath(t)):
+    t = await asyncio.to_thread(track, req.match_info['tid'])
+    if not t or not await asyncio.to_thread(os.path.exists, fpath(t)):       # the library may be a slow network share
         raise web.HTTPNotFound()
-    f, ss = req.query.get('f', ''), float(req.query.get('ss') or 0)
+    f, ss = req.query.get('f', ''), seconds(req.query.get('ss'))
     if not f and not ss:
         ext = os.path.splitext(t['path'])[1].lower()
         return web.FileResponse(fpath(t), headers={'Cache-Control': 'no-store', 'Content-Type': MIME.get(ext, 'application/octet-stream')})
@@ -484,8 +531,8 @@ async def h_stream(req):
                                                 stderr=asyncio.subprocess.DEVNULL)
     resp = web.StreamResponse(headers={'Content-Type': {'flac': 'audio/flac', 'mp3': 'audio/mpeg', 'wav': 'audio/wav'}[fmt],
                                        'Cache-Control': 'no-store'})
-    await resp.prepare(req)
-    try:
+    try:                                   # from here on ffmpeg is killed whatever happens (the device may be gone already)
+        await resp.prepare(req)
         while True:
             b = await proc.stdout.read(65536)
             if not b:
@@ -499,7 +546,6 @@ async def h_stream(req):
             proc.kill()
             await proc.wait()
     return resp
-
 
 
 async def tick():
@@ -517,7 +563,8 @@ async def tick():
                 if at > 30 or (t['dur'] and at > t['dur'] / 2):
                     d.reported = t['id']
                     try:
-                        lib.ex('INSERT INTO plays(cid, track_id, ts) VALUES (?,?,?)', (d.cid, t['id'], time.time()))
+                        await asyncio.to_thread(lib.ex, 'INSERT INTO plays(cid, track_id, ts) VALUES (?,?,?)',
+                                                (d.cid, t['id'], time.time()))
                     except Exception as e:
                         log('plays:', e)
 

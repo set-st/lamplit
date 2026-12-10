@@ -21,7 +21,7 @@ How the HTML is made (every page comes from templates/, Jinja2; Python builds no
   trusted HTML: icons, the JSON blob, the video description made by yt.video_page(); labels with entities are Markup.
 - Parts sent alone (the next cards of a grid, comments, "in the playlist", the activity panel) come from a macro:
   macros(name).macro(...) returns Markup; frag() sends it."""
-import base64, gzip, hashlib, html, json, os, re, sys, threading, time, urllib.parse, urllib.request
+import base64, gzip, hashlib, html, json, os, re, sys, threading, time, traceback, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import jinja2
@@ -241,29 +241,59 @@ def new_user(name, color):
             'lists': {'wl': {'name': '', 'items': []}, 'likes': {'name': '', 'items': []}}}
 
 
+class SaveError(OSError):
+    """A profile could not be written to disk (it stays pending and is retried by flush())."""
+
+
+def log_err(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+def read_json(path):
+    with open(path, encoding='utf-8') as fh:
+        return json.load(fh)
+
+
+def keep_aside(path, e):
+    """A file that cannot be parsed: rename it to <path>.corrupt-<time> (kept for recovery) and say so loudly."""
+    bad = '%s.corrupt-%d' % (path, time.time())
+    try:
+        os.replace(path, bad)
+    except OSError as e2:
+        bad = 'left in place (%s)' % e2
+    log_err('!!! CORRUPT DATA FILE %s: %s -> %s' % (path, e, bad))
+
+
 class Store:
     """Profiles on disk: tube-data/profiles.json (order) + tube-data/users/<id>.json (one file per profile).
-    In memory: {'users': {id: {name, color, subs, hist, lists, saved, offline}}, 'order': [ids]}."""
+    In memory: {'users': {id: {name, color, subs, hist, lists, saved, offline}}, 'order': [ids]}.
+    A profile whose file cannot be read stays in profiles.json (self.lost), it is never dropped silently."""
     def __init__(self, data_dir):
         self.lock = threading.RLock()
         self.udir = os.path.join(data_dir, 'users')
         self.index = os.path.join(data_dir, 'profiles.json')
-        self.dirty = set()
+        self.dirty, self.lost, self.index_broken = set(), [], False
         os.makedirs(self.udir, exist_ok=True)
         old = os.path.join(data_dir, 'user.json')
         if os.path.exists(self.index):
-            order = json.load(open(self.index)).get('order', [])
             users = {}
-            for uid in order:
+            for uid in self._read_order():
                 try:
-                    users[uid] = json.load(open(os.path.join(self.udir, uid + '.json')))
-                except Exception as e:
-                    print('profile', uid, 'unreadable:', e, file=sys.stderr)
-            self.d = {'users': users, 'order': [u for u in order if u in users]}
+                    users[uid] = read_json(os.path.join(self.udir, uid + '.json'))
+                    if not isinstance(users[uid], dict):
+                        del users[uid]
+                        raise ValueError('not a profile object')
+                except ValueError as e:
+                    keep_aside(os.path.join(self.udir, uid + '.json'), e)
+                    self.lost.append(uid)
+                except OSError as e:
+                    log_err('!!! profile', uid, 'unreadable (kept in the index):', e)
+                    self.lost.append(uid)
+            self.d = {'users': users, 'order': [u for u in users]}
             migrated = False
         else:
             try:
-                d = json.load(open(old))
+                d = read_json(old)
             except Exception:
                 d = {}
             if 'users' not in d:            # single-user file of the first versions -> profile "u1"
@@ -288,26 +318,60 @@ class Store:
             self.save_all()
             if os.path.exists(old):
                 os.replace(old, old + '.migrated')     # kept as a backup of the old single-file format
+        elif self.index_broken:
+            self.save_index()
+
+    def _read_order(self):
+        """Profile ids from profiles.json; if it is corrupt, from users/*.json (u1 first, then by creation)."""
+        try:
+            order = read_json(self.index).get('order', [])
+            if isinstance(order, list) and all(isinstance(u, str) for u in order):
+                return order
+            e = ValueError('no list of profile ids')
+        except (ValueError, AttributeError) as e_:
+            e = e_
+        keep_aside(self.index, e)
+        self.index_broken = True
+        ids = [n[:-5] for n in os.listdir(self.udir) if n.endswith('.json')]
+        return sorted(ids, key=lambda u: (len(u), u))
 
     @staticmethod
     def _write(path, obj):
         tmp = path + '.tmp'
-        with open(tmp, 'w') as f:
-            json.dump(obj, f, ensure_ascii=False)
-        os.replace(tmp, path)
+        try:
+            with open(tmp, 'w') as f:
+                json.dump(obj, f, ensure_ascii=False)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
     def save_index(self):
         with self.lock:
-            self._write(self.index, {'order': self.d['order']})
+            order = self.d['order'] + [u for u in self.lost if u not in self.d['users']]
+            try:
+                self._write(self.index, {'order': order})
+            except Exception as e:
+                log_err('profiles.json not written:', traceback.format_exc())
+                raise SaveError(str(e)) from e
 
     def save(self, uid=None):
-        """Write one profile (default: the profile of the current request) right away."""
+        """Write one profile (default: the profile of the current request) right away. On failure it stays
+        pending (flush() retries) and SaveError is raised."""
         with self.lock:
             uid = uid or getattr(REQ, 'uid', None)
             if uid is None:
                 return self.save_all()
             if uid in self.d['users']:
-                self._write(os.path.join(self.udir, uid + '.json'), self.d['users'][uid])
+                try:
+                    self._write(os.path.join(self.udir, uid + '.json'), self.d['users'][uid])
+                except Exception as e:
+                    self.dirty.add(uid)
+                    log_err('profile', uid, 'not written:', traceback.format_exc())
+                    raise SaveError(str(e)) from e
             self.dirty.discard(uid)
 
     def save_all(self):
@@ -318,12 +382,16 @@ class Store:
 
     def mark(self, uid=None):
         """Changed, but can wait: written by flush() within a minute (playback positions)."""
-        self.dirty.add(uid or REQ.uid)
+        with self.lock:
+            self.dirty.add(uid or REQ.uid)
 
     def flush(self):
         with self.lock:
             for uid in list(self.dirty):
-                self.save(uid)
+                try:
+                    self.save(uid)
+                except SaveError:
+                    pass                # logged by save(); stays dirty, retried next time
 
     def remove(self, uid):
         with self.lock:
@@ -385,6 +453,8 @@ def hist_add(meta, pos=None, dur=None, flush=True):
             e['pos'] = pos
         if dur:
             e['len'] = dur
+        if e.get('len') and not e.get('dur'):
+            e['dur'] = fmt_dur(e['len'])
         e['ts'] = time.time()
         h[meta['id']] = e
         if len(h) > 3000:
@@ -746,9 +816,11 @@ def p_channel(h, s, qs, cid):
             v['ch'] = v.get('ch') or ''
         if v['type'] == 'playlist' and tab == 'playlists':
             v['ch'] = ''
-    if cid in U()['subs'] and head.get('thumb') and not U()['subs'][cid].get('thumb'):
-        U()['subs'][cid]['thumb'] = head['thumb']
-        db.save()
+    with db.lock:
+        sub = U()['subs'].get(cid)
+        if sub is not None and head.get('thumb') and not sub.get('thumb'):
+            sub['thumb'] = head['thumb']
+            db.mark()           # written within a minute; a disk problem does not break the page
     more = base + '&c=' + urllib.parse.quote(cont) if cont else None
     return page(s, head['title'] + ' — Tube', 'channels/channel.html', '', head=head, cid=cid, tab=tab,
                 tabs=('videos', 'shorts', 'streams', 'playlists', 'about'),
@@ -808,7 +880,10 @@ def p_watch(h, s, qs):
     pos = int(qs.get('t', '0') or 0) if re.match(r'^\d+$', qs.get('t', '') or '') else e.get('pos', 0)
     if e.get('len') and pos > e['len'] - 15:
         pos = 0
-    hist_add({'id': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid']})
+    try:
+        hist_add({'id': vid, 'title': v['title'], 'ch': v['ch'], 'cid': v['cid']})
+    except SaveError:
+        pass                # logged; the history entry stays pending and the video still plays
     # queue: YouTube playlist or a local list
     queue, qtitle = [], ''
     if local:
@@ -1270,12 +1345,25 @@ def save_cookies(text):
     if not any('youtube.com' in l for l in lines):
         return False
     tmp = yt.cookies_path() + '.tmp'
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'w') as fh:
-        fh.write('# Netscape HTTP Cookie File\n' + '\n'.join(lines) + '\n')
-    os.replace(tmp, yt.cookies_path())
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w') as fh:
+            fh.write('# Netscape HTTP Cookie File\n' + '\n'.join(lines) + '\n')
+        os.replace(tmp, yt.cookies_path())
+    finally:
+        rm_quiet(tmp)
     after_cookie_change()
     return True
+
+
+def rm_quiet(path):
+    """Remove a temporary file if it is still there."""
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        log_err('cannot remove', path, e)
 
 
 def after_cookie_change():
@@ -1298,7 +1386,8 @@ def fetch_img(url):
     key = hashlib.sha1(url.encode()).hexdigest()
     p = os.path.join(IMG, key[:2], key)
     if os.path.exists(p):
-        return open(p, 'rb').read(), 'image/jpeg'
+        with open(p, 'rb') as fh:
+            return fh.read(), 'image/jpeg'
     try:
         data = yt.http(url, timeout=15)
     except urllib.error.HTTPError as e:
@@ -1308,9 +1397,13 @@ def fetch_img(url):
     except Exception:
         return None, None
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p + '.tmp', 'wb') as f:
-        f.write(data)
-    os.replace(p + '.tmp', p)
+    tmp = '%s.%d.tmp' % (p, threading.get_ident())     # two requests for one image do not share a temp file
+    try:
+        with open(tmp, 'wb') as f:
+            f.write(data)
+        os.replace(tmp, p)
+    finally:
+        rm_quiet(tmp)
     return data, 'image/jpeg'
 
 
@@ -1325,9 +1418,9 @@ def prune_img():
                     fs.append((os.path.getatime(fp), fp))
             if len(fs) > 20000:
                 for _, fp in sorted(fs)[:len(fs) - 15000]:
-                    os.unlink(fp)
+                    rm_quiet(fp)
         except Exception:
-            pass
+            log_err('prune_img:', traceback.format_exc())
 
 
 def live_master(vid, q):
@@ -1726,227 +1819,332 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
         p = u.path[len(P):] if u.path.startswith(P) else ''
-        n = int(self.headers.get('Content-Length') or 0)
-        if n > 20 << 20:
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            n = -1
+        if n < 0:
+            self.close_connection = True
+            return self.send(400, 'bad Content-Length', 'text/plain')
+        if n > MAX_BODY:
+            self.close_connection = True       # the body is not read
             return self.send(413, 'too large', 'text/plain')
         raw = self.rfile.read(n) if n else b''
         self.begin()
         s = REQ.s = settings(self)
         if yt.logged_in():
             acc()
-        if p == 'api/profile':
-            f = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode('utf-8', 'replace'), keep_blank_values=True).items()}
-            a, uid = f.get('a'), f.get('u', '')
-            with db.lock:
-                if a == 'add':
-                    nid = 'u%d' % int(time.time() * 1000)
-                    used = {x.get('color') for x in db.d['users'].values()}
-                    color = next((c for c in COLORS if c not in used), COLORS[len(db.d['users']) % len(COLORS)])
-                    db.d['users'][nid] = new_user(f.get('name', '').strip()[:40], color)
-                    db.d['order'].append(nid)
-                    db.save(nid)
-                    db.save_index()
-                elif a == 'save' and uid in db.d['users']:
-                    db.d['users'][uid]['name'] = f.get('name', '').strip()[:40]
-                    if f.get('color') in COLORS:
-                        db.d['users'][uid]['color'] = f['color']
-                    db.save(uid)
-                elif a == 'del' and uid in db.d['users'] and len(db.d['users']) > 1:
-                    gone = db.d['users'].pop(uid)
-                    db.d['order'].remove(uid)
-                    db.remove(uid)
-                    db.save_index()
-                    for vid in gone.get('offline', {}):
-                        if not any(vid in x.get('offline', {}) for x in db.d['users'].values()):
-                            stream.remove_saved(vid)
-                    try:
-                        os.unlink(yt.cookies_path(uid))
-                    except OSError:
-                        pass
-                db.save()
-            return self.send(303, '', headers={'Location': P + 'who?m=1'})
-        if p == 'cookies':
-            parts = parse_multipart(self, raw)
-            text = (parts.get('file') or b'').decode('utf-8', 'replace').strip() or (parts.get('text') or b'').decode('utf-8', 'replace').strip()
-            ok_ = save_cookies(text)
-            msg = T(s, 'acc_saved') if ok_ else T(s, 'acc_invalid')
-            return self.send(303, '', headers={'Location': P + 'settings?amsg=' + urllib.parse.quote(msg) + '&back=' + urllib.parse.quote(safe_back((parts.get('back') or b'').decode('utf-8', 'replace')), safe='') + '#account'})
-        if p == 'api/cookies_del':
+        fn = POST.get(p)
+        if not fn:
+            return self.send(404, 'not found', 'text/plain')
+        f = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode('utf-8', 'replace'), keep_blank_values=True).items()}
+        try:
+            return fn(self, s, f, raw)
+        except SaveError:
+            return self.send(500, SAVE_FAILED, 'text/plain; charset=utf-8')
+        except Exception as e:
+            traceback.print_exc()
+            return self.send(500, 'error: %s' % e, 'text/plain; charset=utf-8')
+
+
+# ================================================================ POST endpoints: handler(h, s, form, raw body)
+MAX_BODY = 5 << 20       # the largest upload: cookies.txt or a subscriptions file (usually well under 1 MB)
+SAVE_FAILED = 'Could not save the profile data on the server (disk full or read-only?). The change is kept in memory and retried.'
+
+
+def ok(h):
+    return h.send(200, 'ok', 'text/plain')
+
+
+def post_profile(h, s, f, raw):
+    a, uid = f.get('a'), f.get('u', '')
+    with db.lock:
+        if a == 'add':
+            nid = 'u%d' % int(time.time() * 1000)
+            used = {x.get('color') for x in db.d['users'].values()}
+            color = next((c for c in COLORS if c not in used), COLORS[len(db.d['users']) % len(COLORS)])
+            db.d['users'][nid] = new_user(f.get('name', '').strip()[:40], color)
+            db.d['order'].append(nid)
+            db.save(nid)
+            db.save_index()
+        elif a == 'save' and uid in db.d['users']:
+            db.d['users'][uid]['name'] = f.get('name', '').strip()[:40]
+            if f.get('color') in COLORS:
+                db.d['users'][uid]['color'] = f['color']
+            db.save(uid)
+        elif a == 'del' and uid in db.d['users'] and len(db.d['users']) > 1:
+            gone = db.d['users'].pop(uid)
+            db.d['order'].remove(uid)
+            db.remove(uid)
+            db.save_index()
+            for vid in gone.get('offline', {}):
+                if not any(vid in x.get('offline', {}) for x in db.d['users'].values()):
+                    stream.remove_saved(vid)
             try:
-                os.unlink(yt.cookies_path())
+                os.unlink(yt.cookies_path(uid))
             except OSError:
                 pass
-            after_cookie_change()
-            if 'multipart' in self.headers.get('Content-Type', ''):   # the "Sign out" button lives in the upload form
-                fb = {k: v.decode('utf-8', 'replace') for k, v in parse_multipart(self, raw).items()}
+        db.save()
+    return h.send(303, '', headers={'Location': P + 'who?m=1'})
+
+
+def form_back(parts):
+    return urllib.parse.quote(safe_back((parts.get('back') or b'').decode('utf-8', 'replace')), safe='')
+
+
+def post_cookies(h, s, f, raw):
+    parts = parse_multipart(h, raw)
+    text = (parts.get('file') or b'').decode('utf-8', 'replace').strip() or (parts.get('text') or b'').decode('utf-8', 'replace').strip()
+    msg = T(s, 'acc_saved') if save_cookies(text) else T(s, 'acc_invalid')
+    return h.send(303, '', headers={'Location': P + 'settings?amsg=' + urllib.parse.quote(msg) + '&back=' + form_back(parts) + '#account'})
+
+
+def post_cookies_del(h, s, f, raw):
+    try:
+        os.unlink(yt.cookies_path())
+    except OSError:
+        pass
+    after_cookie_change()
+    if 'multipart' in h.headers.get('Content-Type', ''):   # the "Sign out" button lives in the upload form
+        back = form_back(parse_multipart(h, raw))
+    else:
+        back = urllib.parse.quote(safe_back(f.get('back', '')), safe='')
+    return h.send(303, '', headers={'Location': P + 'settings?back=' + back + '#account'})
+
+
+def post_import(h, s, f, raw):
+    parts = parse_multipart(h, raw)
+    text = (parts.get('file') or b'').decode('utf-8', 'replace') + '\n' + (parts.get('text') or b'').decode('utf-8', 'replace')
+    cnt = do_import(s, text)
+    return h.send(200, p_settings(h, s, {'back': safe_back((parts.get('back') or b'').decode('utf-8', 'replace'))},
+                                  '%s: %d' % (T(s, 'imported'), cnt)))
+
+
+def post_settings(h, s, f, raw, ajax=False):
+    for k in SPEC:
+        if k in f:
+            s[k] = f[k]
+    s = {k: (s[k] if (SPEC[k][1] is None or s[k] in SPEC[k][1]) else SPEC[k][0]) for k in SPEC}
+    s['gl'] = s['gl'].upper() if re.match(r'^[A-Za-z]{2}$', s['gl']) else 'UA'
+    if ajax:
+        return h.send(200, 'ok', 'text/plain', {'Set-Cookie': cookie(s)})
+    back = f.get('back', '')
+    if not back.startswith(P) or '\n' in back or '\r' in back:
+        back = P
+    return h.send(303, '', headers={'Location': back, 'Set-Cookie': cookie(s)})
+
+
+def post_pos(h, s, f, raw):
+    vid = f.get('v', '')
+    if re.match(r'^[\w-]{11}$', vid):
+        # periodic position updates are written within a minute; pause / leaving the page writes at once (f=1)
+        hist_add({'id': vid, 'title': f.get('title', ''), 'ch': f.get('ch', ''), 'cid': f.get('cid', ''),
+                  'dur': f.get('dur', '')}, int(float(f.get('pos', 0) or 0)), int(float(f.get('len', 0) or 0)),
+                 flush=f.get('f') == '1')
+    return ok(h)
+
+
+def post_prep(h, s, f, raw):     # the player, near the end with autoplay on: get the next video ready (static/player.js)
+    vid = f.get('v', '')
+    if re.match(r'^[\w-]{11}$', vid):
+        pool.submit(_safe, lambda: stream.prep(vid, int(s['q'])), None)
+    return ok(h)
+
+
+def post_sub(h, s, f, raw):
+    cid = f.get('cid', '')
+    if re.match(r'^UC[\w-]{22}$', cid) and acc():
+        try:
+            yt.subscribe(cid, f.get('on') == '1')
+            (_subc['ids'].add if f.get('on') == '1' else _subc['ids'].discard)(cid)
+            _subc['t'] = 0
+        except Exception as e:
+            return h.send(502, str(e), 'text/plain')
+    if re.match(r'^UC[\w-]{22}$', cid):
+        with db.lock:
+            if f.get('on') == '1':
+                U()['subs'][cid] = {'title': f.get('title', ''), 'thumb': f.get('thumb', ''), 'ts': time.time()}
             else:
-                fb = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode('utf-8', 'replace')).items()}
-            return self.send(303, '', headers={'Location': P + 'settings?back=' + urllib.parse.quote(safe_back(fb.get('back', '')), safe='') + '#account'})
-        if p == 'import':
-            parts = parse_multipart(self, raw)
-            text = (parts.get('file') or b'').decode('utf-8', 'replace') + '\n' + (parts.get('text') or b'').decode('utf-8', 'replace')
-            cnt = do_import(s, text)
-            return self.send(200, p_settings(self, s, {'back': safe_back((parts.get('back') or b'').decode('utf-8', 'replace'))},
-                                             '%s: %d' % (T(s, 'imported'), cnt)))
-        f = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode('utf-8', 'replace'), keep_blank_values=True).items()}
-        ok = lambda: self.send(200, 'ok', 'text/plain')
-        if p == 'api/settings' or p == 'api/set':
-            for k in SPEC:
-                if k in f:
-                    s[k] = f[k]
-            s = {k: (s[k] if (SPEC[k][1] is None or s[k] in SPEC[k][1]) else SPEC[k][0]) for k in SPEC}
-            s['gl'] = s['gl'].upper() if re.match(r'^[A-Za-z]{2}$', s['gl']) else 'UA'
-            if p == 'api/set':
-                return self.send(200, 'ok', 'text/plain', {'Set-Cookie': cookie(s)})
-            back = f.get('back', '')
-            if not back.startswith(P) or '\n' in back or '\r' in back:
-                back = P
-            return self.send(303, '', headers={'Location': back, 'Set-Cookie': cookie(s)})
-        if p == 'api/pos':
-            vid = f.get('v', '')
-            if re.match(r'^[\w-]{11}$', vid):
-                # periodic position updates are written within a minute; pause / leaving the page writes at once (f=1)
-                hist_add({'id': vid, 'title': f.get('title', ''), 'ch': f.get('ch', ''), 'cid': f.get('cid', ''),
-                          'dur': f.get('dur', '')}, int(float(f.get('pos', 0) or 0)), int(float(f.get('len', 0) or 0)),
-                         flush=f.get('f') == '1')
-                e = U()['hist'][vid]
-                if e.get('len') and not e.get('dur'):
-                    e['dur'] = fmt_dur(e['len'])
-            return ok()
-        if p == 'api/prep':     # the player, near the end with autoplay on: get the next video ready (static/player.js)
-            vid = f.get('v', '')
-            if re.match(r'^[\w-]{11}$', vid):
-                pool.submit(_safe, lambda: stream.prep(vid, int(s['q'])), None)
-            return ok()
-        if p == 'api/sub':
-            cid = f.get('cid', '')
-            if re.match(r'^UC[\w-]{22}$', cid) and acc():
-                try:
-                    yt.subscribe(cid, f.get('on') == '1')
-                    (_subc['ids'].add if f.get('on') == '1' else _subc['ids'].discard)(cid)
-                    _subc['t'] = 0
-                except Exception as e:
-                    return self.send(502, str(e), 'text/plain')
-            if re.match(r'^UC[\w-]{22}$', cid):
-                with db.lock:
-                    if f.get('on') == '1':
-                        U()['subs'][cid] = {'title': f.get('title', ''), 'thumb': f.get('thumb', ''), 'ts': time.time()}
-                    else:
-                        U()['subs'].pop(cid, None)
-                    db.save()
-            return ok()
-        if p == 'api/list':
-            key, vid = f.get('key', ''), f.get('id', '')
-            if acc() and re.match(r'^[\w-]{11}$', vid) and (key in ('wl', 'likes') or key.startswith('yt:') or key == '_new'):
-                try:
-                    on = f.get('on') == '1'
-                    if key == 'likes':
-                        yt.like(vid, on)
-                    elif key == 'wl':
-                        yt.playlist_edit('WL', vid, on)
-                    elif key.startswith('yt:'):
-                        yt.playlist_edit(key[3:], vid, on)
-                        return ok()
-                    else:
-                        yt.act('playlist/create', {'title': f.get('name', '').strip()[:100] or time.strftime('%Y-%m-%d'),
-                                                   'videoIds': [vid]})
-                        return ok()
-                except Exception as e:
-                    return self.send(502, str(e), 'text/plain')
-            if key == '_new':
-                name = f.get('name', '').strip()[:100]
-                key = 'p%d' % int(time.time() * 1000)
-                with db.lock:
-                    U()['lists'][key] = {'name': name or time.strftime('%Y-%m-%d'), 'items': []}
-            if key in U()['lists'] and re.match(r'^[\w-]{11}$', vid):
-                with db.lock:
-                    items = [x for x in U()['lists'][key]['items'] if x['id'] != vid]
-                    if f.get('on') == '1':
-                        items.append(vmeta({'id': vid, 'title': f.get('title', ''), 'ch': f.get('ch', ''),
-                                            'cid': f.get('cid', ''), 'dur': f.get('dur', '')}))
-                    U()['lists'][key]['items'] = items
-                    db.save()
-            return ok()
-        if p == 'api/newlist':
-            name = f.get('name', '').strip()[:100]
-            if name:
-                with db.lock:
-                    U()['lists']['p%d' % int(time.time() * 1000)] = {'name': name, 'items': []}
-                    db.save()
-            return self.send(303, '', headers={'Location': P + 'library'})
-        if p == 'api/renlist':
-            k = f.get('key', '')
-            if k in U()['lists'] and k not in ('wl', 'likes') and f.get('name', '').strip():
-                with db.lock:
-                    U()['lists'][k]['name'] = f['name'].strip()[:100]
-                    db.save()
-            return ok()
-        if p == 'api/dellist':
-            k = f.get('key', '')
-            if k in U()['lists'] and k not in ('wl', 'likes'):
-                with db.lock:
-                    del U()['lists'][k]
-                    db.save()
-            return ok()
-        if p == 'api/savepl':
-            pid = f.get('id', '')
-            if re.match(r'^[\w-]+$', pid):
-                with db.lock:
-                    if f.get('on') == '1':
-                        U()['saved'][pid] = {'title': f.get('title', ''), 'first': f.get('first', ''), 'count': f.get('count', '')}
-                    else:
-                        U()['saved'].pop(pid, None)
-                    db.save()
-            return ok()
-        if p == 'api/offline':
-            vid = f.get('v', '')
-            if not re.match(r'^[\w-]{11}$', vid):
-                return self.send(400, 'bad id', 'text/plain')
-            with db.lock:
-                off = U()['offline']
-                if f.get('on') == '1':
-                    q = int(s['q'])
-                    off[vid] = {'title': f.get('title', ''), 'ch': f.get('ch', ''), 'cid': f.get('cid', ''), 'q': q, 'ts': time.time(),
-                                'dur': U()['hist'].get(vid, {}).get('dur', '')}
-                    d = stream.cached(vid, q)
-                    if d:
-                        stream.save_copy(vid, d)
-                    else:
-                        j = stream.start(vid, q)
-                        if isinstance(j, str):
-                            stream.save_copy(vid, j)
-                        else:
-                            j.used, j.touched = True, time.time()
-                            threading.Thread(target=stream.save_when_done, args=(j, vid), daemon=True).start()
-                else:
-                    off.pop(vid, None)
-                    if not any(vid in u.get('offline', {}) for u in db.d['users'].values()):
-                        stream.remove_saved(vid)
-                db.save()
-            return ok()
-        if p == 'api/stopjob':
-            stream.stop_job(f.get('v', ''), int(f.get('q', '0') or 0))
-            return ok()
-        if p == 'api/cachedel':
-            vid = f.get('v', '')
-            if not re.match(r'^[\w-]{6,20}$', vid):
-                return self.send_error(400)
-            stream.remove_cached(vid)
-            return ok()
-        if p == 'api/histrm':
-            with db.lock:
-                U()['hist'].pop(f.get('v', ''), None)
-                db.save()
-            return ok()
-        if p == 'api/histclear':
-            with db.lock:
-                U()['hist'] = {}
-                db.save()
-            return ok()
-        if p == 'api/clearcache':
-            stream.clear_cache()
-            return self.send(303, '', headers={'Location': P + 'settings?back=' + urllib.parse.quote(safe_back(f.get('back', '')), safe='')})
-        return self.send(404, 'not found', 'text/plain')
+                U()['subs'].pop(cid, None)
+            db.save()
+    return ok(h)
+
+
+def yt_list_edit(f, key, vid):
+    """api/list for the YouTube account: True when the change lives only on YouTube (nothing local to update)."""
+    on = f.get('on') == '1'
+    if key == 'likes':
+        yt.like(vid, on)
+    elif key == 'wl':
+        yt.playlist_edit('WL', vid, on)
+    elif key.startswith('yt:'):
+        yt.playlist_edit(key[3:], vid, on)
+        return True
+    else:
+        yt.act('playlist/create', {'title': f.get('name', '').strip()[:100] or time.strftime('%Y-%m-%d'), 'videoIds': [vid]})
+        return True
+    return False
+
+
+def post_list(h, s, f, raw):
+    key, vid = f.get('key', ''), f.get('id', '')
+    if acc() and re.match(r'^[\w-]{11}$', vid) and (key in ('wl', 'likes') or key.startswith('yt:') or key == '_new'):
+        try:
+            if yt_list_edit(f, key, vid):
+                return ok(h)
+        except Exception as e:
+            return h.send(502, str(e), 'text/plain')
+    with db.lock:
+        changed = key == '_new'
+        if changed:
+            key = 'p%d' % int(time.time() * 1000)
+            U()['lists'][key] = {'name': f.get('name', '').strip()[:100] or time.strftime('%Y-%m-%d'), 'items': []}
+        if key in U()['lists'] and re.match(r'^[\w-]{11}$', vid):
+            items = [x for x in U()['lists'][key]['items'] if x['id'] != vid]
+            if f.get('on') == '1':
+                items.append(vmeta({'id': vid, 'title': f.get('title', ''), 'ch': f.get('ch', ''),
+                                    'cid': f.get('cid', ''), 'dur': f.get('dur', '')}))
+            U()['lists'][key]['items'] = items
+            changed = True
+        if changed:
+            db.save()
+    return ok(h)
+
+
+def post_newlist(h, s, f, raw):
+    name = f.get('name', '').strip()[:100]
+    if name:
+        with db.lock:
+            U()['lists']['p%d' % int(time.time() * 1000)] = {'name': name, 'items': []}
+            db.save()
+    return h.send(303, '', headers={'Location': P + 'library'})
+
+
+def post_renlist(h, s, f, raw):
+    k = f.get('key', '')
+    with db.lock:
+        if k in U()['lists'] and k not in ('wl', 'likes') and f.get('name', '').strip():
+            U()['lists'][k]['name'] = f['name'].strip()[:100]
+            db.save()
+    return ok(h)
+
+
+def post_dellist(h, s, f, raw):
+    k = f.get('key', '')
+    with db.lock:
+        if k in U()['lists'] and k not in ('wl', 'likes'):
+            del U()['lists'][k]
+            db.save()
+    return ok(h)
+
+
+def post_savepl(h, s, f, raw):
+    pid = f.get('id', '')
+    if re.match(r'^[\w-]+$', pid):
+        with db.lock:
+            if f.get('on') == '1':
+                U()['saved'][pid] = {'title': f.get('title', ''), 'first': f.get('first', ''), 'count': f.get('count', '')}
+            else:
+                U()['saved'].pop(pid, None)
+            db.save()
+    return ok(h)
+
+
+def drop_offline(uid, vid, ts, why):
+    """Saving on the server failed: remove the "saved" mark this request set (unless a copy exists after all)."""
+    log_err('offline', uid, vid, 'not saved:', why)
+    with db.lock:
+        u = db.d['users'].get(uid)
+        e = u and u['offline'].get(vid)
+        if not e or e.get('ts') != ts or stream.saved_dir(vid):
+            return
+        del u['offline'][vid]
+        try:
+            db.save(uid)
+        except SaveError:
+            pass                 # logged; stays dirty
+
+
+def offline_when_done(j, vid, uid, ts):
+    if not stream.save_when_done(j, vid):
+        drop_offline(uid, vid, ts, 'download %s %s' % (j.state, j.err))
+
+
+def save_offline(vid, q, ts):
+    """Copy the video into the saved folder now, or when its download finishes (in the background).
+    Runs without db.lock: the copy can take long when hard links are not possible."""
+    d = stream.cached(vid, q)
+    j = d or stream.start(vid, q)
+    if isinstance(j, str):
+        try:
+            stream.save_copy(vid, j)
+        except Exception as e:
+            drop_offline(REQ.uid, vid, ts, e)
+            raise
+        return
+    j.keep = True                # before anything else can evict it
+    j.used, j.touched = True, time.time()
+    threading.Thread(target=offline_when_done, args=(j, vid, REQ.uid, ts), daemon=True).start()
+
+
+def post_offline(h, s, f, raw):
+    vid = f.get('v', '')
+    if not re.match(r'^[\w-]{11}$', vid):
+        return h.send(400, 'bad id', 'text/plain')
+    on, q, ts = f.get('on') == '1', int(s['q']), time.time()
+    with db.lock:
+        off = U()['offline']
+        if on:
+            off[vid] = {'title': f.get('title', ''), 'ch': f.get('ch', ''), 'cid': f.get('cid', ''), 'q': q, 'ts': ts,
+                        'dur': U()['hist'].get(vid, {}).get('dur', '')}
+        else:
+            off.pop(vid, None)
+            if not any(vid in u.get('offline', {}) for u in db.d['users'].values()):
+                stream.remove_saved(vid)     # quick (removes links); under the lock so a parallel save is not lost
+        db.save()
+    if on:
+        save_offline(vid, q, ts)
+    return ok(h)
+
+
+def post_stopjob(h, s, f, raw):
+    stream.stop_job(f.get('v', ''), int(f.get('q', '0') or 0))
+    return ok(h)
+
+
+def post_cachedel(h, s, f, raw):
+    vid = f.get('v', '')
+    if not re.match(r'^[\w-]{6,20}$', vid):
+        return h.send_error(400)
+    stream.remove_cached(vid)
+    return ok(h)
+
+
+def post_histrm(h, s, f, raw):
+    with db.lock:
+        U()['hist'].pop(f.get('v', ''), None)
+        db.save()
+    return ok(h)
+
+
+def post_histclear(h, s, f, raw):
+    with db.lock:
+        U()['hist'] = {}
+        db.save()
+    return ok(h)
+
+
+def post_clearcache(h, s, f, raw):
+    stream.clear_cache()
+    return h.send(303, '', headers={'Location': P + 'settings?back=' + urllib.parse.quote(safe_back(f.get('back', '')), safe='')})
+
+
+POST = {'api/profile': post_profile, 'cookies': post_cookies, 'api/cookies_del': post_cookies_del, 'import': post_import,
+        'api/settings': post_settings, 'api/set': lambda h, s, f, raw: post_settings(h, s, f, raw, ajax=True),
+        'api/pos': post_pos, 'api/prep': post_prep, 'api/sub': post_sub, 'api/list': post_list,
+        'api/newlist': post_newlist, 'api/renlist': post_renlist, 'api/dellist': post_dellist, 'api/savepl': post_savepl,
+        'api/offline': post_offline, 'api/stopjob': post_stopjob, 'api/cachedel': post_cachedel,
+        'api/histrm': post_histrm, 'api/histclear': post_histclear, 'api/clearcache': post_clearcache}
 
 
 def flusher():

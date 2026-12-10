@@ -26,13 +26,14 @@ Routes (behind nginx):
   POST /read/_mark?b&c&y&k  x=..  add a bookmark (k=b) or quote (k=q); returns JSON
   POST /read/_mark?b&del=<id>[&r] delete a mark
 """
-import hashlib, html, io, json, mimetypes, os, posixpath, re, threading, time, zipfile
+import hashlib, html, io, json, logging, os, posixpath, re, threading, time, zipfile, zlib
 import xml.etree.ElementTree as ET
 import jinja2
 from markupsafe import Markup
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlencode, urlsplit
+import nh3
 
 BOOKS = os.environ.get('BOOKS', '/books')       # the built-in books folder (./books); Settings may pick another
 HOST = os.environ.get('HOST_DIR', '/host')        # the host's folders (/media, read-only) where another can be picked
@@ -46,6 +47,7 @@ THUMBS = os.path.join(DATA, 'thumbs')
 THUMB_SIZE = (300, 450)
 EXTS = ('epub', 'pdf')
 E = html.escape
+log = logging.getLogger('reader')
 
 
 def js_json(obj):
@@ -216,8 +218,11 @@ def book_id(rel):
 
 def root():
     """The books folder chosen in Settings (reader-data/config.json, also read by fb2-converter), else the built-in one."""
-    r = load_json(CONFIG).get('root') or BOOKS
-    return r if os.path.isdir(r) else BOOKS
+    try:
+        r = load_json(CONFIG).get('root') or BOOKS
+    except DataError:                            # logged; the built-in folder meanwhile (set_root will not save over it)
+        r = BOOKS
+    return r if isinstance(r, str) and os.path.isdir(r) else BOOKS
 
 
 def set_root(path):
@@ -225,6 +230,7 @@ def set_root(path):
         c = load_json(CONFIG)
         c['root'] = path
         save_json(CONFIG, c)
+    _scan_cache.clear()
 
 
 def allowed_root(path):
@@ -232,9 +238,32 @@ def allowed_root(path):
     return any(path == b or path.startswith(b + '/') for b in (BOOKS, HOST)) and os.path.isdir(path)
 
 
+SCAN_TTL = 10                                   # seconds a library scan is reused (find_book runs on every request)
+_scan_cache = {}
+_scan_lock = threading.Lock()
+
+
+def scan_cached():
+    """The scan of the current root, shared (do not modify the dicts); rescanned after SCAN_TTL or a root change."""
+    top = root()
+    with _scan_lock:
+        c = dict(_scan_cache)
+        if c.get('root') == top and time.time() - c.get('t', 0) < SCAN_TTL:
+            return c['books']
+    books = scan_dirs(top)
+    with _scan_lock:
+        _scan_cache.update(root=top, t=time.time(), books=books)
+    return books
+
+
 def scan():
+    """Books of the chosen folder (copies, free to annotate)."""
+    return [dict(b) for b in scan_cached()]
+
+
+def scan_dirs(top):
     """Books of the chosen folder (the author is the first folder), plus EPUBs made from its FB2 files elsewhere."""
-    books, seen, top = [], set(), root()
+    books, seen = [], set()
     for base in ([top, CONVERTED] if top != BOOKS else [top]):
         for d, dirs, files in os.walk(base):
             dirs[:] = [x for x in dirs if not x.startswith('.')]
@@ -261,10 +290,8 @@ def scan():
 
 
 def find_book(bid):
-    for b in scan():
-        if b['id'] == bid:
-            return b
-    return None
+    b = next((b for b in scan_cached() if b['id'] == bid), None)
+    return dict(b) if b else None
 
 
 def file_url(b):
@@ -280,19 +307,57 @@ def size_str(n, s=None):
 _lock = threading.Lock()
 
 
+class DataError(Exception):
+    """A data file exists but cannot be read; nothing may be saved over it."""
+
+
+_backed_up = set()
+
+
+def backup_bad(path):
+    """Keeps a copy of an unparsable data file (<name>.bad-<timestamp>), once per version of the file."""
+    try:
+        st = os.stat(path)
+        if (path, st.st_mtime_ns, st.st_size) in _backed_up:
+            return
+        with open(path, 'rb') as src, open('%s.bad-%d' % (path, int(time.time())), 'wb') as dst:
+            dst.write(src.read())
+        _backed_up.add((path, st.st_mtime_ns, st.st_size))
+    except OSError as ex:
+        log.error('cannot back up %s: %s', path, ex)
+
+
 def load_json(path):
+    """The file's object; {} only if the file does not exist. Raises DataError if it cannot be read or parsed."""
     try:
         with open(path, encoding='utf-8') as fh:
-            return json.load(fh)
-    except Exception:
+            data = json.load(fh)
+    except FileNotFoundError:
         return {}
+    except OSError as ex:
+        log.error('cannot read %s: %s', path, ex)
+        raise DataError('cannot read %s' % os.path.basename(path)) from ex
+    except ValueError as ex:                     # broken JSON (or not UTF-8)
+        data = ex
+    if not isinstance(data, dict):
+        log.error('%s is not a JSON object (%s); a copy is kept as .bad-*', path, data)
+        backup_bad(path)
+        raise DataError('%s is damaged' % os.path.basename(path))
+    return data
 
 
 def save_json(path, data):
     tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as fh:
-        json.dump(data, fh, ensure_ascii=False)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            json.dump(data, fh, ensure_ascii=False)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def progress(uid):
@@ -407,7 +472,15 @@ def parse_epub(path):
     key = (path, os.path.getmtime(path))
     if key in _cache:
         return _cache[key]
-    z = zipfile.ZipFile(path)
+    with zipfile.ZipFile(path) as z:
+        info = read_epub(z)
+    _cache.clear() if len(_cache) > 50 else None
+    _cache[key] = info
+    return info
+
+
+def read_epub(z):
+    """parse_epub's work on the open archive."""
     names = set(z.namelist())
     container = ET.fromstring(z.read('META-INF/container.xml'))
     opf_path = next(e.get('full-path') for e in container.iter() if e.get('full-path'))
@@ -517,10 +590,7 @@ def parse_epub(path):
         if c and c.lstrip('?') in names and c.lstrip('?') not in seen:
             seen.add(c.lstrip('?'))
             cands.append(c)
-    info = dict(spine=spine, toc=toc, titles=titles, labels=labels, cum=cum, meta=meta, covers=cands)
-    _cache.clear() if len(_cache) > 50 else None
-    _cache[key] = info
-    return info
+    return dict(spine=spine, toc=toc, titles=titles, labels=labels, cum=cum, meta=meta, covers=cands)
 
 
 def book_pct(info, c, y):
@@ -543,34 +613,47 @@ def thumb_file(b):
     with _thumb_lock:
         if os.path.exists(stem + '.jpg'):
             return stem + '.jpg'
-        from PIL import Image
         os.makedirs(THUMBS, exist_ok=True)
         for old in os.listdir(THUMBS):          # drop thumbnails of older versions of this file
             if old.startswith(b['id'] + '-'):
                 os.remove(os.path.join(THUMBS, old))
-        path = b['path']
         try:
-            info = parse_epub(path)
-            with zipfile.ZipFile(path) as z:
-                for cand in info['covers']:
-                    guess = cand.startswith('?')
-                    try:
-                        im = Image.open(io.BytesIO(z.read(cand.lstrip('?'))))
-                        im.draft('RGB', (THUMB_SIZE[0] * 2, THUMB_SIZE[1] * 2))
-                        w, h = im.size
-                        if w < 80 or h < 80 or (guess and (h < 1.2 * w or w < 200)):
-                            continue
-                        im = im.convert('RGB')
-                        im.thumbnail(THUMB_SIZE, Image.LANCZOS)
-                        im.save(stem + '.jpg.tmp', 'JPEG', quality=82)
-                        os.replace(stem + '.jpg.tmp', stem + '.jpg')
-                        return stem + '.jpg'
-                    except Exception:
-                        continue
-        except Exception:
-            pass
-        open(stem + '.none', 'w').close()
-        return None
+            im = cover_image(b['path'])
+        except (zipfile.BadZipFile, zlib.error, NotImplementedError, ET.ParseError, KeyError, StopIteration) as ex:
+            log.warning('no cover for %s: broken EPUB (%s)', b['rel'], ex)
+            im = None                            # a broken book: no cover until the file changes
+        except Exception:                        # transient (I/O...): no marker, try again next time
+            log.exception('cover of %s failed', b['rel'])
+            return None
+        if im is None:
+            open(stem + '.none', 'w').close()
+            return None
+        im.save(stem + '.jpg.tmp', 'JPEG', quality=82)
+        os.replace(stem + '.jpg.tmp', stem + '.jpg')
+        return stem + '.jpg'
+
+
+def cover_image(path):
+    """The cover thumbnail (a PIL image) of an EPUB, or None if it has no usable cover. Read errors propagate;
+    a candidate that is not a decodable image is just skipped."""
+    from PIL import Image
+    info = parse_epub(path)
+    with zipfile.ZipFile(path) as z:
+        for cand in info['covers']:
+            guess = cand.startswith('?')
+            data = z.read(cand.lstrip('?'))
+            try:
+                im = Image.open(io.BytesIO(data))
+                im.draft('RGB', (THUMB_SIZE[0] * 2, THUMB_SIZE[1] * 2))
+                w, h = im.size
+                if w < 80 or h < 80 or (guess and (h < 1.2 * w or w < 200)):
+                    continue
+                im = im.convert('RGB')
+                im.thumbnail(THUMB_SIZE, Image.LANCZOS)
+                return im
+            except Exception:                    # not an image PIL can read (or a decompression bomb)
+                continue
+    return None
 
 
 def warm_thumbs():
@@ -578,7 +661,7 @@ def warm_thumbs():
         try:
             thumb_file(b)
         except Exception:
-            pass
+            log.exception('thumbnail of %s failed', b['rel'])
 
 
 def cover_url(b):
@@ -718,18 +801,38 @@ def mark_notes(body, info, chap_path, bid, book_path):
 VOID = 'area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr|image|path|rect|circle|ellipse|line|polygon|polyline|use|stop'
 
 
+# What a chapter may keep (an allowlist: EPUBs are untrusted); class and style go, the reader's own CSS applies.
+SAFE_TAGS = {'a', 'abbr', 'article', 'aside', 'b', 'big', 'blockquote', 'br', 'caption', 'center', 'cite', 'code', 'col',
+             'colgroup', 'dd', 'del', 'dfn', 'div', 'dl', 'dt', 'em', 'figcaption', 'figure', 'footer', 'h1', 'h2', 'h3',
+             'h4', 'h5', 'h6', 'header', 'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 'rb', 'rp',
+             'rt', 'rtc', 'ruby', 's', 'samp', 'section', 'small', 'span', 'strike', 'strong', 'sub', 'sup', 'table',
+             'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'tt', 'u', 'ul', 'var'}
+SAFE_ATTRS = {'*': {'id', 'title', 'lang', 'dir'}, 'a': {'href', 'name'}, 'img': {'src', 'alt', 'width', 'height'},
+              'td': {'colspan', 'rowspan'}, 'th': {'colspan', 'rowspan'}, 'col': {'span'}, 'colgroup': {'span'},
+              'ol': {'start', 'type'}, 'li': {'value'}}
+SAFE_SCHEMES = {'http', 'https', 'mailto'}       # relative URLs pass too (rewritten to /read/<id>/... below)
+SVG_IMAGE = re.compile(r'<svg\b[^>]*>(?:(?!</svg>).)*?<image\b[^>]*?\s(?:xlink:)?href\s*=\s*(["\'])(.*?)\1.*?</svg>',
+                       re.S | re.I)
+
+
+def sanitize(body):
+    """Untrusted chapter HTML -> safe HTML: an SVG cover wrapper becomes <img>, other SVG and MathML go."""
+    body = SVG_IMAGE.sub(lambda m: '<img src=%s%s%s alt="">' % (m.group(1), m.group(2), m.group(1)), body)
+    # XHTML self-closing non-void tags (<div/>, <a id="x"/>) confuse HTML parsers
+    body = re.sub(r'<(?!(?:%s)\b)([a-zA-Z][\w:-]*)(\s[^<>]*?)?/>' % VOID, r'<\1\2></\1>', body)
+    return nh3.clean(body, tags=SAFE_TAGS, attributes=SAFE_ATTRS, url_schemes=SAFE_SCHEMES,
+                     clean_content_tags={'script', 'style', 'svg', 'math', 'noscript', 'template', 'iframe', 'object', 'title'})
+
+
 def render_chapter(z, info, chap_path, bid):
     raw = z.read(chap_path)
     m = re.search(rb'encoding=["\']([\w-]+)', raw[:200])
-    text = raw.decode(m.group(1).decode() if m else 'utf-8', 'replace')
+    try:
+        text = raw.decode(m.group(1).decode() if m else 'utf-8', 'replace')
+    except LookupError:                          # an unknown encoding name
+        text = raw.decode('utf-8', 'replace')
     m = re.search(r'<body[^>]*>(.*)</body>', text, re.S | re.I)
-    body = m.group(1) if m else text
-    body = re.sub(r'<(script|style)\b.*?</\1>', '', body, flags=re.S | re.I)
-    body = re.sub(r'<link\b[^>]*>', '', body, flags=re.I)
-    body = re.sub(r'\son\w+\s*=\s*("[^"]*"|\'[^\']*\')', '', body, flags=re.I)
-    body = re.sub(r'\s(class|style)\s*=\s*("[^"]*"|\'[^\']*\')', '', body, flags=re.I)
-    # XHTML self-closing non-void tags (<div/>, <a id="x"/>) confuse HTML parsers
-    body = re.sub(r'<(?!(?:%s)\b)([a-zA-Z][\w:-]*)(\s[^<>]*?)?/>' % VOID, r'<\1\2></\1>', body)
+    body = sanitize(m.group(1) if m else text)
     spine_idx = dict((p, i) for i, p in enumerate(info['spine']))
     base = posixpath.dirname(chap_path)
 
@@ -1102,6 +1205,33 @@ ICONS = {
 }
 
 
+MAX_BODY = 1 << 20                               # POST bodies (a quote is at most 3000 characters)
+MAX_RES = 50 << 20                               # an EPUB member served by res/ (zip bombs)
+RES_TYPES = {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'gif': 'image/gif', 'webp': 'image/webp',
+             'bmp': 'image/bmp', 'svg': 'image/svg+xml', 'ttf': 'font/ttf', 'otf': 'font/otf', 'woff': 'font/woff',
+             'woff2': 'font/woff2', 'css': 'text/css; charset=utf-8'}
+
+
+def res_headers(name):
+    """(Content-Type, extra headers) of an EPUB member: images, fonts and CSS as such, anything else (XHTML, scripts)
+    only as a download, so nothing from a book runs on this origin."""
+    ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
+    hd = {'Cache-Control': 'max-age=86400', 'X-Content-Type-Options': 'nosniff'}
+    if ext not in RES_TYPES:
+        hd['Content-Disposition'] = "attachment; filename*=UTF-8''" + quote(posixpath.basename(name))
+        return 'application/octet-stream', hd
+    if ext == 'svg':                             # still shows in <img>; opened directly, its scripts cannot run
+        hd['Content-Security-Policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+    return RES_TYPES[ext], hd
+
+
+def safe_back(url, default=''):
+    """A local path to redirect to, else default (not //host, /\\host or anything with control characters)."""
+    if not url.startswith('/') or url[1:2] in ('/', '\\') or any(ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        return default
+    return url
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -1144,10 +1274,22 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self):
-        self.begin()
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            n = -1
+        if not 0 <= n <= MAX_BODY:
+            self.close_connection = True         # the body is not read
+            return self.send(413 if n > MAX_BODY else 400, 'bad request body', 'text/plain', {'Connection': 'close'})
+        try:
+            self.begin()
+            self.post(parse_qs(self.rfile.read(n).decode('utf-8', 'replace')) if n else {})
+        except Exception:
+            log.exception('POST %s failed', self.path)
+            self.send(500, 'error', 'text/plain')
+
+    def post(self, form):
         u = urlsplit(self.path)
-        n = int(self.headers.get('Content-Length') or 0)
-        form = parse_qs(self.rfile.read(n).decode('utf-8', 'replace')) if n else {}
         q = parse_qs(u.query)
         f = lambda k: (form.get(k) or [''])[0]
         if u.path == '/read/api/profile':
@@ -1177,13 +1319,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, 'bad request', 'text/plain')
             total = len(parse_epub(b['path'])['spine'])
             if 0 <= c < total:
-                save_progress(self.uid, b['rel'], c, y, total)
+                try:
+                    save_progress(self.uid, b['rel'], c, y, total)
+                except Exception:
+                    log.exception('saving the position in %s failed', b['rel'])
+                    return self.send(500, 'not saved', 'text/plain')
             return self.send(204)
         if u.path == '/read/_mark':
             if 'del' in q:
                 del_mark(self.uid, b['rel'], q['del'][0])
-                back = q.get('r', [''])[0]
-                return self.redirect(back, code=303) if back.startswith('/') else self.send(204)
+                back = safe_back(q.get('r', [''])[0])
+                return self.redirect(back, code=303) if back else self.send(204)
             try:
                 c, y, k = int(q['c'][0]), max(0.0, min(1.0, float(q['y'][0]))), q['k'][0]
             except Exception:
@@ -1234,9 +1380,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/read/settings/browse':
             return self.html(p_browse(self, q.get('p', [''])[0]))
         if path == '/read/_set':
-            back = q.get('r', ['/books/'])[0]
-            if not back.startswith('/'):
-                back = '/books/'
+            back = safe_back(q.get('r', ['/books/'])[0], '/books/')
             s = self.s
             for k, v in q.items():
                 set_value(s, k, v[0])
@@ -1272,13 +1416,7 @@ class Handler(BaseHTTPRequestHandler):
             with open(f, 'rb') as fh:
                 return self.send(200, fh.read(), 'image/jpeg', {'Cache-Control': 'max-age=2592000'})
         if rest.startswith('res/'):
-            name = posixpath.normpath(rest[4:])
-            with zipfile.ZipFile(b['path']) as z:
-                if name not in z.namelist():
-                    return self.send(404, 'not found', 'text/plain')
-                data = z.read(name)
-            ctype = mimetypes.guess_type(name)[0] or 'application/octet-stream'
-            return self.send(200, data, ctype, {'Cache-Control': 'max-age=86400'})
+            return self.res(b, posixpath.normpath(rest[4:]))
         if rest.isdigit() and int(rest) < len(info['spine']):
             try:
                 y = max(0.0, min(1.0, float(q.get('y', ['0'])[0])))
@@ -1287,10 +1425,27 @@ class Handler(BaseHTTPRequestHandler):
             return self.html(chapter_page(self, b, info, int(rest), y, last='last' in q))
         return self.redirect('/read/%s/' % b['id'])
 
+    def res(self, b, name):
+        """A resource inside the EPUB (images of a chapter)."""
+        with zipfile.ZipFile(b['path']) as z:
+            try:
+                zi = z.getinfo(name)
+            except KeyError:
+                return self.send(404, 'not found', 'text/plain')
+            if zi.file_size > MAX_RES:
+                return self.send(413, 'too large', 'text/plain')
+            data = z.read(zi)
+        ctype, hd = res_headers(name)
+        return self.send(200, data, ctype, hd)
+
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO, format='%(levelname)s %(name)s: %(message)s')
     os.makedirs(DATA, exist_ok=True)
-    ensure_users()
+    try:
+        ensure_users()
+    except DataError:                            # logged; requests answer with an error until the file is fixed
+        pass
     threading.Thread(target=warm_thumbs, daemon=True).start()
     srv = ThreadingHTTPServer(('0.0.0.0', 8090), Handler)
     srv.daemon_threads = True

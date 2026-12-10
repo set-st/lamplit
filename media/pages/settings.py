@@ -126,7 +126,7 @@ def p_settings(h, s, qs):
                   page_n=pr.get('page_n'), fan={'name': (db.idx['users'].get(REQ.uid) or {}).get('name', ''), 'n': int(pr.get('fan_n', FAN)),
                        'deg': '%g' % float(pr.get('fan_deg', FAN_DEG)), 'rnd': pr.get('fan_ord') == 'random'},
                   sources=[{'name': x['name'], 'path': x['path'], 'ok': lib.source_ok(x['path']), 'n': counts.get(x['name'], 0)} for x in lib.CFG['sources']],
-                  exclude='\n'.join(lib.CFG['exclude']), deepl_key=lib.CFG.get('deepl_key') or '', tmdb_key=lib.CFG.get('tmdb_key') or '',
+                  exclude='\n'.join(lib.CFG['exclude']), deepl_key=mask_key(lib.CFG.get('deepl_key')), tmdb_key=mask_key(lib.CFG.get('tmdb_key')),
                   nometa=nometa_data(s), tails={'days': TAIL_DAYS, 'line': tline},
                   libst={'counts': (lib.q1('SELECT count(*) c FROM files')['c'], lib.q1("SELECT count(*) c FROM dirs WHERE path!=''")['c'],
                                     lib.q1('SELECT count(*) c FROM files WHERE thumb=1')['c']),
@@ -206,6 +206,12 @@ def nometa_data(s):
     return out
 
 
+def mask_key(k):
+    """What Settings shows of a saved API key: only its last 4 characters (the page never carries the key)."""
+    k = (k or '').strip()
+    return ('\u2022\u2022\u2022\u2022 ' + k[-4:]) if k else ''
+
+
 def inside(path, roots):
     rp = os.path.realpath(path)
     return any(rp == r or rp.startswith(r.rstrip('/') + '/') for r in roots)
@@ -215,9 +221,10 @@ def p_browse(h, s, qs):
     """Folder picker for a new source (m=src) or the cache folder (m=cache), limited to the host folder and /data."""
     mode = 'cache' if qs.get('m') == 'cache' else 'src'
     roots = [lib.HOST] + ([lib.DATA] if mode == 'cache' else [])
-    cur = qs.get('p') or lib.HOST
+    home = lib.DATA if mode == 'cache' else lib.HOST      # the host folder is read-only: the cache picker starts in /data
+    cur = qs.get('p') or home
     if not inside(cur, roots) or not os.path.isdir(cur):
-        cur = lib.HOST
+        cur = home
     cur = os.path.realpath(cur)
     try:
         subs = sorted((n for n in os.listdir(cur) if not n.startswith('.') and os.path.isdir(os.path.join(cur, n))), key=lib.natkey)

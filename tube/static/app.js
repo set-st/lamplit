@@ -27,19 +27,24 @@ document.addEventListener('click',function(e){var a=e.target;
    if(st==200){var c=closest(r,'card')||closest(r,'lrow');if(c)c.parentNode.removeChild(c)}})}
 },false);
 /* search suggestions */
-var q=$('q'),sg=$('sg'),st;
+var q=$('q'),sg=$('sg'),st,sx=null;
 if(q&&sg){q.addEventListener('input',function(){clearTimeout(st);var v=q.value;
+ if(sx){try{sx.abort()}catch(e){}sx=null}   /* an older answer must not replace a newer one */
  if(!v){sg.style.display='none';return}
- st=setTimeout(function(){xhr('GET',D.P+'api/sugg?q='+encodeURIComponent(v),null,function(s,t){
+ st=setTimeout(function(){sx=xhr('GET',D.P+'api/sugg?q='+encodeURIComponent(v),null,function(s,t){
+  if(!s||q.value!==v)return;
   var a=[];try{a=JSON.parse(t)}catch(e){}var h='';
   for(var i=0;i<a.length;i++)h+='<a href="'+D.P+'search?q='+encodeURIComponent(a[i])+'">'+a[i].replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</a>';
   sg.innerHTML=h;sg.style.display=h?'block':'none'})},250)},false);
  q.addEventListener('blur',function(){setTimeout(function(){sg.style.display='none'},300)},false)}
 /* background activity indicator and panel */
-var act=$('act'),actp=null,actT=null;
-function actPoll(){clearTimeout(actT);
+var act=$('act'),actp=null,actT=null,actBusy=false;
+/* one request at a time: a call while one is in flight (panel opened, job stopped) only clears the timer,
+   the answer of the request in flight schedules the next one, so polling loops never multiply */
+function actPoll(){clearTimeout(actT);if(actBusy)return;
  if(document.hidden){actT=setTimeout(actPoll,5000);return}
- xhr('GET',D.P+'api/activity',null,function(s,t){var r=null;try{r=JSON.parse(t)}catch(e){}
+ actBusy=true;
+ xhr('GET',D.P+'api/activity',null,function(s,t){actBusy=false;clearTimeout(actT);var r=null;try{r=JSON.parse(t)}catch(e){}
   if(r){act.className=r.n?'':'off';$('actn').innerHTML=r.n||'';if(actp)actp.innerHTML=r.html}
   actT=setTimeout(actPoll,actp?2000:(r&&r.n?4000:20000))})}
 if(act){act.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();

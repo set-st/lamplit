@@ -6,10 +6,11 @@
 set -e
 cd "$(dirname "$0")/.."
 # (not "--status success": that filter lags behind for a minute or two after a build finishes)
-run=$(gh run list --workflow android.yml --limit 20 --json databaseId,number,conclusion \
-  -q '[.[] | select(.conclusion == "success")][0] | "\(.databaseId) \(.number)"')
+run=$(gh run list --workflow android.yml --branch main --limit 20 --json databaseId,number,conclusion \
+  -q '[.[] | select(.conclusion == "success")][0] // empty | "\(.databaseId) \(.number)"')
+[ -n "$run" ] || { echo "no successful build of main yet" >&2; exit 1; }
 id=${run% *}; num=${run#* }
-[ -n "$id" ] || { echo "no successful build yet"; exit 1; }
+case "$id$num" in *[!0-9]*|'') echo "unexpected answer from gh: $run" >&2; exit 1;; esac
 tmp=$(mktemp -d)
 gh run download "$id" -n movies-app -D "$tmp"
 mkdir -p apps-data/android
