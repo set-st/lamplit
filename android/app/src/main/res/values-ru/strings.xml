@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Фильмы</string>
+    <string name="app_name">Lamplit</string>
     <string name="settings_title">Адрес сервера</string>
-    <string name="settings_help">Адрес страницы «Фильмы» вашего сервера, например http://192.168.1.10:8080/movies/</string>
+    <string name="settings_help">Адрес вашего сервера, например http://192.168.1.10:8080/</string>
     <string name="save">Сохранить</string>
     <string name="cancel">Отмена</string>
     <string name="bad_url">Адрес должен начинаться с http:// или https://</string>
@@ -16,7 +16,7 @@
     <string name="checking">Проверяю адрес…</string>
     <string name="check_ssl">Сервер не отвечает по https. Попробуйте адрес с http://</string>
     <string name="check_down">Сервер не отвечает: %1$s</string>
-    <string name="check_notours">По этому адресу не страница «Фильмы» (%1$s). Обычно адрес заканчивается на /movies/</string>
+    <string name="check_notours">По этому адресу не сервер Lamplit (%1$s)</string>
     <string name="check_fixed">Сохранено как %1$s</string>
     <string name="save_anyway">Сохранить всё равно</string>
     <string name="ssl_error">Не удалось защищённое соединение. Если на сервере нет https, укажите адрес с http://</string>
@@ -27,9 +27,9 @@
     <string name="tab_books">Книги</string>
     <string name="tab_tube">Tube</string>
     <string name="tabs_title">Вкладки внизу</string>
-    <string name="tabs_help">Музыка, Книги и Tube открываются с того же сервера: адрес выше, где вместо movies/ стоит music/, books/ и tube/. Когда остаётся одна вкладка, панель прячется; Настройки тогда открывает маленькая круглая кнопка внизу слева.</string>
+    <string name="tabs_help">Вкладки есть только у разделов, запущенных на сервере; каждую можно выключить здесь. Когда остаётся одна вкладка, панель прячется; Настройки тогда открывает маленькая круглая кнопка внизу слева.</string>
     <string name="server_title">Сервер</string>
-    <string name="address_hint">Адрес страницы «Фильмы»</string>
+    <string name="address_hint">Адрес сервера</string>
     <string name="saved">Сохранено</string>
     <string name="screen_title">Экран</string>
     <string name="keep_on">Не выключать экран</string>
@@ -44,4 +44,5 @@
     <string name="bar_top">Отступ над кнопками: %1$d dp</string>
     <string name="bar_bottom">Отступ под кнопками: %1$d dp</string>
     <string name="tab_music">Музыка</string>
+    <string name="not_running">%1$s · не запущено на сервере</string>
 </resources>

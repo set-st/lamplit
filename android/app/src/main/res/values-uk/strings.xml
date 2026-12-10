@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Фільми</string>
+    <string name="app_name">Lamplit</string>
     <string name="settings_title">Адреса сервера</string>
-    <string name="settings_help">Адреса сторінки «Фільми» вашого сервера, наприклад http://192.168.1.10:8080/movies/</string>
+    <string name="settings_help">Адреса вашого сервера, наприклад http://192.168.1.10:8080/</string>
     <string name="save">Зберегти</string>
     <string name="cancel">Скасувати</string>
     <string name="bad_url">Адреса має починатися з http:// або https://</string>
@@ -16,7 +16,7 @@
     <string name="checking">Перевіряю адресу…</string>
     <string name="check_ssl">Сервер не відповідає по https. Спробуйте адресу з http://</string>
     <string name="check_down">Сервер не відповідає: %1$s</string>
-    <string name="check_notours">За цією адресою не сторінка «Фільми» (%1$s). Зазвичай адреса закінчується на /movies/</string>
+    <string name="check_notours">За цією адресою не сервер Lamplit (%1$s)</string>
     <string name="check_fixed">Збережено як %1$s</string>
     <string name="save_anyway">Зберегти все одно</string>
     <string name="ssl_error">Не вдалося захищене зʼєднання. Якщо на сервері немає https, вкажіть адресу з http://</string>
@@ -27,9 +27,9 @@
     <string name="tab_books">Книги</string>
     <string name="tab_tube">Tube</string>
     <string name="tabs_title">Вкладки внизу</string>
-    <string name="tabs_help">Музика, Книги й Tube відкриваються з того самого сервера: адреса вище, де замість movies/ стоїть music/, books/ і tube/. Коли лишається одна вкладка, панель ховається; Налаштування тоді відкриває маленька кругла кнопка внизу ліворуч.</string>
+    <string name="tabs_help">Вкладки є лише в тих розділів, що запущені на сервері; кожну можна вимкнути тут. Коли лишається одна вкладка, панель ховається; Налаштування тоді відкриває маленька кругла кнопка внизу ліворуч.</string>
     <string name="server_title">Сервер</string>
-    <string name="address_hint">Адреса сторінки «Фільми»</string>
+    <string name="address_hint">Адреса сервера</string>
     <string name="saved">Збережено</string>
     <string name="screen_title">Екран</string>
     <string name="keep_on">Не вимикати екран</string>
@@ -44,4 +44,5 @@
     <string name="bar_top">Відступ над кнопками: %1$d dp</string>
     <string name="bar_bottom">Відступ під кнопками: %1$d dp</string>
     <string name="tab_music">Музика</string>
+    <string name="not_running">%1$s · не запущено на сервері</string>
 </resources>

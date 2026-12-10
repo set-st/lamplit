@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Movies</string>
+    <string name="app_name">Lamplit</string>
     <string name="settings_title">Server address</string>
-    <string name="settings_help">The address of the Movies page of your server, for example http://192.168.1.10:8080/movies/</string>
+    <string name="settings_help">The address of your server, for example http://192.168.1.10:8080/</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
     <string name="bad_url">The address must start with http:// or https://</string>
@@ -16,7 +16,7 @@
     <string name="checking">Checking the address…</string>
     <string name="check_ssl">The server does not answer over https. Try the address with http://</string>
     <string name="check_down">The server does not answer: %1$s</string>
-    <string name="check_notours">This address is not the Movies page (%1$s). The address usually ends with /movies/</string>
+    <string name="check_notours">This address is not a Lamplit server (%1$s)</string>
     <string name="check_fixed">Saved as %1$s</string>
     <string name="save_anyway">Save anyway</string>
     <string name="ssl_error">Secure connection failed. If the server has no https, use an address with http://</string>
@@ -27,9 +27,9 @@
     <string name="tab_books">Books</string>
     <string name="tab_tube">Tube</string>
     <string name="tabs_title">Tabs at the bottom</string>
-    <string name="tabs_help">Music, Books and Tube open from the same server: the address above with music/, books/ and tube/ instead of movies/. With one tab left the bar is hidden; a small round button at the bottom left opens Settings.</string>
+    <string name="tabs_help">Only the sections that run on the server get a tab, and each can be turned off here. With one tab left the bar is hidden; a small round button at the bottom left opens Settings.</string>
     <string name="server_title">Server</string>
-    <string name="address_hint">Movies page address</string>
+    <string name="address_hint">Server address</string>
     <string name="saved">Saved</string>
     <string name="screen_title">Screen</string>
     <string name="keep_on">Keep the screen on</string>
@@ -44,4 +44,5 @@
     <string name="bar_top">Padding above the buttons: %1$d dp</string>
     <string name="bar_bottom">Padding below the buttons: %1$d dp</string>
     <string name="tab_music">Music</string>
+    <string name="not_running">%1$s · not running on the server</string>
 </resources>

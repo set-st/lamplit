@@ -1,5 +1,5 @@
-// The Movies app: a full-screen WebView of the media service, for Android TV / Google TV (remote control) and phones.
-// Built on GitHub Actions (.github/workflows/android.yml). Release signing comes from environment variables
+// Lamplit for Android: the sections of the home server (Movies, Music, Books, Tube) in WebView tabs, for Android TV /
+// Google TV (remote control) and phones. Built on GitHub Actions (.github/workflows/android.yml). Release signing comes from environment variables
 // (KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD); without them the debug key is used.
 plugins {
     id("com.android.application")

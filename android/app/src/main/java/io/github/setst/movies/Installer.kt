@@ -21,10 +21,12 @@ object Installer {
     const val APK_MIME = "application/vnd.android.package-archive"
     @Volatile private var busy = false
 
-    /** Only the APK of the configured server (".../movies/app.apk"), started from the Settings screen. */
+    /** Only an APK of the configured server (its apps/…/lamplit.apk, or movies/app.apk of an older one), started from
+     *  the Settings screen. */
     fun install(ctx: Context, url: String) {
         val app = ctx.applicationContext
-        if (busy || url != Prefs.url(app) + "app.apk") return
+        val root = Prefs.url(app)
+        if (busy || root.isEmpty() || !url.startsWith(root) || !url.endsWith(".apk") || url.contains("..")) return
         busy = true
         toast(app, app.getString(R.string.apk_downloading))
         Thread {

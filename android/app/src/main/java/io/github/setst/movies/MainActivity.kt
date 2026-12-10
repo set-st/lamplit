@@ -43,11 +43,12 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.navigation.NavigationBarView
 
 /**
- * The whole app: the media service in a full-screen WebView, plus tabs at the bottom for the other services of the same
- * server (Music, Books, Tube), each in its own WebView that keeps its page while another tab is open.
- * - The server address is kept in preferences (SettingsActivity); it is asked for on the first start. It is the
- *   Movies address (".../movies/"); the other tabs are the same server with "music/", "books/" and "tube/" instead.
- * - Tabs can be turned off in the settings; with only one tab left the bar is hidden. The bar (Material 3) also has
+ * Lamplit: the sections of the home server (Movies, Music, Books, Tube) in tabs at the bottom, each in its own WebView
+ * that keeps its page while another tab is open.
+ * - The server address (its root, "http://host:8080/") is kept in preferences (SettingsActivity); it is asked for on
+ *   the first start. A Movies address kept by an older version ("…/movies/") becomes the root by itself.
+ * - Only the sections that run on the server get a tab (each is tried: its icon, as on the server's start page);
+ *   tabs can also be turned off in the settings; with only one tab left the bar is hidden. The bar (Material 3) also has
  *   a gear that opens the app's settings screen; without the bar a small round button (bottom left) does that.
  * - The page learns it runs in the app from the user agent ("MediaLibApp/<version> (tv)" or "(phone)") and from
  *   window.MediaApp; on a TV it switches to its remote-control mode (arrow navigation, full-screen player).
@@ -80,8 +81,8 @@ class MainActivity : AppCompatActivity() {
         var done = false                     // its first page finished loading (else the watchdog shows the error screen)
         var error: Pair<String, String>? = null
         var reading = false                  // a book's page is open (Books): full screen, no tab bar
-        val on: Boolean get() = Prefs.tab(this@MainActivity, key)
-        val home: String get() = if (key == "movies") Prefs.url(this@MainActivity) else Prefs.root(this@MainActivity) + key + "/"
+        val on: Boolean get() = Prefs.tab(this@MainActivity, key) && Prefs.shown(this@MainActivity, key)
+        val home: String get() = Prefs.url(this@MainActivity) + key + "/"
     }
     private val tabs = listOf(Tab("movies", R.drawable.ic_movie, R.string.tab_movies), Tab("music", R.drawable.ic_music, R.string.tab_music),
         Tab("books", R.drawable.ic_book, R.string.tab_books), Tab("tube", R.drawable.ic_tube, R.string.tab_tube))
@@ -213,6 +214,27 @@ class MainActivity : AppCompatActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         makeBar()
         select(if (cur.on) cur else tabs.firstOrNull { it.on } ?: tabs[0])
+        checkSections(url)
+    }
+
+    /** Which sections run on the server (on start, after a new address, back from elsewhere at most every 30 s):
+     *  a section that stopped loses its tab, one that started gets it. */
+    private var checkedAt = 0L
+    private var checkedUrl = ""
+    private fun checkSections(url: String) {
+        val now = System.currentTimeMillis()
+        if (url == checkedUrl && now - checkedAt < 30000) return
+        checkedAt = now
+        checkedUrl = url
+        Thread {
+            val found = Prefs.probeSections(url) ?: return@Thread       // the server does not answer: keep what was known
+            runOnUiThread {
+                if (isFinishing || Prefs.url(this) != url || !Prefs.setRunning(this, found)) return@runOnUiThread
+                for (t in tabs) if (!t.on) drop(t)
+                makeBar()
+                if (!cur.on) select(tabs.firstOrNull { it.on } ?: tabs[0])
+            }
+        }.start()
     }
 
     override fun onPause() {
@@ -389,12 +411,11 @@ class MainActivity : AppCompatActivity() {
     /** The tab a page of our server belongs to (null: none, e.g. the wall panel at "/"). */
     private fun ownerOf(uri: Uri): Tab? {
         val path = uri.path ?: return null
-        val rootPath = Uri.parse(Prefs.root(this)).path ?: "/"
-        val moviesPath = Uri.parse(Prefs.url(this)).path ?: "/movies/"
-        if (moviesPath.trimEnd('/').isNotEmpty() && path.startsWith(moviesPath.trimEnd('/'))) return tabs[0]
+        val rootPath = Uri.parse(Prefs.url(this)).path ?: "/"
         if (!path.startsWith(rootPath)) return null
         val rest = path.removePrefix(rootPath)
         return when {
+            rest.startsWith("movies") -> tabs[0]
             rest.startsWith("music") -> tabs[1]
             rest.startsWith("books") || rest.startsWith("read/") -> tabs[2]
             rest.startsWith("tube") -> tabs[3]
@@ -686,15 +707,62 @@ class MainActivity : AppCompatActivity() {
 
 object Prefs {
     private fun p(c: Context) = c.getSharedPreferences("app", Context.MODE_PRIVATE)
-    fun url(c: Context): String = p(c).getString("url", "") ?: ""
-    fun setUrl(c: Context, u: String) = p(c).edit().putString("url", u).apply()
 
-    /** The server itself: the Movies address without its "movies/" (e.g. https://host/movies/ -> https://host/). */
-    fun root(c: Context): String {
-        val u = url(c).trimEnd('/')
-        return if (u.endsWith("/movies")) u.removeSuffix("movies") else "$u/"
+    /** The server: its root ("http://host:8080/"). An older version kept the Movies address ("…/movies/"): it is
+     *  turned into the root (once, here). */
+    fun url(c: Context): String {
+        val kept = p(c).getString("url", "") ?: ""
+        val u = serverOf(kept)
+        if (u != kept) p(c).edit().putString("url", u).apply()
+        return u
+    }
+    fun setUrl(c: Context, u: String) {
+        val e = p(c).edit().putString("url", serverOf(u))
+        if (serverOf(u) != url(c)) for (k in PROBE.keys) e.remove("run_$k")      // another server: found anew
+        e.apply()
     }
 
+    /** "http://host:8080/movies/" (or a section's other address) -> "http://host:8080/". */
+    fun serverOf(typed: String): String {
+        val u = typed.trim().trimEnd('/')
+        if (u.isEmpty()) return ""
+        return u.replace(Regex("/(movies|music|books|read|tube|start)$"), "") + "/"
+    }
+
+    /** The icon of each section: it loads when the section runs on the server (the start page tries them too). */
+    val PROBE = linkedMapOf("movies" to "movies/favicon.png", "music" to "music/favicon.png",
+        "books" to "read/_favicon.png", "tube" to "tube/favicon.png")
+
+    /** Which sections run on the server at [root]; null when it does not answer at all. (Not on the UI thread.) */
+    fun probeSections(root: String): Map<String, Boolean>? {
+        val out = HashMap<String, Boolean>()
+        var answered = false
+        for ((k, path) in PROBE) {
+            try {
+                val c = java.net.URL(root + path).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 5000
+                c.readTimeout = 5000
+                out[k] = c.responseCode == 200
+                c.disconnect()
+                answered = true
+            } catch (e: Exception) { out[k] = false }
+        }
+        return if (answered) out else null
+    }
+
+    /** Does the section run on the server (as last found; yes until known)? */
+    fun running(c: Context, key: String): Boolean = p(c).getBoolean("run_$key", true)
+    /** Keep what was found; true when it changed. None found running (an unusual server): all are kept as running. */
+    fun setRunning(c: Context, found: Map<String, Boolean>): Boolean {
+        val m = if (found.values.none { it }) found.mapValues { true } else found
+        if (m.all { running(c, it.key) == it.value }) return false
+        val e = p(c).edit()
+        for ((k, v) in m) e.putBoolean("run_$k", v)
+        e.apply()
+        return true
+    }
+    /** A tab for the section: it runs on the server. */
+    fun shown(c: Context, key: String): Boolean = running(c, key)
     /** Is the tab on? All are on by default (on a TV too). */
     fun tab(c: Context, key: String): Boolean = p(c).getBoolean("tab_$key", true)
     fun setTab(c: Context, key: String, on: Boolean) = p(c).edit().putBoolean("tab_$key", on).apply()

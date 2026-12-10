@@ -21,10 +21,13 @@ import javax.net.ssl.SSLException
 /**
  * The app's settings screen (Material 3), opened from the gear of the bottom bar, the Menu key, the page's Settings,
  * the error screen or the Back dialog; on the first start it asks for the server address.
- * - Server: the Movies address. Before saving it is checked (api/ping of the media service): a missing "movies/" or
- *   https on a plain-http server is put right by itself; anything else is explained, and "Save anyway" keeps it.
- * - Tabs at the bottom (their captions, the paddings of the bar), keeping the screen on: applied at once.
- * - App: the installed version and the one the server offers (api/ping "apk"), with a button to install it.
+ * - Server: its root address. Before saving it is checked (the server's api/ping says "lamplit"; a server set up before
+ *   it is known by its Movies, movies/api/ping): a section's address ("…/movies/") is cut to the server and https on a
+ *   plain-http server is put right by itself; anything else is explained, and "Save anyway" keeps it.
+ * - Tabs at the bottom (a section that does not run on the server is marked), their captions, the paddings of the bar,
+ *   keeping the screen on: applied at once.
+ * - App: the installed version and the one the server offers (api/ping "android"; an older server: movies/api/ping
+ *   "apk"), with a button to install it.
  */
 class SettingsActivity : AppCompatActivity() {
     private lateinit var layout: TextInputLayout
@@ -62,6 +65,7 @@ class SettingsActivity : AppCompatActivity() {
             "music" to findViewById<MaterialSwitch>(R.id.tabMusic),
             "books" to findViewById<MaterialSwitch>(R.id.tabBooks),
             "tube" to findViewById<MaterialSwitch>(R.id.tabTube))
+        this.switches = switches
         for ((key, sw) in switches) {
             sw.isChecked = Prefs.tab(this, key)
             sw.setOnCheckedChangeListener { v, on ->
@@ -94,24 +98,45 @@ class SettingsActivity : AppCompatActivity() {
         keep.isChecked = Prefs.keepOn(this)
         keep.setOnCheckedChangeListener { _, on -> Prefs.setKeepOn(this, on) }
 
-        showVersions(null)
-        if (Prefs.url(this).isEmpty()) input.requestFocus() else { save.requestFocus(); serverVersion() }
+        markTabs()
+        showVersions(null, null)
+        if (Prefs.url(this).isEmpty()) input.requestFocus() else { save.requestFocus(); serverVersion(); checkSections() }
+    }
+
+    private var switches: List<Pair<String, MaterialSwitch>> = emptyList()
+    private val tabNames = mapOf("movies" to R.string.tab_movies, "music" to R.string.tab_music,
+        "books" to R.string.tab_books, "tube" to R.string.tab_tube)
+
+    /** "Books · not running on the server" for a section the server does not run (it gets no tab). */
+    private fun markTabs() {
+        for ((key, sw) in switches) {
+            val name = getString(tabNames.getValue(key))
+            sw.text = if (Prefs.running(this, key)) name else getString(R.string.not_running, name)
+        }
+    }
+
+    private fun checkSections() {
+        val u = Prefs.url(this)
+        Thread {
+            val found = Prefs.probeSections(u) ?: return@Thread
+            runOnUiThread { if (!isFinishing && Prefs.url(this) == u) { Prefs.setRunning(this, found); markTabs() } }
+        }.start()
     }
 
     private fun installed(): String =
         try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
 
     /** "Installed: 1.0.7 / On the server: 1.0.8" and the button that installs the server's version. */
-    private fun showVersions(server: String?) {
+    private fun showVersions(server: String?, apk: String?) {
         val mine = installed()
         var t = getString(R.string.ver_installed, mine.ifEmpty { getString(R.string.ver_unknown) })
         if (!server.isNullOrEmpty()) t += "\n" + getString(R.string.ver_server, server)
         findViewById<TextView>(R.id.version).text = t
         val b = findViewById<Button>(R.id.update)
-        if (server.isNullOrEmpty()) { b.visibility = View.GONE; return }
+        if (server.isNullOrEmpty() || apk == null) { b.visibility = View.GONE; return }
         b.visibility = View.VISIBLE
         b.text = if (newer(server, mine)) getString(R.string.update_to, server) else getString(R.string.reinstall)
-        b.setOnClickListener { Installer.install(this, Prefs.url(this) + "app.apk") }
+        b.setOnClickListener { Installer.install(this, apk) }
     }
 
     private fun newer(a: String, b: String): Boolean {
@@ -125,19 +150,33 @@ class SettingsActivity : AppCompatActivity() {
         return false
     }
 
-    /** The version of the app the server offers (empty when it has none). */
+    /** GET [u]: the body, "" when not 200 or no answer. (Not on the UI thread.) */
+    private fun get(u: String): String = try {
+        val c = URL(u).openConnection() as HttpURLConnection
+        c.connectTimeout = 6000
+        c.readTimeout = 6000
+        val body = if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText() } else ""
+        c.disconnect()
+        body
+    } catch (e: Exception) { "" }
+
+    /** The version of the app the server offers and its APK: the server's api/ping ({"android": {"ver", "file"}},
+     *  the file under apps/), or on an older server the Movies one ({"apk": "1.0.19"}, movies/app.apk). */
     private fun serverVersion() {
         val u = Prefs.url(this)
         Thread {
-            val v = try {
-                val c = URL(u + "api/ping").openConnection() as HttpURLConnection
-                c.connectTimeout = 6000
-                c.readTimeout = 6000
-                val body = if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText() } else ""
-                c.disconnect()
-                JSONObject(body).optString("apk", "")
-            } catch (e: Exception) { "" }
-            runOnUiThread { if (!isFinishing) showVersions(v) }
+            var v = ""
+            var apk: String? = null
+            try {
+                val a = JSONObject(get(u + "api/ping")).optJSONObject("android")
+                val f = a?.optString("file", "") ?: ""
+                if (a != null && f.isNotEmpty()) { v = a.optString("ver", ""); apk = u + "apps/" + f }
+            } catch (e: Exception) {}
+            if (apk == null) try {
+                v = JSONObject(get(u + "movies/api/ping")).optString("apk", "")
+                if (v.isNotEmpty()) apk = u + "movies/app.apk"
+            } catch (e: Exception) {}
+            runOnUiThread { if (!isFinishing) showVersions(v, apk) }
         }.start()
     }
 
@@ -149,16 +188,15 @@ class SettingsActivity : AppCompatActivity() {
             layout.error = getString(R.string.bad_url)
             return
         }
-        if (!u.endsWith("/")) u += "/"
+        u = Prefs.serverOf(u)
         if (force) { stored(u, u, first); return }
         checking = true
         layout.error = null
         layout.helperText = getString(R.string.checking)
         Thread {
-            // the address as typed, then with "movies/" added, then over http when https was typed
+            // the server as typed, then over http when https was typed
             val cands = mutableListOf(u)
-            if (!u.trimEnd('/').endsWith("/movies")) cands.add(u + "movies/")
-            if (u.startsWith("https://")) cands.toList().forEach { cands.add("http://" + it.removePrefix("https://")) }
+            if (u.startsWith("https://")) cands.add("http://" + u.removePrefix("https://"))
             var ok: String? = null
             var why: String? = null
             for (c in cands) {
@@ -182,14 +220,14 @@ class SettingsActivity : AppCompatActivity() {
     /** Keep [u]; on the first start go straight to the pages, else stay here and say so. */
     private fun stored(u: String, typed: String, first: Boolean) {
         Prefs.setUrl(this, u)
-        if (u != typed) input.setText(u)
+        if (u != input.text.toString().trim()) input.setText(u)
         force = false
         save.text = getString(R.string.save)
         Toast.makeText(this, if (u != typed) getString(R.string.check_fixed, u) else getString(R.string.saved), Toast.LENGTH_SHORT).show()
-        if (first) finish() else serverVersion()
+        if (first) finish() else { serverVersion(); checkSections() }
     }
 
-    /** null when [u] is the media service, else why not (in words for the user). */
+    /** null when [u] is our server, else why not (in words for the user). */
     private fun probe(u: String): String? {
         return try {
             val c = URL(u + "api/ping").openConnection() as HttpURLConnection
@@ -199,7 +237,9 @@ class SettingsActivity : AppCompatActivity() {
             val code = c.responseCode
             val body = if (code == 200) c.inputStream.bufferedReader().use { it.readText() } else ""
             c.disconnect()
-            if (code == 200 && body.contains("media-library")) null else getString(R.string.check_notours, "HTTP $code")
+            if (code == 200 && body.contains("\"lamplit\"")) null
+            else if (get(u + "movies/api/ping").contains("media-library")) null      // a server set up before api/ping
+            else getString(R.string.check_notours, "HTTP $code")
         } catch (e: SSLException) {
             getString(R.string.check_ssl)
         } catch (e: Exception) {
