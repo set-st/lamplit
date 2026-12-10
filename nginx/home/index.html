@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!-- The start page of the server ("/" without the wall panel, and /start/), served by nginx as a static file, so it
      works whichever services run: the four sections (greyed out when one is not running: home.js tries its icon)
-     and the apps to download (Lamplit for Android and desktops: /api/ping = apps-data/apps.json, tools/apps-index.py).
+     and the apps to download (Lamplit for Android and desktops: /api/ping = apps-data/apps.json, tools/apps-index.py);
+     at the bottom the project's repository.
      The words are in home.js (Ukrainian, English, Russian, by the browser's language). ES5 and inline blocks: it
      opens on old iPads too. -->
 <html><head><meta charset="utf-8">
@@ -42,6 +43,14 @@ code{background:#222;border-radius:6px;padding:2px 6px;font-size:14px;color:#f1f
 .halves{font-size:0}
 .half{display:inline-block;vertical-align:top;width:50%;box-sizing:border-box;font-size:15px}
 .half:first-child{padding-right:6px}.half:last-child{padding-left:6px}
+.foot{margin-top:48px;padding:18px 0 4px;border-top:1px solid #262626;color:#8a8a8a;font-size:13px;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;-webkit-align-items:center;align-items:center;-webkit-justify-content:space-between;justify-content:space-between}
+.foot .me{margin:6px 16px 6px 0}
+.foot .me img{width:20px;height:20px;vertical-align:-5px;margin-right:8px}
+.foot .me b{color:#ccc;font-weight:600}
+.foot .links{margin:2px -8px 2px 0}
+.foot .links a{display:inline-block;color:#ccc;text-decoration:none;padding:6px 12px;border:1px solid #303030;border-radius:16px;margin:4px 8px 4px 0}
+.foot .links a:hover{background:#1f1f1f;border-color:#444}
+.foot svg{width:16px;height:16px;vertical-align:-3px;margin-right:6px;fill:currentColor}
 @media (max-width:760px){.svc{width:50%}.half{width:100%;padding:0!important}}
 @media (max-width:380px){.svc{width:100%}}
 </style></head><body><div class="wrap">
@@ -50,6 +59,7 @@ code{background:#222;border-radius:6px;padding:2px 6px;font-size:14px;color:#f1f
 <div class="svcs" id="svcs"></div>
 <h2 id="apps_h"></h2><p class="sub" id="apps_sub"></p>
 <div id="apps"></div>
+<div class="foot" id="foot"></div>
 </div>
 <script src="/start/home.js"></script>
 </body></html>
