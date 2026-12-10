@@ -288,7 +288,10 @@ class MainActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
         val out = StringBuilder("{")
         if (Build.VERSION.SDK_INT >= 28) {
-            val r = insets.displayCutout?.boundingRects?.filter { it.top <= 0 && it.height() > 0 }?.minByOrNull { it.top }
+            // the cutout at the top: a punch hole (Samsung) does not touch the edge, so: the one nearest to the top that
+            // lies in the top quarter of the screen
+            val h = resources.displayMetrics.heightPixels
+            val r = insets.displayCutout?.boundingRects?.filter { it.height() > 0 && it.bottom < h / 4 }?.minByOrNull { it.top }
             if (r != null) out.append("\"cut\":{\"l\":${r.left / d},\"t\":${r.top / d},\"r\":${r.right / d},\"b\":${r.bottom / d}},")
         }
         if (Build.VERSION.SDK_INT >= 31) {

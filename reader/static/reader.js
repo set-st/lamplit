@@ -122,30 +122,34 @@
   }
   function edges(st) {
     var sc = screenInfo(), c = sc.cut, h = $('hdr'), ft = $('ftr'), hc = $('hc'), mt = $('mtop');
-    var band = st ? 22 : 0, line = 25;
-    if (c && c.b > 0 && c.t <= 2) {
-      band = Math.max(band, Math.ceil(c.b) + (st ? 2 : 0));
-      line = st ? Math.round(c.t + c.b) : line;          /* the status text centred on the camera's height */
-    }
+    if (!(c && c.b > 0 && c.b < window.innerHeight / 4)) c = null;
+    /* the status text's middle as far from the top as the bottom line's is from the bottom (13.5 px), or on the
+       camera's middle when that is lower; the text starts below both */
+    var mid = Math.max(13.5, c ? (c.t + c.b) / 2 : 0);
+    var band = st ? Math.ceil(mid * 2) : 0, line = Math.round(mid * 2);
+    if (c) band = Math.max(band, Math.ceil(c.b) + 2);
     var pt = Math.max(14, cornerInset(sc.rt || 0, 6) + 6), pb = Math.max(14, cornerInset(sc.rb || 0, 6) + 6);
     h.style.height = band + 'px'; h.style.lineHeight = line + 'px';
     h.style.paddingLeft = h.style.paddingRight = pt + 'px';
     ft.style.paddingLeft = ft.style.paddingRight = pb + 'px';
-    hc.style.maxWidth = c && c.b > 0 && c.l > W * 0.25 ? Math.max(40, Math.floor(c.l - pt - 10)) + 'px' : '';
-    var mtop = c && c.b > 0 ? Math.ceil(c.b) : 0, kids = mt.childNodes, i;   /* the menu's top bar below the camera */
+    ft.style.bottom = Math.round(mid - 10.5) + 'px';          /* the bottom line as far from the edge as the top one */
+    EDGE = mid;
+    hc.style.maxWidth = c && c.l > W * 0.25 ? Math.max(40, Math.floor(c.l - pt - 10)) + 'px' : '';
+    var mtop = c ? Math.ceil(c.b) + 2 : 0, kids = mt.childNodes, i;   /* the menu's top bar below the camera */
     mt.style.paddingTop = mtop + 'px';
     for (i = 0; i < kids.length; ++i) if (kids[i].style) kids[i].style.top = mtop + 'px';
-    if (!PAGED) document.body.style.paddingTop = (c && c.b > 0 ? Math.ceil(c.b) : 0) + 'px';
-    if (!PAGED) { h.style.top = (c && c.b > 0 && c.r > W - 120 ? Math.ceil(c.b) + 4 : 4) + 'px'; h.style.right = Math.max(6, cornerInset(sc.rt || 0, 4)) + 'px'; h.style.height = ''; h.style.lineHeight = ''; h.style.paddingLeft = h.style.paddingRight = ''; }
+    if (!PAGED) document.body.style.paddingTop = (c ? Math.ceil(c.b) : 0) + 'px';
+    if (!PAGED) { h.style.top = (c && c.r > W - 120 ? Math.ceil(c.b) + 4 : 4) + 'px'; h.style.right = Math.max(6, cornerInset(sc.rt || 0, 4)) + 'px'; h.style.height = ''; h.style.lineHeight = ''; h.style.paddingLeft = h.style.paddingRight = ''; }
     return band;
   }
+  var EDGE = 13.5;
   window.screenChanged = function () { if (PAGED) layout(frac()); else edges(S.st === '1'); };
   function layout(f, anchorId) {
     W = window.innerWidth; H = window.innerHeight;
     resetText();
     var st = S.st === '1', mv = +S.mv, mh = +S.mh;
     top = edges(st) + mv;
-    var bot = (st ? 26 : 0) + mv, cw = W - 2 * mh, ch = H - top - bot, gap = Math.max(2 * mh, 20);
+    var bot = (st ? Math.ceil(EDGE + 12.5) : 0) + mv, cw = W - 2 * mh, ch = H - top - bot, gap = Math.max(2 * mh, 20);
     $('hdr').style.display = $('ftr').style.display = $('pb').style.display = st ? 'block' : 'none';
     vp.style.width = W + 'px'; vp.style.height = (top + ch) + 'px';
     vp.scrollLeft = vp.scrollTop = 0;   /* the browser scrolls it to a #fragment; pages are moved by transform */
