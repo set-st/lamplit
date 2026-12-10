@@ -113,22 +113,35 @@ function exitFullScreen() {
   if (win.isFullScreen()) win.setFullScreen(false);
 }
 
-/** "F11 or Esc: leave full screen" over the page for a few seconds, with a button for a touch screen. */
-function fsHint() {
+/** In the window's full screen (not a video's): "Full screen: F11 or Esc to leave" with an Exit button over the page
+ *  for a few seconds; a touch at the top edge of the screen shows it again (a tablet without its keyboard). */
+function fsArm(show) {
   const t = tabs[cur];
   if (!t || panelKind) return;
   const s = JSON.stringify([i18n.t('fs_hint'), i18n.t('fs_exit')]);
-  t.view.webContents.executeJavaScript(`(function(w){var o=document.getElementById('lamplit-fs');if(o)o.remove();
-    var d=document.createElement('div');d.id='lamplit-fs';
-    d.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:rgba(20,20,20,.88);color:#fff;font:15px/1.3 sans-serif;padding:8px 8px 8px 16px;border-radius:22px;display:flex;align-items:center;gap:12px;box-shadow:0 4px 18px rgba(0,0,0,.4);transition:opacity .4s;white-space:nowrap';
-    var sp=document.createElement('span');sp.textContent=w[0];var b=document.createElement('button');b.textContent=w[1];
-    b.style.cssText='background:#00897b;color:#fff;border:0;border-radius:16px;padding:7px 14px;font:inherit;cursor:pointer';
-    b.onclick=function(e){e.stopPropagation();window.MediaApp&&window.MediaApp.exitFullScreen&&window.MediaApp.exitFullScreen();d.remove()};
-    d.appendChild(sp);d.appendChild(b);document.body.appendChild(d);
-    setTimeout(function(){d.style.opacity='0';setTimeout(function(){d.remove()},500)},5000)})(${s})`).catch(() => {});
+  t.view.webContents.executeJavaScript(`(function(w){
+    if(!window.__lamplitFs){
+      window.__lamplitFs=function(){var o=document.getElementById('lamplit-fs');if(o)o.remove();
+        var d=document.createElement('div');d.id='lamplit-fs';
+        d.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:rgba(20,20,20,.88);color:#fff;font:15px/1.3 sans-serif;padding:8px 8px 8px 16px;border-radius:24px;display:flex;align-items:center;gap:12px;box-shadow:0 4px 18px rgba(0,0,0,.4);transition:opacity .4s;white-space:nowrap';
+        var sp=document.createElement('span');sp.textContent=w[0];var b=document.createElement('button');b.textContent=w[1];
+        b.style.cssText='background:#00897b;color:#fff;border:0;border-radius:18px;padding:9px 18px;font:inherit;cursor:pointer';
+        b.onclick=function(e){e.stopPropagation();window.MediaApp&&window.MediaApp.exitFullScreen&&window.MediaApp.exitFullScreen();d.remove()};
+        ['pointerdown','click'].forEach(function(n){d.addEventListener(n,function(e){e.stopPropagation()})});
+        d.appendChild(sp);d.appendChild(b);document.body.appendChild(d);
+        clearTimeout(window.__lamplitFsT);
+        window.__lamplitFsT=setTimeout(function(){d.style.opacity='0';setTimeout(function(){d.remove()},500)},6000)};
+      var edge=false;
+      var down=function(e){var y=e.touches?e.touches[0].clientY:e.clientY;if(e.type==='pointerdown'||e.touches)edge=window.__lamplitFsOn&&y<36;
+        if(edge){e.stopPropagation();e.preventDefault();if(e.type==='pointerdown')window.__lamplitFs()}};
+      window.addEventListener('touchstart',down,{capture:true,passive:false});window.addEventListener('pointerdown',down,true);window.addEventListener('mousedown',down,true);
+      ['pointerup','click','touchend','mouseup'].forEach(function(n){window.addEventListener(n,function(e){if(edge){e.stopPropagation();e.preventDefault()}},true)});
+    }
+    window.__lamplitFsOn=true;
+    if(${show ? 1 : 0})window.__lamplitFs()})(${s})`).catch(() => {});
 }
 function fsHintOff() {
-  for (const k of KEYS) if (tabs[k]) tabs[k].view.webContents.executeJavaScript("var o=document.getElementById('lamplit-fs');o&&o.remove()").catch(() => {});
+  for (const k of KEYS) if (tabs[k]) tabs[k].view.webContents.executeJavaScript("window.__lamplitFsOn=false;var o=document.getElementById('lamplit-fs');o&&o.remove()").catch(() => {});
 }
 
 function railState() {
@@ -163,7 +176,7 @@ function createWindow() {
     saveCfg();
   };
   win.on('resize', keep); win.on('move', keep);
-  win.on('enter-full-screen', () => { if (DEBUG) console.log('full screen on'); layout(); if (!full) fsHint(); });
+  win.on('enter-full-screen', () => { if (DEBUG) console.log('full screen on'); layout(); if (!full) fsArm(true); });
   win.on('leave-full-screen', () => {
     if (DEBUG) console.log('full screen off');
     if (readFull) { readFull = false; readOut = true; }     // the reader left it: the book stays in a window
@@ -204,6 +217,12 @@ function select(key, url) {
   t.view.webContents.focus();
 }
 
+// thin dark scroll bars, as on a phone (Chromium on Linux draws wide light ones, on the rows of cards too)
+const SCROLLBARS = '::-webkit-scrollbar{width:8px;height:6px;background:transparent}' +
+  '::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:4px}' +
+  '::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.32)}' +
+  '::-webkit-scrollbar-button,::-webkit-scrollbar-corner{display:none;background:transparent}';
+
 function makeTab(key) {
   const view = new WebContentsView({ webPreferences: {
     preload: path.join(__dirname, 'page-preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false,
@@ -229,9 +248,13 @@ function makeTab(key) {
     if (!main || code === -3) return;              // -3: aborted (a new page was asked for)
     fail(t, url, code <= -200 && code > -300 ? i18n.t('ssl_error') : what + ' (' + code + ')');
   });
-  wc.on('did-finish-load', () => { if (!t.error) { t.done = true; if (t.key === cur) clearTimeout(watchdog); } });
+  wc.on('did-finish-load', () => {
+    if (!t.error) { t.done = true; if (t.key === cur) clearTimeout(watchdog); }
+    if (t.key === cur && win.isFullScreen() && !full) fsArm(false);    // the next chapter: the top edge works again
+  });
   wc.on('enter-html-full-screen', enterFull);
   wc.on('leave-html-full-screen', leaveFull);
+  wc.on('dom-ready', () => wc.insertCSS(SCROLLBARS).catch(() => {}));
   wc.on('context-menu', (e, p) => contextMenu(wc, p));
   wc.on('render-process-gone', () => fail(t, wc.getURL() || homeOf(key), 'crashed'));
   return t;

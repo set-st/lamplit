@@ -195,7 +195,10 @@ def css(name):
         def pos(end):
             return ','.join(('%s' % x[4]) if not end or x[5] == (0, 0) else
                             ('%dpx %s' % (x[5][0], '100%') if x[4].endswith('100%') else '%dpx %dpx' % x[5]) for x in layers) + ',0 0'
-        out += ';-webkit-animation:sfm %ds linear infinite;animation:sfm %ds linear infinite}' % (sec, sec)
+        # a step per pixel moved, not 60 frames a second: the snow creeps a few pixels a second, so it looks the same,
+        # and the field is painted 5-10 times a second instead of 60 (a slow tablet without a GPU, the desktop app)
+        n = max(max(abs(x[5][0]), abs(x[5][1])) for x in moves)
+        out += ';-webkit-animation:sfm %ds steps(%d) infinite;animation:sfm %ds steps(%d) infinite}' % (sec, n, sec, n)
         out += '@-webkit-keyframes sfm{from{background-position:%s}to{background-position:%s}}' % (pos(False), pos(True))
         out += '@keyframes sfm{from{background-position:%s}to{background-position:%s}}' % (pos(False), pos(True))
     else:
