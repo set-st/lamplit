@@ -457,6 +457,8 @@ async function probe(u) {
 // ------------------------------------------------------------------ updates
 /** How this copy was installed: the AppImage replaces itself, the packages are installed by the system. */
 function kind() {
+  if (process.platform === 'win32') return 'exe';             // the NSIS installer: it replaces the app and starts it
+  if (process.platform === 'darwin') return 'dmg';            // the disk image: Lamplit is dragged into Applications
   if (process.platform !== 'linux') return '';
   if (process.env.APPIMAGE) return 'AppImage';
   const has = f => fs.existsSync(f);
@@ -483,7 +485,8 @@ ipcMain.handle('ui:update', async (e, file) => {
   if (updating || !cfg.url || !/^desktop\/[\w.+-]+$/.test(file || '')) return { error: 'busy' };
   updating = true;
   const k = kind(), sender = e.sender;
-  const dest = k === 'AppImage' ? process.env.APPIMAGE : path.join(app.getPath('downloads'), path.basename(file));
+  const dest = k === 'AppImage' ? process.env.APPIMAGE
+    : path.join(app.getPath(k === 'exe' ? 'temp' : 'downloads'), path.basename(file));
   const tmp = dest + '.part';
   try {
     if (k === 'AppImage' && !dest) throw new Error('APPIMAGE is not set');
@@ -509,6 +512,12 @@ ipcMain.handle('ui:update', async (e, file) => {
       setTimeout(() => { app.relaunch({ execPath: dest, args: process.argv.slice(1) }); app.exit(0); }, 800);
       return { restart: true };
     }
+    if (k === 'exe') {      // the installer closes this copy, installs the new one over it and starts it
+      require('child_process').spawn(dest, [], { detached: true, stdio: 'ignore' }).unref();
+      setTimeout(() => app.quit(), 800);
+      return { restart: true };
+    }
+    if (k === 'dmg') { shell.openPath(dest); return { file: dest, cmd: '', msg: i18n.t('dmg_ready') }; }
     const cmd = k === 'rpm' && fs.existsSync('/usr/bin/zypper') && !fs.existsSync('/usr/bin/dnf') ? 'sudo zypper install "%s"' : INSTALL[k] || '%s';
     return { file: dest, cmd: cmd.replace('%s', dest) };
   } catch (err) {
@@ -526,7 +535,9 @@ app.on('window-all-closed', () => app.quit());
 app.whenReady().then(() => {
   i18n.setLocale(app.getLocale());
   loadCfg();
-  Menu.setApplicationMenu(null);
+  // macOS: its menu bar carries Copy/Paste/Quit (Cmd+C, Cmd+V, Cmd+Q); elsewhere there is no menu
+  Menu.setApplicationMenu(process.platform === 'darwin'
+    ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null);
   // the pages learn they run in the app (like "MediaLibApp/1.0.19 (phone)" of the Android app); no "Electron/…"
   const ua = session.defaultSession.getUserAgent().replace(/\s(Electron|lamplit|Lamplit)\/\S+/g, '');
   session.defaultSession.setUserAgent(ua + ' MediaLibApp/' + app.getVersion() + ' (desktop)');

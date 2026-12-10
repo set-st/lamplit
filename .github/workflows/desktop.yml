@@ -1,5 +1,6 @@
-# Builds the desktop app (desktop/, Electron) for Linux: AppImage, deb, rpm and an Arch package, on every change of the
-# app, or by hand ("Run workflow"). The version is 1.0.<run number>. tools/fetch-desktop-app.sh puts the files into
+# Builds the desktop app (desktop/, Electron): for Linux an AppImage, deb, rpm and an Arch package, for Windows an
+# installer (.exe), for macOS a disk image (.dmg, Intel and Apple silicon); on every change of the app, or by hand
+# ("Run workflow"). Not signed by a certificate (Windows SmartScreen and macOS Gatekeeper warn on the first start). The version is 1.0.<run number>. tools/fetch-desktop-app.sh puts the files into
 # apps-data/desktop/, where the server offers them (its start page, and the app's own updates).
 name: Desktop app
 
@@ -38,5 +39,56 @@ jobs:
             desktop/dist/*.deb
             desktop/dist/*.rpm
             desktop/dist/*.pkg.tar.*
+          retention-days: 90
+          compression-level: 0
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Build
+        working-directory: desktop
+        shell: bash
+        run: |
+          npm ci --no-audit --no-fund
+          npx electron-builder --win --publish never -c.extraMetadata.version=1.0.${{ github.run_number }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: desktop/dist/*.exe
+          retention-days: 90
+          compression-level: 0
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Build
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm ci --no-audit --no-fund
+          npx electron-builder --mac --publish never -c.extraMetadata.version=1.0.${{ github.run_number }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos
+          path: desktop/dist/*.dmg
           retention-days: 90
           compression-level: 0

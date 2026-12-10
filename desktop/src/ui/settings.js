@@ -50,7 +50,8 @@ function update(file, b) {
     b.disabled = false; b.textContent = label;
     if (r.error) { $('ver').textContent += '\n' + T.failed.replace('%s', r.error); return; }
     $('pkg').style.display = '';
-    $('cmd').textContent = T.pkg_ready.replace('%s', r.file).replace('%s', r.cmd);
+    $('cmd').textContent = r.msg || T.pkg_ready.replace('%s', r.file).replace('%s', r.cmd);
+    $('copy').style.display = r.cmd ? '' : 'none';
     $('copy').onclick = () => UI.send('ui:copy', r.cmd);
     $('folder').onclick = () => UI.send('ui:showFile', r.file);
   });

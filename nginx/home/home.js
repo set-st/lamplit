@@ -31,6 +31,12 @@
     windows: ['Windows', 'Windows', 'Windows'],
     macos: ['macOS', 'macOS', 'macOS'],
     soon: ['Скоро', 'Coming soon', 'Скоро'],
+    exe_h: ['Якщо Windows покаже «Windows захистила ваш ПК»: «Докладніше» → «Однаково запустити» (додаток не підписано сертифікатом). Оновлюється сам.',
+      'If Windows says "Windows protected your PC": "More info" → "Run anyway" (the app is not signed with a certificate). It updates itself.',
+      'Если Windows покажет «Windows защитила ваш компьютер»: «Подробнее» → «Выполнить в любом случае» (приложение не подписано сертификатом). Обновляется само.'],
+    dmg_h: ['Перетягніть Lamplit у «Програми». Перший запуск: правий клік → «Відкрити» (додаток не підписано). Якщо macOS пише «пошкоджено», виконайте в Терміналі:',
+      'Drag Lamplit into Applications. The first start: right-click → "Open" (the app is not signed). If macOS says it is "damaged", run in Terminal:',
+      'Перетащите Lamplit в «Программы». Первый запуск: правый клик → «Открыть» (приложение не подписано). Если macOS пишет «повреждено», выполните в Терминале:'],
     none: ['Ще не зібрано', 'Not built yet', 'Ещё не собрано'],
     ver: ['версія', 'version', 'версия'],
     k_AppImage: ['AppImage', 'AppImage', 'AppImage'],
@@ -87,7 +93,8 @@
     var o = [['windows', 'exe'], ['macos', 'dmg']];
     for (i = 0; i < o.length; i++) {
       var x = f[o[i][1]];
-      out += '<div class="half">' + card('lamplit.png', t(o[i][0]), x ? '<div class="v">' + esc(t('ver')) + ' ' + esc(d.ver) + '</div>' + btn(x, t('k_' + o[i][1]), true)
+      out += '<div class="half">' + card('lamplit.png', t(o[i][0]), x ? '<div class="v">' + esc(t('ver')) + ' ' + esc(d.ver) + '</div>' + btn(x, t('k_' + o[i][1]), true) +
+          '<p>' + esc(t(o[i][1] + '_h')) + (o[i][1] === 'dmg' ? ' <code>xattr -cr /Applications/Lamplit.app</code>' : '') + '</p>'
         : '<div class="v">' + esc(t('soon')) + '</div>', !!x) + '</div>';
     }
     $('apps').innerHTML = out + '</div>';

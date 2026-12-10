@@ -9,7 +9,7 @@
   "homepage": "https://github.com/set-st/lamplit",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --linux --publish never"
+    "dist": "electron-builder --publish never"
   },
   "devDependencies": {
     "electron": "45.7.0",
@@ -67,6 +67,43 @@
     },
     "rpm": {
       "artifactName": "lamplit-${version}.x86_64.rpm"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "Lamplit",
+      "artifactName": "lamplit-${version}-setup.exe"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.entertainment",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    },
+    "dmg": {
+      "artifactName": "lamplit-${version}.dmg"
     }
   },
   "desktopName": "lamplit.desktop"

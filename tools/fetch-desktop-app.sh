@@ -9,12 +9,12 @@ run=$(gh run list --workflow desktop.yml --limit 20 --json databaseId,number,con
 id=${run% *}; num=${run#* }
 [ -n "$id" ] || { echo "no successful build yet"; exit 1; }
 tmp=$(mktemp -d)
-gh run download "$id" -n desktop-linux -D "$tmp"
+gh run download "$id" -p 'desktop-*' -D "$tmp"   # desktop-linux, desktop-windows, desktop-macos
 mkdir -p apps-data/desktop
-# only the new build stays (the app finds its file by its kind: AppImage, deb, rpm, pacman)
+# only the new build stays (the app finds its file by its kind: AppImage, deb, rpm, pacman, exe, dmg)
 find apps-data/desktop -maxdepth 1 -type f -delete
-mv "$tmp"/* apps-data/desktop/
+find "$tmp" -type f -exec mv {} apps-data/desktop/ \;
 echo "1.0.$num" > apps-data/desktop/version     # = the version of that build (desktop.yml)
-rmdir "$tmp"
+rm -rf "$tmp"
 python3 tools/apps-index.py >/dev/null
 ls -la apps-data/desktop
