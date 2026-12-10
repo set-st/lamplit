@@ -135,9 +135,9 @@
     ft.style.bottom = Math.round(mid - 10.5) + 'px';          /* the bottom line as far from the edge as the top one */
     EDGE = mid;
     hc.style.maxWidth = c && c.l > W * 0.25 ? Math.max(40, Math.floor(c.l - pt - 10)) + 'px' : '';
-    var mtop = c ? Math.ceil(c.b) + 2 : 0, kids = mt.childNodes, i;   /* the menu's top bar below the camera */
-    mt.style.paddingTop = mtop + 'px';
-    for (i = 0; i < kids.length; ++i) if (kids[i].style) kids[i].style.top = mtop + 'px';
+    /* a camera at the top: the menu's top bar keeps Back and the bookmark on its first row (at the sides of the
+       camera) and puts the title on a row of its own below them */
+    if (c) add(mt, 'cut'); else rm(mt, 'cut');
     if (!PAGED) document.body.style.paddingTop = (c ? Math.ceil(c.b) : 0) + 'px';
     if (!PAGED) { h.style.top = (c && c.r > W - 120 ? Math.ceil(c.b) + 4 : 4) + 'px'; h.style.right = Math.max(6, cornerInset(sc.rt || 0, 4)) + 'px'; h.style.height = ''; h.style.lineHeight = ''; h.style.paddingLeft = h.style.paddingRight = ''; }
     return band;
