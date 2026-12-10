@@ -70,8 +70,46 @@ jobs:
           retention-days: 90
           compression-level: 0
 
+  # The dmg is universal (Apple Silicon + Intel), so it can be built on either kind of Mac runner.
+  # arm64 is the main one; GitHub sometimes can't give an arm64 runner at all ("not acquired"), so the run
+  # doesn't fail on it (continue-on-error) and the Intel job below builds the dmg instead. GitHub's -intel
+  # images are the last x64 ones (Apple stops Intel after macOS 26): when they go, drop macos-intel.
   macos:
-    runs-on: macos-26-intel   # x64 pool: macos-latest (arm64) often waits for a free runner and fails; the universal dmg builds here too
+    runs-on: macos-26
+    continue-on-error: true
+    outputs:
+      built: ${{ steps.done.outputs.built }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Build
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm ci --no-audit --no-fund
+          npx electron-builder --mac --publish never -c.extraMetadata.version=1.0.${{ github.run_number }}
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-macos
+          path: desktop/dist/*.dmg
+          retention-days: 90
+          compression-level: 0
+
+      - id: done
+        run: echo "built=yes" >> "$GITHUB_OUTPUT"
+
+  macos-intel:
+    needs: macos
+    if: ${{ always() && needs.macos.outputs.built != 'yes' }}
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
