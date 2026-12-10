@@ -9,7 +9,7 @@ from conftest import load
 def lib(tmp_path, monkeypatch):
     monkeypatch.setenv('DATA', str(tmp_path / 'data'))
     monkeypatch.setenv('MUSIC_ROOT', str(tmp_path / 'root'))
-    for m in ('lib', 'meta', 'radio', 'app', 'outputs'):
+    for m in ('lib', 'meta', 'radio', 'app', 'outputs', 'common', 'pages', 'pages_me', 'api', 'audio'):
         sys.modules.pop(m, None)
     (tmp_path / 'data').mkdir()
     m = load('music', 'lib')

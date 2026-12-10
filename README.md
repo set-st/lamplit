@@ -341,7 +341,7 @@ Data (not part of the repository):
 | `MUSIC_RESCAN_HOURS` | `6` | how often the music library is rescanned (hours) |
 
 Reader appearance is configured inside the reader and stored in a cookie per profile and device (`rs_<profile>`).
-Defaults, fonts and themes are at the top of `reader/app.py` (`SPEC`, `FONTS`, `THEMES`).
+Defaults, fonts and themes are in `reader/prefs.py` (`SPEC`, `FONTS`, `THEMES`).
 
 ## An old iPad as a panel and an e-reader
 

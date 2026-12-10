@@ -78,7 +78,7 @@ after each page turn or scroll.
 ### Reading settings
 
 Set in a book: a tap in the middle → Appearance. They are stored in a cookie per profile on each device; the key names
-are those of `SPEC` at the top of `reader/app.py`.
+are those of `SPEC` in `reader/prefs.py`.
 
 | Setting | Key | Values | Default |
 |---|---|---|---|

@@ -3,7 +3,7 @@ import os, subprocess, sys, threading, time
 import pytest
 from conftest import load
 
-MUSIC_MODS = ('lib', 'meta', 'radio', 'app', 'outputs', 'texts')
+MUSIC_MODS = ('lib', 'meta', 'radio', 'app', 'outputs', 'texts', 'common', 'pages', 'pages_me', 'api', 'audio')
 
 
 @pytest.fixture
@@ -149,8 +149,8 @@ def test_close_drops_the_thread_connection(lib):
 
 # ---------------------------------------------------------------- transcoding
 @pytest.fixture
-def app(lib):
-    return load('music', 'app')
+def audio(lib):
+    return load('music', 'audio')
 
 
 def fake_ffmpeg(rc=0, exc=None):
@@ -164,15 +164,15 @@ def fake_ffmpeg(rc=0, exc=None):
 
 
 @pytest.mark.parametrize('run', [fake_ffmpeg(rc=1), fake_ffmpeg(exc=subprocess.TimeoutExpired('ffmpeg', 600))])
-def test_transcoded_keeps_nothing_when_ffmpeg_fails(app, lib, monkeypatch, run):
-    monkeypatch.setattr(app.subprocess, 'run', run)
-    assert app.transcoded({'id': 'aaaaaaaaaaaa', 'path': 'x.flac'}) is None
+def test_transcoded_keeps_nothing_when_ffmpeg_fails(audio, lib, monkeypatch, run):
+    monkeypatch.setattr(audio.subprocess, 'run', run)
+    assert audio.transcoded({'id': 'aaaaaaaaaaaa', 'path': 'x.flac'}) is None
     assert os.listdir(lib.CACHE) == []
-    assert app._tc_locks == {}
+    assert audio._tc_locks == {}
 
 
-def test_transcoded_keeps_a_finished_copy(app, lib, monkeypatch):
-    monkeypatch.setattr(app.subprocess, 'run', fake_ffmpeg(rc=0))
-    out = app.transcoded({'id': 'bbbbbbbbbbbb', 'path': 'x.flac'})
+def test_transcoded_keeps_a_finished_copy(audio, lib, monkeypatch):
+    monkeypatch.setattr(audio.subprocess, 'run', fake_ffmpeg(rc=0))
+    out = audio.transcoded({'id': 'bbbbbbbbbbbb', 'path': 'x.flac'})
     assert out == os.path.join(lib.CACHE, 'bbbbbbbbbbbb.mp3') and os.listdir(lib.CACHE) == ['bbbbbbbbbbbb.mp3']
-    assert app._tc_locks == {}
+    assert audio._tc_locks == {}

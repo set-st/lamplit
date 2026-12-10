@@ -1,32 +1,13 @@
 """Video jobs: download YouTube DASH streams in byte-range chunks (fast, not throttled) and remux them with
-ffmpeg (no re-encoding) into HLS that old iOS plays natively. Finished videos stay in a size-limited cache."""
-import json, math, os, shutil, struct, subprocess, sys, threading, time, traceback, urllib.request
+ffmpeg (no re-encoding) into HLS that old iOS plays natively. Finished videos stay in the cache (cache.py)."""
+import math, os, shutil, struct, subprocess, threading, time, urllib.request
 
-import yt
+import cache, yt
+from cache import jdir, log, write_meta
 
-CACHE = os.environ.get('TUBE_CACHE', '/data/cache')
-CACHE_BYTES = float(os.environ.get('TUBE_CACHE_GB', '20')) * 1e9
-CACHE_DAYS = float(os.environ.get('TUBE_CACHE_DAYS', '30'))
 MAX_ACTIVE = int(os.environ.get('TUBE_MAX_JOBS', '3'))
 CHUNK = 4 << 20
 JUMP_AHEAD = 100        # a jump download stays at most ~10 minutes (100 segments) ahead of playback
-SAVE_WAIT = 6 * 3600    # saving on the server gives up on a download that has not finished in 6 hours
-
-jobs = {}
-jlock = threading.Lock()
-
-
-def log(*a):
-    print(*a, file=sys.stderr, flush=True)
-
-
-def write_meta(d, meta):
-    """<d>/meta.json: title etc. for the cache list in the library (a failure is logged, the video still plays)."""
-    try:
-        with open(os.path.join(d, 'meta.json'), 'w') as fh:
-            json.dump(meta, fh)
-    except (OSError, TypeError, ValueError) as e:
-        log('meta.json', d, e)
 
 
 def get_range(f, a, b):
@@ -108,54 +89,65 @@ def group(durs, target=6.0):
     return segs, first
 
 
+def _wait_available(f):
+    """Some stream URLs only become valid a few seconds after extraction ("sleep as required by the site")."""
+    wait = (f.get('available_at') or 0) - time.time()
+    if 0 < wait < 30:
+        time.sleep(wait + 0.5)
+
+
+def _fetch(url, hdr, pos, end):
+    """Bytes pos..end of a stream, retried; b'' past its end (HTTP 416)."""
+    for attempt in range(4):
+        try:
+            h = dict(hdr)
+            h['Range'] = 'bytes=%d-%d' % (pos, end)
+            req = urllib.request.Request(url, headers=h)
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 416:
+                return b''
+            if attempt == 3:
+                raise
+            if e.code == 403:
+                time.sleep(3)
+        except Exception:
+            if attempt == 3:
+                raise
+        time.sleep(1 + attempt)
+
+
+def _copy_chunks(ctl, out, url, hdr, size, pos):
+    """Write the stream from offset `pos` into `out` chunk by chunk until its end or ctl.stop."""
+    while not ctl.stop:
+        while getattr(ctl, 'hold', None) and ctl.hold() and not ctl.stop:
+            time.sleep(0.5)               # a Jump waits until playback gets closer
+        end = pos + CHUNK - 1
+        if size:
+            end = min(end, size - 1)
+            if pos >= size:
+                break
+        data = _fetch(url, hdr, pos, end)
+        if not data:
+            break
+        out.write(data)
+        pos += len(data)
+        if not size and len(data) < end - (pos - len(data)) + 1:
+            break
+
+
 def pump(ctl, f, path, start=0, prefix=b''):
     """Download one stream in byte-range chunks into a FIFO: `prefix` first, then the file from offset `start`.
     `ctl` has .stop, .err and .kill() (a Job or a Jump)."""
     url, size = f['url'], f.get('filesize') or 0
     hdr = dict(f.get('http_headers') or {})
-    pos = start
-    # Some stream URLs only become valid a few seconds after extraction ("sleep as required by the site").
-    wait = (f.get('available_at') or 0) - time.time()
-    if 0 < wait < 30:
-        time.sleep(wait + 0.5)
+    _wait_available(f)
     try:
         with open(path, 'wb', buffering=0) as out:
             if prefix:
                 out.write(prefix)
-            while not ctl.stop:
-                while getattr(ctl, 'hold', None) and ctl.hold() and not ctl.stop:
-                    time.sleep(0.5)               # a Jump waits until playback gets closer
-                end = pos + CHUNK - 1
-                if size:
-                    end = min(end, size - 1)
-                    if pos >= size:
-                        break
-                for attempt in range(4):
-                    try:
-                        h = dict(hdr)
-                        h['Range'] = 'bytes=%d-%d' % (pos, end)
-                        req = urllib.request.Request(url, headers=h)
-                        with urllib.request.urlopen(req, timeout=30) as r:
-                            data = r.read()
-                        break
-                    except urllib.error.HTTPError as e:
-                        if e.code == 416:
-                            data = b''
-                            break
-                        if attempt == 3:
-                            raise
-                        if e.code == 403:
-                            time.sleep(3)
-                    except Exception:
-                        if attempt == 3:
-                            raise
-                    time.sleep(1 + attempt)
-                if not data:
-                    break
-                out.write(data)
-                pos += len(data)
-                if not size and len(data) < end - (pos - len(data)) + 1:
-                    break
+            _copy_chunks(ctl, out, url, hdr, size, start)
     except BrokenPipeError:
         pass
     except Exception as e:
@@ -180,11 +172,43 @@ def close_fifos(fifos):
             pass
 
 
-def jdir(vid, q):
-    return os.path.join(CACHE, '%s-%d' % (vid, q))
+class _Remux:
+    """What a Job and a Jump share: an ffmpeg process (self.proc) fed through FIFOs in self.dir by pump() threads."""
+    proc = None
+
+    def kill(self):
+        p = self.proc
+        if p and p.poll() is None:
+            try:
+                p.kill()
+            except Exception:
+                pass
+
+    def make_fifos(self, names, fifos):
+        """Create <dir>/<name>.fifo for every name, appending each path to `fifos` as soon as it exists."""
+        for name in names:
+            p = os.path.join(self.dir, name + '.fifo')
+            os.mkfifo(p)
+            fifos.append(p)
+
+    @staticmethod
+    def drop_fifos(fifos):
+        close_fifos(fifos)
+        for p in fifos:
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+
+    def start_pumps(self, specs):
+        """One pump() thread per (format, fifo[, start, prefix]); all created first, then started."""
+        ts = [threading.Thread(target=pump, args=(self,) + tuple(a), daemon=True) for a in specs]
+        for t in ts:
+            t.start()
+        return ts
 
 
-class Job:
+class Job(_Remux):
     def __init__(self, vid, q):
         self.vid, self.q = vid, q
         self.dir = jdir(vid, q)
@@ -219,29 +243,12 @@ class Job:
     def run(self):
         fifos = []
         try:
-            info = yt.stream_info(self.vid)
-            v, a, h, hs = yt.pick_formats(info, self.q)
-            if not v:
-                raise RuntimeError('no H.264 stream for this video')
-            self.height, self.heights = h, hs
-            if os.path.isdir(self.dir):
-                shutil.rmtree(self.dir, ignore_errors=True)
-            os.makedirs(self.dir)
-            write_meta(self.dir, {'title': info.get('title') or '', 'ch': info.get('channel') or info.get('uploader') or '',
-                                  'cid': info.get('channel_id') or '', 'len': info.get('duration') or 0,
-                                  'live': bool(info.get('is_live'))})
+            v, a = self.prepare()
             segs = self.plan(v, a)
-            for name in ('v', 'a') if a else ('v',):
-                p = os.path.join(self.dir, name + '.fifo')
-                os.mkfifo(p)
-                fifos.append(p)
+            self.make_fifos(('v', 'a') if a else ('v',), fifos)
             self.proc = subprocess.Popen(self.ffmpeg_cmd(fifos, segs), stderr=subprocess.PIPE)
             self.state = 'running'
-            ts = [threading.Thread(target=pump, args=(self, v, fifos[0]), daemon=True)]
-            if a:
-                ts.append(threading.Thread(target=pump, args=(self, a, fifos[1]), daemon=True))
-            for t in ts:
-                t.start()
+            ts = self.start_pumps([(v, fifos[0])] + ([(a, fifos[1])] if a else []))
             if self.stop:          # stopped while starting
                 self.kill()
             err = self.proc.stderr.read().decode('utf-8', 'replace')
@@ -254,13 +261,31 @@ class Job:
             self.state, self.err = 'error', str(e)[:300]
             yt.forget_info(self.vid)
         finally:
-            self.reap(fifos)
-            self.stop_jump()
-            shutil.rmtree(os.path.join(self.dir, 'jump'), ignore_errors=True)
-            self.done_ev.set()
-            if self.state in ('stopped', 'error'):
-                shutil.rmtree(self.dir, ignore_errors=True)
-            prune_cache()
+            self.cleanup(fifos)
+
+    def prepare(self):
+        """Pick the formats, make an empty folder with meta.json. Returns (video format, audio format or None)."""
+        info = yt.stream_info(self.vid)
+        v, a, h, hs = yt.pick_formats(info, self.q)
+        if not v:
+            raise RuntimeError('no H.264 stream for this video')
+        self.height, self.heights = h, hs
+        if os.path.isdir(self.dir):
+            shutil.rmtree(self.dir, ignore_errors=True)
+        os.makedirs(self.dir)
+        write_meta(self.dir, {'title': info.get('title') or '', 'ch': info.get('channel') or info.get('uploader') or '',
+                              'cid': info.get('channel_id') or '', 'len': info.get('duration') or 0,
+                              'live': bool(info.get('is_live'))})
+        return v, a
+
+    def cleanup(self, fifos):
+        self.reap(fifos)
+        self.stop_jump()
+        shutil.rmtree(os.path.join(self.dir, 'jump'), ignore_errors=True)
+        self.done_ev.set()
+        if self.state in ('stopped', 'error'):
+            shutil.rmtree(self.dir, ignore_errors=True)
+        cache.prune_cache()
 
     def plan(self, v, a):
         """Read the DASH indexes; when they are there, write the full-length VOD playlist right away (players see the
@@ -339,20 +364,7 @@ class Job:
                     p.stderr.close()
             except Exception:
                 pass
-        close_fifos(fifos)
-        for f in fifos:
-            try:
-                os.unlink(f)
-            except OSError:
-                pass
-
-    def kill(self):
-        p = self.proc
-        if p and p.poll() is None:
-            try:
-                p.kill()
-            except Exception:
-                pass
+        self.drop_fifos(fifos)
 
     def segments(self):
         try:
@@ -428,7 +440,7 @@ class Job:
         return os.path.exists(os.path.join(self.dir, 's%05d.ts' % (n + 1)))
 
 
-class Jump:
+class Jump(_Remux):
     """Download from segment `start` onwards (video and audio from the fragments covering it, after the init
     header), remux into the same numbered segments in <job>/jump/. Ends when the sequential download catches up."""
     def __init__(self, job, start):
@@ -438,14 +450,6 @@ class Jump:
         self.limit = start + JUMP_AHEAD      # make segments up to here; requests move it forward
         threading.Thread(target=self.run, daemon=True).start()
 
-    def kill(self):
-        p = self.proc
-        if p and p.poll() is None:
-            try:
-                p.kill()
-            except Exception:
-                pass
-
     def hold(self):
         return self.next() > self.limit
 
@@ -454,38 +458,16 @@ class Jump:
         return max([int(n[1:6]) for n in names] or [self.start - 1]) + 1
 
     def run(self):
-        job = self.job
-        v, a, vix, aix, segs, first = job.fmt
-        k = self.start
+        job, k = self.job, self.start
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir)
-        fifos = [os.path.join(self.dir, 'v.fifo'), os.path.join(self.dir, 'a.fifo')]
-        for p in fifos:
-            os.mkfifo(p)
+        fifos = []
+        self.make_fifos(('v', 'a'), fifos)
         try:
-            fv = first[k]
-            t0 = vix['starts'][fv]
-            voff = vix['anchor'] + sum(vix['sizes'][:fv])
-            fa = max([i for i, st in enumerate(aix['starts']) if st <= t0 + 0.001] or [0])
-            aoff = aix['anchor'] + sum(aix['sizes'][:fa])
-            cuts, t = [], 0.0
-            for d in segs[:-1]:
-                t += d
-                cuts.append(t - 0.05)
-            cmd = ['ffmpeg', '-nostdin', '-loglevel', 'error', '-copyts', '-i', fifos[0], '-copyts', '-i', fifos[1],
-                   # -ss drops the audio before the jump point; output -ss also shifts timestamps, -output_ts_offset undoes it
-                   '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', '-ss', '%.3f' % max(0, t0 - 0.05),
-                   '-output_ts_offset', '%.3f' % max(0, t0 - 0.05),
-                   '-f', 'segment', '-segment_format', 'mpegts', '-segment_start_number', str(k),
-                   # segment_times is indexed by the absolute segment number (segment_start_number counts too)
-                   '-segment_times', ','.join('%.3f' % c for c in cuts) or '999999',
-                   '-segment_list', os.path.join(self.dir, 'list.csv'), '-segment_list_type', 'csv',
-                   os.path.join(self.dir, 's%05d.ts')]
+            v, a, vix, aix = job.fmt[:4]
+            cmd, voff, aoff = self.ffmpeg_cmd(fifos)
             self.proc = subprocess.Popen(cmd, stderr=subprocess.PIPE)
-            ts = [threading.Thread(target=pump, args=(self, v, fifos[0], voff, vix['init']), daemon=True),
-                  threading.Thread(target=pump, args=(self, a, fifos[1], aoff, aix['init']), daemon=True)]
-            for t_ in ts:
-                t_.start()
+            self.start_pumps([(v, fifos[0], voff, vix['init']), (a, fifos[1], aoff, aix['init'])])
             threading.Thread(target=self.watch, daemon=True).start()
             err = self.proc.stderr.read().decode('utf-8', 'replace')
             self.proc.wait()
@@ -494,12 +476,32 @@ class Jump:
         except Exception as e:
             print('jump', job.vid, k, e, flush=True)
         finally:
-            close_fifos(fifos)
-            for p in fifos:
-                try:
-                    os.unlink(p)
-                except OSError:
-                    pass
+            self.drop_fifos(fifos)
+
+    def ffmpeg_cmd(self, fifos):
+        """The ffmpeg command for segments from self.start on, and the byte offsets of the video / audio fragments
+        that cover its start."""
+        v, a, vix, aix, segs, first = self.job.fmt
+        k = self.start
+        fv = first[k]
+        t0 = vix['starts'][fv]
+        voff = vix['anchor'] + sum(vix['sizes'][:fv])
+        fa = max([i for i, st in enumerate(aix['starts']) if st <= t0 + 0.001] or [0])
+        aoff = aix['anchor'] + sum(aix['sizes'][:fa])
+        cuts, t = [], 0.0
+        for d in segs[:-1]:
+            t += d
+            cuts.append(t - 0.05)
+        cmd = ['ffmpeg', '-nostdin', '-loglevel', 'error', '-copyts', '-i', fifos[0], '-copyts', '-i', fifos[1],
+               # -ss drops the audio before the jump point; output -ss also shifts timestamps, -output_ts_offset undoes it
+               '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', '-ss', '%.3f' % max(0, t0 - 0.05),
+               '-output_ts_offset', '%.3f' % max(0, t0 - 0.05),
+               '-f', 'segment', '-segment_format', 'mpegts', '-segment_start_number', str(k),
+               # segment_times is indexed by the absolute segment number (segment_start_number counts too)
+               '-segment_times', ','.join('%.3f' % c for c in cuts) or '999999',
+               '-segment_list', os.path.join(self.dir, 'list.csv'), '-segment_list_type', 'csv',
+               os.path.join(self.dir, 's%05d.ts')]
+        return cmd, voff, aoff
 
     def watch(self):
         """Stop when the sequential download has reached what this one has made (it then serves the rest)."""
@@ -510,25 +512,15 @@ class Jump:
                 self.kill()
 
 
-def cached(vid, q):
-    d = jdir(vid, q)
-    if os.path.exists(os.path.join(d, 'done')):
-        try:
-            os.utime(os.path.join(d, 'done'))
-        except OSError:
-            pass
-        return d
-    return None
-
-
 def start(vid, q):
     """Return a Job (running or finished) or the cache dir path for (vid, q)."""
-    with jlock:
+    jobs = cache.jobs
+    with cache.jlock:
         j = jobs.get((vid, q))
         if j and j.state in ('starting', 'running', 'done'):
             j.touched = time.time()
             return j
-        d = cached(vid, q)
+        d = cache.cached(vid, q)
         if d:
             return d
         active = [x for x in jobs.values() if x.state in ('starting', 'running')]
@@ -545,11 +537,12 @@ def start(vid, q):
 def prep(vid, q):
     """Get the next video ready ahead (autoplay, near the end of the one playing): like start(), but only into a free
     slot, it never stops another download. Not played within 2 minutes, it stops and is removed (Job.watchdog)."""
-    with jlock:
+    jobs = cache.jobs
+    with cache.jlock:
         j = jobs.get((vid, q))
         if j and j.state in ('starting', 'running', 'done'):
             return j
-        if cached(vid, q):
+        if cache.cached(vid, q):
             return None
         if len([x for x in jobs.values() if x.state in ('starting', 'running')]) >= MAX_ACTIVE:
             return None
@@ -574,283 +567,34 @@ def wait_ready(j, timeout=45):
         time.sleep(0.25)
 
 
-def prune_cache():
-    try:
-        ds = []
-        total = 0
-        for n in os.listdir(CACHE):
-            p = os.path.join(CACHE, n)
-            if not os.path.isdir(p):
-                continue
-            sz = sum(os.path.getsize(os.path.join(p, f)) for f in os.listdir(p) if not f.endswith('.fifo'))
-            done = os.path.join(p, 'done')
-            ds.append((os.path.getmtime(done) if os.path.exists(done) else time.time(), sz, p, os.path.exists(done)))
-            total += sz
-        active = {j.dir for j in list(jobs.values()) if j.state in ('starting', 'running')}
-        for mt, sz, p, done in sorted(ds):
-            if not done and p not in active:      # leftovers of a restart/crash
-                shutil.rmtree(p, ignore_errors=True)
-                total -= sz
-                continue
-            if done and CACHE_DAYS and time.time() - mt > CACHE_DAYS * 86400:   # not watched for a long time
-                shutil.rmtree(p, ignore_errors=True)
-                total -= sz
-                continue
-            if total <= CACHE_BYTES:
-                continue
-            if done:
-                shutil.rmtree(p, ignore_errors=True)
-                total -= sz
-    except OSError:
-        pass
-
-
-def prune_loop():
-    while True:
-        prune_cache()
-        time.sleep(3600)
-
-
-threading.Thread(target=prune_loop, daemon=True).start()
-
-
-def clear_cache():
-    with jlock:
-        for j in jobs.values():
-            j.stop = True
-            j.kill()
-        jobs.clear()
-    shutil.rmtree(CACHE, ignore_errors=True)
-    os.makedirs(CACHE, exist_ok=True)
-    _lx['t'] = 0
-
-
-def cache_size():
-    total = 0
-    for root, _, files in os.walk(CACHE):
-        for f in files:
-            try:
-                total += os.path.getsize(os.path.join(root, f))
-            except OSError:
-                pass
-    return total
-
-
-_lx = {'t': 0, 'v': (set(), set())}
-
-
-def local_sets():
-    """(video ids finished in the cache, video ids saved on the server); re-read at most every 5 s."""
-    if time.time() - _lx['t'] > 5:
-        c = set()
-        try:
-            for n in os.listdir(CACHE):
-                if '-' in n and os.path.exists(os.path.join(CACHE, n, 'done')):
-                    c.add(n.rsplit('-', 1)[0])
-        except OSError:
-            pass
-        sv = set()
-        try:
-            sv = {n for n in os.listdir(SAVED) if os.path.exists(os.path.join(SAVED, n, 'done'))}
-        except OSError:
-            pass
-        _lx['v'], _lx['t'] = (c, sv), time.time()
-    return _lx['v']
-
-
-def cached_list():
-    """Finished videos in the cache, newest first: [{id, q, size, ts, meta}] (one entry per video, all qualities summed)."""
-    out = {}
-    for n in os.listdir(CACHE):
-        p = os.path.join(CACHE, n)
-        done = os.path.join(p, 'done')
-        if '-' not in n or not os.path.exists(done):
-            continue
-        vid, q = n.rsplit('-', 1)
-        sz = dir_size(p)
-        meta = {}
-        try:
-            with open(os.path.join(p, 'meta.json')) as fh:
-                meta = json.load(fh)
-        except Exception:
-            pass
-        e = out.setdefault(vid, {'id': vid, 'q': [], 'size': 0, 'ts': 0, 'meta': {}})
-        e['q'].append(q)
-        e['size'] += sz
-        e['ts'] = max(e['ts'], os.path.getmtime(done))
-        e['meta'] = e['meta'] or meta
-    return sorted(out.values(), key=lambda e: -e['ts'])
-
-
-def set_meta(vid, meta):
-    for n in os.listdir(CACHE):
-        if '-' in n and n.rsplit('-', 1)[0] == vid:
-            write_meta(os.path.join(CACHE, n), meta)
-
-
-def remove_cached(vid):
-    """Delete every cached quality of a video (saved copies are separate hard links and stay)."""
-    with jlock:
-        for k in [k for k in jobs if k[0] == vid]:
-            jobs[k].stop = True
-            jobs[k].kill()
-            del jobs[k]
-    for n in os.listdir(CACHE):
-        if '-' in n and n.rsplit('-', 1)[0] == vid:
-            shutil.rmtree(os.path.join(CACHE, n), ignore_errors=True)
-    _lx['t'] = 0
-
-
-# ---------------------------------------------------------------- saved videos and MP4 files
-SAVED = os.path.join(os.path.dirname(CACHE.rstrip('/')), 'saved')
-os.makedirs(SAVED, exist_ok=True)
-
-
-def saved_dir(vid):
-    d = os.path.join(SAVED, vid)
-    return d if os.path.exists(os.path.join(d, 'done')) else None
-
-
-_save_locks = {}      # vid -> lock: one save / removal of a video's saved copy at a time
-
-
-def _save_lock(vid):
-    with jlock:
-        return _save_locks.setdefault(vid, threading.Lock())
-
-
-def save_copy(vid, src):
-    """Keep a finished video outside the cache (hard links: no extra space, survives cache cleanup).
-    The new copy is built aside and swapped in, so an older copy keeps playing until then."""
-    dst = os.path.join(SAVED, vid)
-    tmp, old = dst + '.tmp', dst + '.old'
-    with _save_lock(vid):
-        shutil.rmtree(tmp, ignore_errors=True)
-        os.makedirs(tmp)
-        try:
-            for n in os.listdir(src):
-                if n.endswith(('.ts', '.m3u8')) or n in ('done', 'meta.json'):
-                    try:
-                        os.link(os.path.join(src, n), os.path.join(tmp, n))
-                    except OSError:
-                        shutil.copy2(os.path.join(src, n), os.path.join(tmp, n))
-            shutil.rmtree(old, ignore_errors=True)
-            if os.path.exists(dst):
-                os.rename(dst, old)
-            os.replace(tmp, dst)
-        except BaseException:
-            shutil.rmtree(tmp, ignore_errors=True)
-            raise
-        shutil.rmtree(old, ignore_errors=True)
-    _lx['t'] = 0
-    return dst
-
-
-def save_when_done(j, vid):
-    """Wait for a download, then keep it (save_copy). False (logged) if it was stopped, failed, took too long,
-    or the copy failed."""
-    j.keep = True
-    try:
-        if not j.done_ev.wait(SAVE_WAIT):
-            log('save', vid, 'download not finished in %d s' % SAVE_WAIT)
-            return False
-        if j.state != 'done':
-            log('save', vid, 'download ended:', j.state, j.err)
-            return False
-        save_copy(vid, j.dir)
-        return True
-    except Exception:
-        log('save', vid, traceback.format_exc())
-        return False
-
-
-def remove_saved(vid):
-    with _save_lock(vid):
-        shutil.rmtree(os.path.join(SAVED, vid), ignore_errors=True)
-    _lx['t'] = 0
-
-
-_mp4_locks = {}
-_mp4_busy = {}        # dir -> start time of an MP4 remux in progress
-
-
-def mp4_file(d):
-    """MP4 (moov at the front) remuxed from the HLS segments of a finished video; built once, kept next to them."""
-    out = os.path.join(d, 'video.mp4')
-    if os.path.exists(out):
-        return out
-    with jlock:
-        lk = _mp4_locks.setdefault(d, threading.Lock())
-    with lk:
-        if os.path.exists(out):
-            return out
-        tmp = os.path.join(d, 'video.tmp.mp4')
-        _mp4_busy[d] = time.time()
-        try:
-            subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-allowed_extensions', 'ALL',
-                            '-i', os.path.join(d, 'index.m3u8'), '-c', 'copy', '-bsf:a', 'aac_adtstoasc',
-                            '-movflags', '+faststart', tmp], check=True, timeout=1800)
-        except BaseException:
-            try:
-                os.unlink(tmp)        # a partial file would be served or counted as progress later
-            except OSError:
-                pass
-            raise
-        finally:
-            _mp4_busy.pop(d, None)
-        os.replace(tmp, out)
-    return out
-
-
-def dir_size(d):
-    total = 0
-    for root, _, files in os.walk(d):
-        for f in files:
-            try:
-                total += os.path.getsize(os.path.join(root, f))
-            except OSError:
-                pass
-    return total
-
-
-def _meta(d):
-    try:
-        with open(os.path.join(d, 'meta.json')) as fh:
-            return json.load(fh)
-    except Exception:
-        return {}
+def jump_span(j):
+    """(start, end) in seconds of a running jump download of job j, or None."""
+    jp = j.jump
+    if jp and j.fmt and not jp.stop:
+        segs = j.fmt[4]
+        return round(sum(segs[:jp.start]), 1), round(sum(segs[:jp.next()]), 1)
+    return None
 
 
 def activity():
     """What the server is doing in the background, for the header indicator."""
     out = []
     now = time.time()
-    for (vid, q), j in list(jobs.items()):
+    for (vid, q), j in list(cache.jobs.items()):
         if j.state not in ('starting', 'running'):
             continue
-        e = {'kind': 'dl', 'id': vid, 'q': q, 'state': j.state, 'meta': _meta(j.dir), 'keep': j.keep,
+        e = {'kind': 'dl', 'id': vid, 'q': q, 'state': j.state, 'meta': cache.read_meta(j.dir), 'keep': j.keep,
              'watching': j.used and now - j.touched < 30, 'done': round(j.ready_time(), 1), 'total': round(j.total, 1)}
-        jp = j.jump
-        if jp and j.fmt and not jp.stop:
-            segs = j.fmt[4]
-            e['jump_from'] = round(sum(segs[:jp.start]), 1)
-            e['jump_t'] = round(sum(segs[:jp.next()]), 1)
+        span = jump_span(j)
+        if span:
+            e['jump_from'], e['jump_t'] = span
         out.append(e)
-    for d, t0 in list(_mp4_busy.items()):
-        n = os.path.basename(d.rstrip('/'))
-        vid = n.rsplit('-', 1)[0] if d.startswith(CACHE) else n
-        try:
-            have = os.path.getsize(os.path.join(d, 'video.tmp.mp4'))
-        except OSError:
-            have = 0
-        want = sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d) if f.endswith('.ts')) or 1
-        out.append({'kind': 'mp4', 'id': vid, 'meta': _meta(d), 'pct': min(99, int(have * 100 / want)), 'since': int(now - t0)})
-    return out
+    return out + cache.mp4_activity(now)
 
 
 def stop_job(vid, q):
-    with jlock:
-        j = jobs.get((vid, q))
+    with cache.jlock:
+        j = cache.jobs.get((vid, q))
         if j and j.state in ('starting', 'running'):
             j.stop = True
             j.kill()

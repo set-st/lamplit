@@ -83,11 +83,14 @@ load is negligible.
 
 | File | Role |
 |---|---|
-| `tube/app.py` | HTTP server (Python stdlib `ThreadingHTTPServer`): routing, the data for the pages, user data, settings, account, media endpoints |
+| `tube/app.py` | HTTP server (Python stdlib `ThreadingHTTPServer`): routing tables, static files, startup |
+| `tube/store.py`, `account.py`, `playlists.py` | User data (profiles, history, lists), the YouTube account and cookies, playlists |
+| `tube/pages_*.py`, `api.py`, `media_routes.py` | Page data (home, channels, watch, library), `/api/*` and POST handlers, images/HLS/captions |
+| `tube/common.py`, `ui.py`, `texts.py` | Shared helpers, templates and texts |
 | `tube/templates/` | Jinja2 templates of the pages: `base.html` (the frame: header, page data, scripts), one folder per area (`home/`, `search/`, `channels/`, `playlist/`, `watch/`, `library/`, `settings/`, `profiles/`), `parts/` (cards, grids, the activity panel). The header and the avatar come from `shared/templates/shared/ui.html`, the same as in Movies and Music |
 | `tube/static/` | `app.css` (after the shared `base.css`), `app.js`, and the video page's `player.js`, `inpl.js`, `ytpl.js`; served as `static/<name>?v=<hash>`, gzipped, cached for a year |
 | `tube/yt.py` | YouTube data: InnerTube client and response parsers, RSS, search suggestions, yt-dlp stream info, format selection, captions, account requests |
-| `tube/stream.py` | Download jobs: chunked downloads, ffmpeg remux to HLS, keyframe index, segment readiness, cache limits and cleanup |
+| `tube/stream.py`, `cache.py` | Download jobs: chunked downloads, ffmpeg remux to HLS, keyframe index, segment readiness; cache limits, cleanup and saved copies |
 | `tube/start.sh` | Container entry point: updates yt-dlp, then starts the app as uid 1000 |
 | `tube/Dockerfile` | `python:3.12-slim` + FFmpeg + Deno (JavaScript runtime that yt-dlp needs for YouTube) + yt-dlp + Jinja2 |
 

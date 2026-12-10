@@ -2,7 +2,7 @@
 in; when that is another language, or TMDB had no translation then (the title is the original one: "Blackadder"),
 the title shown is looked up once per language and kept: TMDB's title in this language, else the title in the
 neighbouring language (Russian for Ukrainian and back) translated by machine. Nothing found: the stored title stays."""
-import threading, time
+import time
 import lib, meta, people
 
 lib._db.execute('CREATE TABLE IF NOT EXISTS title_tr(kind TEXT, tmdb INTEGER, lang TEXT, name TEXT DEFAULT \'\', src TEXT DEFAULT \'\', '
@@ -77,4 +77,4 @@ def want_all(lang):
             meta._ver[0] += 1
         finally:
             _running.discard(lang)
-    threading.Thread(target=run, daemon=True).start()
+    lib.bg(run)

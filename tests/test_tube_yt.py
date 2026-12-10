@@ -1,12 +1,19 @@
 """Tube: the video description HTML (tube/yt.py _desc_html) links only http(s) URLs."""
 import html, os, sys
 
-from conftest import load
+from conftest import ROOT, load
+
+TUBE = os.path.join(ROOT, 'tube') + os.sep
+
+
+def drop_tube_modules():
+    """Forget every module of tube/ (app, store, stream, cache, yt…): each test starts from a fresh import."""
+    for name in [n for n, m in list(sys.modules.items()) if (getattr(m, '__file__', None) or '').startswith(TUBE)]:
+        del sys.modules[name]
 
 
 def desc(tmp_path, url):
-    for m in ('app', 'stream', 'yt'):
-        sys.modules.pop(m, None)
+    drop_tube_modules()
     yt = load('tube', 'yt', TUBE_COOKIES_DIR=tmp_path / 'cookies')
     ad = {'content': 'see here now', 'commandRuns': [
         {'startIndex': 4, 'length': 4, 'onTap': {'innertubeCommand': {'commandMetadata': {'webCommandMetadata': {'url': url}}}}}]}

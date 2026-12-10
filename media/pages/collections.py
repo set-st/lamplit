@@ -1,6 +1,6 @@
 """The collections pages: list, finder (themes, suggestions), one collection and its form."""
 import urllib.parse
-import colls, lib, meta
+import colls, jobs, lib, meta
 from texts import T
 from ui import P, page_t, page_size, poster_stack_data, art_url, item_card_data, cat_filter
 
@@ -132,7 +132,7 @@ def p_coll(h, s, cid, qs):
     if not edit:
         fids = [x['fids'][0] for x in its]
         files = {r['id']: r for r in lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(fids)), fids)} if fids else {}
-        lib.want_thumbs([i for i, f in files.items() if f['thumb'] == 0])
+        jobs.want_thumbs([i for i, f in files.items() if f['thumb'] == 0])
         return page_t(s, c['name'], 'collections/coll.html', 'catalog', entries=[item_card_data(s, x, files) for x in its], **v)
     found = None          # adding: catalogue entries matching the query
     if q:

@@ -1,12 +1,12 @@
 """The description editor page and its search candidates."""
 import json, re
-import lib, meta
+import jobs, lib, meta
 from texts import T
 from ui import page_t, art_url
 
 
 def cands_json(i):
-    c = lib.CANDS.get(i) or {'gen': 0, 'items': [], 'done': True, 'n': 0}
+    c = jobs.CANDS.get(i) or {'gen': 0, 'items': [], 'done': True, 'n': 0}
     r = lib.q1('SELECT thumb_t FROM files WHERE id=?', (i,)) if re.match(r'^\w{12}$', i) else None
     return json.dumps({'gen': c['gen'], 'items': list(c['items']), 'done': c['done'], 'n': c['n'],
                        'cur': r['thumb_t'] if r else -1})

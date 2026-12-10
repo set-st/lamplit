@@ -35,6 +35,68 @@ def _due(tmdb, season_no, lang):
     return not r or (not r['ok'] and r['checked'] < time.time() - RETRY)
 
 
+def _fetch(tmdb, season_no, lg):
+    """{episode number: (title, summary)} of a season from TMDB in this language, or None."""
+    try:
+        d = meta._get('tv/%d/season/%d' % (tmdb, season_no), lg)
+    except meta.TmdbError:
+        return None
+    return {e['episode_number']: ((e.get('name') or '').strip(), (e.get('overview') or '').strip()) for e in d.get('episodes') or []}
+
+
+def _rows(tmdb, season_no, lang, here, en):
+    """The season's rows from what TMDB has here and in English, and what is left to translate:
+    (rows {episode: row}, todo [(episode, 'name'/'overview', 'name'/'ov', English text)])."""
+    rows, todo = {}, []
+    for n in sorted(set(here) | set(en)):
+        nm, ov = here.get(n, ('', ''))
+        nm = '' if meta._GENERIC.match(nm) else nm
+        ne, oe = en.get(n, ('', ''))
+        ne = '' if meta._GENERIC.match(ne) else ne
+        old = CACHE.get((tmdb, season_no, n, lang)) or {}
+        r = {'tmdb': tmdb, 'season': season_no, 'episode': n, 'lang': lang, 'name_en': ne, 'ov_en': oe,
+             'name': nm, 'name_src': 'tmdb' if nm else '', 'overview': ov, 'ov_src': 'tmdb' if ov else ''}
+        for f in ('name', 'ov'):
+            full = 'name' if f == 'name' else 'overview'
+            if old.get(f + '_src') == 'edit':                       # corrected by hand: stays
+                r[full], r[f + '_src'] = old[full], 'edit'
+            elif not r[full] and (ne if f == 'name' else oe):
+                todo.append((n, full, f, ne if f == 'name' else oe))
+        rows[n] = r
+    return rows, todo
+
+
+def _translate(rows, todo, lang):
+    """Fill in the missing texts (translated, else the English ones); whether every translation worked."""
+    ok = True
+    if todo and lang != 'en':
+        names = [x for x in todo if x[1] == 'name']
+        ovs = [x for x in todo if x[1] == 'overview']
+        for part, ctx, lines in ((names, 'Episode titles of the TV series.', True), (ovs, 'Plot summaries of TV series episodes.', False)):
+            for i in range(0, len(part), 50):
+                chunk = part[i:i + 50]
+                tr = people._translate_many([x[3].replace('\n', ' ') for x in chunk], lang, ctx, lines)
+                for (n, full, f, src), t in zip(chunk, tr or [None] * len(chunk)):
+                    rows[n][full], rows[n][f + '_src'] = (t, 'tr') if t else (src, 'en')
+                    ok = ok and bool(t)
+    else:
+        for n, full, f, src in todo:
+            rows[n][full], rows[n][f + '_src'] = src, ('tmdb' if lang == 'en' else 'en')
+    return ok
+
+
+def _store(tmdb, season_no, lang, rows, ok):
+    with lib._db_lock:
+        for r in rows.values():
+            lib.ex('INSERT OR REPLACE INTO ep_text(tmdb, season, episode, lang, name, overview, name_src, ov_src, name_en, ov_en) '
+                   'VALUES(?,?,?,?,?,?,?,?,?,?)', (r['tmdb'], r['season'], r['episode'], r['lang'], r['name'], r['overview'],
+                                                   r['name_src'], r['ov_src'], r['name_en'], r['ov_en']))
+            CACHE[(tmdb, season_no, r['episode'], lang)] = r
+        # translated or nothing to translate: done for good; failed: tried again after RETRY
+        lib.ex('INSERT OR REPLACE INTO ep_season(tmdb, season, lang, checked, ok) VALUES(?,?,?,?,?)',
+               (tmdb, season_no, lang, time.time(), 1 if ok else 0))
+
+
 def season(tmdb, season_no, lang):
     """Fetch (once) and translate the texts of a season in this language; returns how many episodes it has."""
     if not tmdb or not meta.key():
@@ -47,56 +109,12 @@ def season(tmdb, season_no, lang):
     try:
         if not _due(tmdb, season_no, lang):
             return -1
-        def fetch(lg):
-            try:
-                d = meta._get('tv/%d/season/%d' % (tmdb, season_no), lg)
-            except meta.TmdbError:
-                return None
-            return {e['episode_number']: ((e.get('name') or '').strip(), (e.get('overview') or '').strip()) for e in d.get('episodes') or []}
-        here = fetch(lang)
+        here = _fetch(tmdb, season_no, lang)
         if here is None:
             return 0
-        en = fetch('en') if lang != 'en' else here
-        en = en or {}
-        rows, todo = {}, []
-        for n in sorted(set(here) | set(en)):
-            nm, ov = here.get(n, ('', ''))
-            nm = '' if meta._GENERIC.match(nm) else nm
-            ne, oe = en.get(n, ('', ''))
-            ne = '' if meta._GENERIC.match(ne) else ne
-            old = CACHE.get((tmdb, season_no, n, lang)) or {}
-            r = {'tmdb': tmdb, 'season': season_no, 'episode': n, 'lang': lang, 'name_en': ne, 'ov_en': oe,
-                 'name': nm, 'name_src': 'tmdb' if nm else '', 'overview': ov, 'ov_src': 'tmdb' if ov else ''}
-            for f in ('name', 'ov'):
-                full = 'name' if f == 'name' else 'overview'
-                if old.get(f + '_src') == 'edit':                       # corrected by hand: stays
-                    r[full], r[f + '_src'] = old[full], 'edit'
-                elif not r[full] and (ne if f == 'name' else oe):
-                    todo.append((n, full, f, ne if f == 'name' else oe))
-            rows[n] = r
-        ok = True
-        if todo and lang != 'en':
-            names = [x for x in todo if x[1] == 'name']
-            ovs = [x for x in todo if x[1] == 'overview']
-            for part, ctx, lines in ((names, 'Episode titles of the TV series.', True), (ovs, 'Plot summaries of TV series episodes.', False)):
-                for i in range(0, len(part), 50):
-                    chunk = part[i:i + 50]
-                    tr = people._translate_many([x[3].replace('\n', ' ') for x in chunk], lang, ctx, lines)
-                    for (n, full, f, src), t in zip(chunk, tr or [None] * len(chunk)):
-                        rows[n][full], rows[n][f + '_src'] = (t, 'tr') if t else (src, 'en')
-                        ok = ok and bool(t)
-        else:
-            for n, full, f, src in todo:
-                rows[n][full], rows[n][f + '_src'] = src, ('tmdb' if lang == 'en' else 'en')
-        with lib._db_lock:
-            for r in rows.values():
-                lib.ex('INSERT OR REPLACE INTO ep_text(tmdb, season, episode, lang, name, overview, name_src, ov_src, name_en, ov_en) '
-                       'VALUES(?,?,?,?,?,?,?,?,?,?)', (r['tmdb'], r['season'], r['episode'], r['lang'], r['name'], r['overview'],
-                                                       r['name_src'], r['ov_src'], r['name_en'], r['ov_en']))
-                CACHE[(tmdb, season_no, r['episode'], lang)] = r
-            # translated or nothing to translate: done for good; failed: tried again after RETRY
-            lib.ex('INSERT OR REPLACE INTO ep_season(tmdb, season, lang, checked, ok) VALUES(?,?,?,?,?)',
-                   (tmdb, season_no, lang, time.time(), 1 if ok else 0))
+        en = _fetch(tmdb, season_no, 'en') if lang != 'en' else here
+        rows, todo = _rows(tmdb, season_no, lang, here, en or {})
+        _store(tmdb, season_no, lang, rows, _translate(rows, todo, lang))
         return len(rows)
     finally:
         with _lock:
@@ -110,12 +128,17 @@ def ensure(m, lang):
     return get(m, lang)
 
 
+def _seasons(todo, lang):
+    for t, n in todo:
+        season(t, n, lang)
+
+
 def want(ms, lang):
     """In the background: the seasons of these descriptions (a folder page shows their episodes) still to fetch."""
     todo = sorted({(m['tmdb'], m['season']) for m in ms if m and m['kind'] == 'tv' and m['tmdb'] and m['season']})
     todo = [x for x in todo if _due(x[0], x[1], lang)]
     if todo:
-        threading.Thread(target=lambda: [season(t, n, lang) for t, n in todo], daemon=True).start()
+        lib.bg(_seasons, todo, lang)
 
 
 def set_text(tmdb, season_no, episode, lang, name, overview):

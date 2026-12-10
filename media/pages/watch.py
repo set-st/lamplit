@@ -1,6 +1,6 @@
 """The watch page: the player, versions, files info, the description block, siblings, shared previews."""
 import json, os, shutil, urllib.parse
-import colls, episodes, lib, meta, people, play, titles
+import colls, episodes, jobs, lib, meta, people, play, titles
 from texts import T
 from ui import P, fmt_dur, human_size, ago, POS, page_t, res_label, part_title, crumb_links, art_url
 from pages.collections import coll_form_data
@@ -62,7 +62,7 @@ def codec_mime(f):
 def ensure_probed(f):
     """A file opened before the background analysis reached it: analyse it now."""
     if f and f['probed'] in (0, 3):
-        lib.probe_one(f['path'])
+        jobs.probe_one(f['path'])
         f = lib.q1('SELECT * FROM files WHERE id=?', (f['id'],))
     return f
 

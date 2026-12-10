@@ -1,6 +1,6 @@
 """The Files pages: the folder view start, folders, new files and the transcoding block."""
 import json, os, urllib.parse
-import episodes, lib, meta, play, web
+import episodes, jobs, lib, meta, play, web
 from texts import T
 from ui import P, fmt_dur, human_size, POS, page_t, page_size, file_card_data, dir_card_data, scanning, crumb_links, card_macros
 
@@ -18,7 +18,7 @@ def p_files(h, s, qs):
     roots = sorted(lib.q("SELECT * FROM dirs WHERE parent=''"), key=lambda d: lib.natkey(d['name']))
     ids, trs = trs_data(s)
     new = lib.q('SELECT * FROM files ORDER BY mtime DESC LIMIT ?', (page_size(NEW_PAGE),))
-    lib.want_thumbs([f['id'] for f in new if f['thumb'] == 0] + collage_ids(roots))
+    jobs.want_thumbs([f['id'] for f in new if f['thumb'] == 0] + collage_ids(roots))
     return page_t(s, T(s, 'files_nav'), 'files/index.html', 'files', scanning=scanning(s), roots=[dir_card_data(s, d) for d in roots],
                   trs_ids=ids, trs=trs, new=new_cards(s, new), more_url=more_url(page_size(NEW_PAGE), len(new)))
 
@@ -63,7 +63,7 @@ def p_new(h, s, qs):
     """Next page of recently added files (cards + the next button), inserted by the "More" button."""
     o = max(0, int(qs.get('o') or 0))
     rows = lib.q('SELECT * FROM files ORDER BY mtime DESC LIMIT ? OFFSET ?', (page_size(NEW_PAGE), o))
-    lib.want_thumbs([f['id'] for f in rows if f['thumb'] == 0])
+    jobs.want_thumbs([f['id'] for f in rows if f['thumb'] == 0])
     return card_macros().cards_more(new_cards(s, rows), more_url(o + page_size(NEW_PAGE), len(rows)))
 
 
@@ -73,7 +73,7 @@ def p_dir(h, s, path):
         return None
     subs = sorted(lib.q('SELECT * FROM dirs WHERE parent=?', (path,)), key=lambda x: lib.natkey(x['name']))
     files = sorted(lib.q('SELECT * FROM files WHERE dir=?', (path,)), key=lambda f: lib.natkey(f['name']))
-    lib.want_thumbs([f['id'] for f in files if f['thumb'] == 0][:60] + collage_ids(subs))
+    jobs.want_thumbs([f['id'] for f in files if f['thumb'] == 0][:60] + collage_ids(subs))
     links, last = crumb_links(s, path)
     episodes.want([meta.get(f['id']) for f in files], s['lg'])     # episode titles in this language, for the next visit
     return page_t(s, last, 'files/dir.html', 'files', links=links, last=last, subs=[dir_card_data(s, x) for x in subs],

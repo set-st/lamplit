@@ -1,16 +1,23 @@
-"""Tube: saved copies, background saving, job eviction, ffmpeg cleanup (tube/stream.py). No network: yt is mocked."""
+"""Tube: saved copies, background saving, job eviction, ffmpeg cleanup (tube/stream.py, cache.py). No network: yt is mocked."""
 import os, subprocess, sys, threading, time
 
 import pytest
 from conftest import ROOT, load
 
+TUBE = os.path.join(ROOT, 'tube') + os.sep
+
+
+def drop_tube_modules():
+    """Forget every module of tube/ (app, store, stream, cache, yt…): each test starts from a fresh import."""
+    for name in [n for n, m in list(sys.modules.items()) if (getattr(m, '__file__', None) or '').startswith(TUBE)]:
+        del sys.modules[name]
+
 
 @pytest.fixture
 def stream(tmp_path):
-    for m in ('app', 'stream', 'yt'):
-        sys.modules.pop(m, None)
+    drop_tube_modules()
     s = load('tube', 'stream', TUBE_CACHE=tmp_path / 'cache', TUBE_COOKIES_DIR=tmp_path / 'cookies')
-    os.makedirs(s.CACHE, exist_ok=True)
+    os.makedirs(s.cache.CACHE, exist_ok=True)
     return s
 
 
@@ -38,7 +45,7 @@ def test_save_copy_concurrent_callers_do_not_collide(stream, tmp_path):
 
     def go():
         try:
-            stream.save_copy('abcdefghijk', src)
+            stream.cache.save_copy('abcdefghijk', src)
         except Exception as e:      # FileExistsError / missing files before the fix
             errs.append(e)
     ts = [threading.Thread(target=go) for _ in range(8)]
@@ -47,23 +54,23 @@ def test_save_copy_concurrent_callers_do_not_collide(stream, tmp_path):
     for t in ts:
         t.join()
     assert errs == []
-    dst = os.path.join(stream.SAVED, 'abcdefghijk')
+    dst = os.path.join(stream.cache.SAVED, 'abcdefghijk')
     assert sorted(os.listdir(dst)) == sorted(['index.m3u8', 's00000.ts', 's00001.ts', 'done', 'meta.json'])
-    assert sorted(os.listdir(stream.SAVED)) == ['abcdefghijk']     # no .tmp / .old leftovers
+    assert sorted(os.listdir(stream.cache.SAVED)) == ['abcdefghijk']     # no .tmp / .old leftovers
 
 
 def test_save_copy_replaces_old_copy(stream, tmp_path):
-    make_src(os.path.join(stream.SAVED, 'abcdefghijk'), names=('old.ts', 'done'))
-    stream.save_copy('abcdefghijk', make_src(tmp_path / 'src'))
-    dst = os.path.join(stream.SAVED, 'abcdefghijk')
+    make_src(os.path.join(stream.cache.SAVED, 'abcdefghijk'), names=('old.ts', 'done'))
+    stream.cache.save_copy('abcdefghijk', make_src(tmp_path / 'src'))
+    dst = os.path.join(stream.cache.SAVED, 'abcdefghijk')
     assert 'old.ts' not in os.listdir(dst) and 's00000.ts' in os.listdir(dst)
-    assert stream.saved_dir('abcdefghijk') == dst
+    assert stream.cache.saved_dir('abcdefghijk') == dst
 
 
 def test_save_when_done_reports_failed_job(stream, capsys):
     j = FakeJob(state='stopped')
     j.done_ev.set()
-    assert stream.save_when_done(j, 'abcdefghijk') is False
+    assert stream.cache.save_when_done(j, 'abcdefghijk') is False
     assert j.keep is True
     assert 'abcdefghijk' in capsys.readouterr().err
 
@@ -74,16 +81,16 @@ def test_save_when_done_logs_copy_error(stream, tmp_path, monkeypatch, capsys):
 
     def boom(vid, src):
         raise OSError('disk full')
-    monkeypatch.setattr(stream, 'save_copy', boom)
-    assert stream.save_when_done(j, 'abcdefghijk') is False
+    monkeypatch.setattr(stream.cache, 'save_copy', boom)
+    assert stream.cache.save_when_done(j, 'abcdefghijk') is False
     assert 'disk full' in capsys.readouterr().err
 
 
 def test_save_when_done_saves_finished_job(stream, tmp_path):
     j = FakeJob(state='done', d=make_src(tmp_path / 'src'))
     j.done_ev.set()
-    assert stream.save_when_done(j, 'abcdefghijk') is True
-    assert stream.saved_dir('abcdefghijk')
+    assert stream.cache.save_when_done(j, 'abcdefghijk') is True
+    assert stream.cache.saved_dir('abcdefghijk')
 
 
 def test_start_never_evicts_kept_job_while_another_exists(stream, monkeypatch):
@@ -91,12 +98,12 @@ def test_start_never_evicts_kept_job_while_another_exists(stream, monkeypatch):
     monkeypatch.setattr(stream, 'Job', lambda vid, q: FakeJob())
     kept = FakeJob(keep=True, touched=1.0)            # older, but saving on the server was requested
     plain = FakeJob(keep=False, touched=100.0)
-    stream.jobs.clear()
-    stream.jobs.update({('aaaaaaaaaaa', 360): kept, ('bbbbbbbbbbb', 360): plain})
+    stream.cache.jobs.clear()
+    stream.cache.jobs.update({('aaaaaaaaaaa', 360): kept, ('bbbbbbbbbbb', 360): plain})
     stream.start('ccccccccccc', 360)
     assert plain.stop and plain.killed
     assert not kept.stop and not kept.killed
-    stream.jobs.clear()
+    stream.cache.jobs.clear()
 
 
 class FakeProc:
@@ -143,12 +150,12 @@ def test_mp4_file_removes_partial_file_on_failure(stream, tmp_path, monkeypatch)
         raise subprocess.CalledProcessError(1, cmd)
     monkeypatch.setattr(stream.subprocess, 'run', fail)
     with pytest.raises(subprocess.CalledProcessError):
-        stream.mp4_file(d)
+        stream.cache.mp4_file(d)
     assert not os.path.exists(os.path.join(d, 'video.tmp.mp4'))
-    assert d not in stream._mp4_busy
+    assert d not in stream.cache._mp4_busy
 
 
 def test_set_meta_logs_write_error(stream, monkeypatch, capsys):
-    os.makedirs(os.path.join(stream.CACHE, 'abcdefghijk-360', 'meta.json'))     # a folder: open() for writing fails
-    stream.set_meta('abcdefghijk', {'title': 't'})
+    os.makedirs(os.path.join(stream.cache.CACHE, 'abcdefghijk-360', 'meta.json'))     # a folder: open() for writing fails
+    stream.cache.set_meta('abcdefghijk', {'title': 't'})
     assert 'meta.json' in capsys.readouterr().err

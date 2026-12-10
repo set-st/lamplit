@@ -219,7 +219,7 @@ def scan_start(lang, again=False):
         if SCAN['running']:
             return
         SCAN.update(running=True, done=0, total=0, err='')
-    threading.Thread(target=_scan, args=(lang, again), daemon=True).start()
+    lib.bg(_scan, lang, again)
 
 
 def clean_name(n):

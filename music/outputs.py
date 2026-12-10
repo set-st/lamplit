@@ -303,18 +303,9 @@ class Device:
                 await self.go(max(0, self.pos - 1))
         elif c == 'jump':
             await self.go(int(v))
-        elif c == 'seek' and live(self.cur()):
-            pass                                  # a station: no seeking
         elif c == 'seek':
-            t = self.cur()
-            at = max(0.0, min(float(v), (t['dur'] or 1e9) - 1 if t else 0))
-            if self.state in ('pause', 'stop'):
-                self.off = at
-                if self.state == 'pause':
-                    await self.safe(self._stop())
-                    self.state = 'stop'
-            elif not await self._seek(at):
-                await self.go(self.pos, at)
+            if not live(self.cur()):              # a station: no seeking
+                await self.seek_to(v)
         elif c == 'vol':
             self.vol = max(0, min(100, int(float(v))))
             await self.safe(self._volume(self.vol))
@@ -329,6 +320,17 @@ class Device:
             self.gen += 1
             await self.safe(self._stop())
             self.state = 'stop'
+
+    async def seek_to(self, v):
+        t = self.cur()
+        at = max(0.0, min(float(v), (t['dur'] or 1e9) - 1 if t else 0))
+        if self.state in ('pause', 'stop'):
+            self.off = at
+            if self.state == 'pause':
+                await self.safe(self._stop())
+                self.state = 'stop'
+        elif not await self._seek(at):
+            await self.go(self.pos, at)
 
     def status(self):
         t = self.cur()

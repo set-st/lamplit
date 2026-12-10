@@ -614,6 +614,13 @@ def group():
         for t in trs:
             tid = add_artist(t['artist']) if t['artist'] else arid
             tr_upd.append((aid, tid, t['id']))
+    store_groups(al_rows, tr_upd, artists)
+    fill_from_mb()
+    covers()
+
+
+def store_groups(al_rows, tr_upd, artists):
+    """group()'s albums and artists into the database (what metadata found for them is kept), the tracks linked."""
     # track counts per artist
     cnt = {}
     for _, tid, _ in tr_upd:
@@ -637,8 +644,6 @@ def group():
                       (a['id'], name, a['albums'], cnt.get(a['id'], 0)) + ((o['pic'], o['pic_try'], o['mbid'], o['qid'], o['meta_try']) if o else (0, 0, '', '', 0)))
         c.executemany('UPDATE tracks SET album_id=?, artist_id=? WHERE id=?', tr_upd)
         c.commit()
-    fill_from_mb()
-    covers()
 
 
 def fill_from_mb():

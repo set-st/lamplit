@@ -1,6 +1,6 @@
 """The catalogue pages: the start page with continue watching and shelves, catalogue, series, genres, years, search."""
 import os, urllib.parse
-import colls, lib, meta
+import colls, jobs, lib, meta
 from texts import T
 from ui import P, ago, theme_of, POS, page_t, page_size, file_card_data, dir_card_data, scanning, cat_url, item_card_data, series_dirs, cat_filter, \
     card_macros, R, art_url, poster_over_url
@@ -72,7 +72,7 @@ def p_search(h, s, qs):
         res.sort(key=lambda f: lib.natkey(f['path']))
     dres = [d for d in lib.q("SELECT * FROM dirs WHERE path!=''") if words and all(w in d['path'].casefold() for w in words)
             and all(w in d['name'].casefold() for w in words)]
-    lib.want_thumbs([f['id'] for f in res[:60] if f['thumb'] == 0])
+    jobs.want_thumbs([f['id'] for f in res[:60] if f['thumb'] == 0])
     return page_t(s, qq, 'catalog/search.html', data={'sq': qq}, q=qq, ppl=ppl,
                   dirs=[dir_card_data(s, d) for d in sorted(dres, key=lambda d: lib.natkey(d['path']))[:40]],
                   files=[file_card_data(s, f, os.path.dirname(f['path'])) for f in res[:300]])
@@ -140,7 +140,7 @@ def cat_data(s, qs, base='catalog', fixed=None, sdef='title', lead=None):
     part = res[o:o + n]
     fids = [f for x in part for f in x['fids'][:1]]
     files = {r['id']: r for r in lib.q('SELECT * FROM files WHERE id IN (%s)' % ','.join('?' * len(fids)), fids)} if fids else {}
-    lib.want_thumbs([i for i, f in files.items() if f['thumb'] == 0])
+    jobs.want_thumbs([i for i, f in files.items() if f['thumb'] == 0])
     results = [c for c in (item_card_data(s, x, files, lead(x) if lead else None) for x in part) if c]
     keep = {k: v for k, v in fl.items() if v and k not in fixed and not (k == 's' and v == sdef)}
     c = {'results': results, 'more_url': cat_url(base, frag=1, o=o + n, **keep) if o + n < len(res) else ''}

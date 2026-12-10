@@ -85,9 +85,7 @@ def _fill(lang):
                 print('person', t, e, flush=True)
             with _lock:
                 FILL['done'] += 1
-    ws = [threading.Thread(target=work, daemon=True) for _ in range(WORKERS)]
-    for w in ws:
-        w.start()
+    ws = [lib.bg(work) for _ in range(WORKERS)]
     for w in ws:
         w.join()
     FILL['running'] = False
@@ -99,7 +97,7 @@ def fill_start(lang):
         if FILL['running'] or not meta.key() or not missing():
             return
         FILL.update(running=True, done=0, total=0, err='')
-    threading.Thread(target=_fill, args=(lang,), daemon=True).start()
+    lib.bg(_fill, lang)
 
 
 def used_photos():
