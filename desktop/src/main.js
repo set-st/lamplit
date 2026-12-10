@@ -509,7 +509,8 @@ ipcMain.handle('ui:update', async (e, file) => {
       setTimeout(() => { app.relaunch({ execPath: dest, args: process.argv.slice(1) }); app.exit(0); }, 800);
       return { restart: true };
     }
-    return { file: dest, cmd: (INSTALL[k] || '%s').replace('%s', dest) };
+    const cmd = k === 'rpm' && fs.existsSync('/usr/bin/zypper') && !fs.existsSync('/usr/bin/dnf') ? 'sudo zypper install "%s"' : INSTALL[k] || '%s';
+    return { file: dest, cmd: cmd.replace('%s', dest) };
   } catch (err) {
     try { fs.unlinkSync(tmp); } catch (x) { /* nothing was written */ }
     return { error: String(err && err.message || err) };

@@ -8,8 +8,10 @@ the browsers get, so the app does not need updating when the service changes.
 
 ## Install
 
-1. Settings → "App for Android and Android TV" → "Download the APK", or open `http://<server>:8080/movies/app.apk`
-   on the device. On Google TV use the Downloader app (or any file manager) and allow it to install apps.
+1. The server's start page (`http://<server>:8080/`, "Android and Android TV" → "Download the APK"), Movies →
+   Settings → "App for Android and Android TV" → "Download the APK", or open `http://<server>:8080/apps/android/lamplit.apk`
+   on the device (`http://<server>:8080/movies/app.apk` is the same file; the app updates itself from it). On Google TV
+   use the Downloader app (or any file manager) and allow it to install apps.
 2. On the first start enter the address of the Movies page, for example `http://192.168.1.10:8080/movies/`.
 
 Later the address is changed on the app's own **Settings** screen: the gear of the bottom bar, the Menu key of the
@@ -32,7 +34,7 @@ installs over the old one and keeps the address.
 when the installed version is the one on the server; both versions are shown). It downloads the APK by itself, so
 no browser or Downloader is needed, and Android shows its usual "Update this app?" dialog. The first time Android
 asks to allow installing apps from Movies. Versions installed before 1.0.3 lack this and download the APK the old
-way; install 1.0.3 once by hand. The server version comes from `media-data/app/movies-app.version`, written by
+way; install 1.0.3 once by hand. The server version comes from `apps-data/android/version`, written by
 `tools/fetch-android-apk.sh`.
 
 From 1.0.11 an update is installed only from the app's own Settings screen ("App" → "Update to …"), and only the APK
@@ -99,8 +101,10 @@ VLC, MX Player etc.; links to other sites (TMDB) open in the browser.
 
 GitHub Actions (`.github/workflows/android.yml`) builds a signed APK on every change in `android/` (or by hand: Actions
 → "Android app" → "Run workflow") and keeps it as the `movies-app` artifact for 90 days. On the server,
-`tools/fetch-android-apk.sh` (needs the GitHub CLI) downloads the newest one to `media-data/app/movies-app.apk`, from
-where the Movies service offers it.
+`tools/fetch-android-apk.sh` (needs the GitHub CLI) downloads the newest one to `apps-data/android/lamplit.apk` (and its
+version to `apps-data/android/version`) and refreshes `apps-data/apps.json`. From there the start page offers it
+(`/apps/android/lamplit.apk`) and the Movies service too (`/movies/app.apk`, which the app's own update uses; a server
+set up before `apps-data/` keeps the file in `media-data/app/movies-app.apk`, still read when `apps-data/` has none).
 
 Signing uses the repository secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
 `ANDROID_KEY_PASSWORD`; without them the APK gets a throwaway debug key (an update signed with another key cannot

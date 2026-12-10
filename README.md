@@ -1,17 +1,29 @@
-# Light Book Reader
+# Lamplit
 
 **English** · [Українська](README.uk.md)
 
-A lightweight home e-book library and EPUB reader that works in **any** browser, including very old
-devices (tested on an iPad mini 1 with iOS 8.4.1 and Safari 8), plus a **Home Assistant wall panel**
-for the same kind of old tablet.
+A home media server for your own movies, music, books and videos: **Movies**, **Music**, **Books** (a library and
+EPUB reader) and **Tube** (a YouTube client). They work in **any** browser, including very old devices (tested on an
+iPad mini 1 with iOS 8.4.1 and Safari 8), and in the Lamplit apps for [Android and Android TV](docs/android.md) and
+[Linux desktops](docs/desktop.md). Plus a **Home Assistant wall panel** for the same kind of old tablet.
 
-Everything runs with one command via Docker Compose on a home Linux server.
+Everything runs with one command via Docker Compose on a home Linux server; its start page shows the sections and
+offers the apps for download.
 
 > Interface languages: Ukrainian, English and Russian — chosen automatically from the browser language
 > and switchable in the library's Settings or in the reader's Appearance settings.
 
 ## Features
+
+**Start page** (`/`, `/start/`)
+- the root of the server: the wall panel while Browservice runs, otherwise the start page (`nginx/home/`, static files
+  served by nginx, so it opens whichever services run);
+- the four sections as cards; a section that does not run on the server is greyed out ("not running on the server":
+  the page tries to load its icon);
+- the apps to download, with versions and sizes: the Android app (the APK, with its address to type on a TV) and the
+  Linux desktop app (AppImage, Arch/Manjaro package, deb, rpm); Windows and macOS are "coming soon";
+- the grid button in the header of every section opens a menu of Movies, Music, Books and Tube (a section that does not
+  run is greyed out) with "All sections and apps" → the start page; inside the apps it is hidden (they have their own tabs).
 
 **Library** (`/books/`)
 - the same header as Movies, Music and Tube (search, Settings, profile); profiles ("Who is reading?") with their own
@@ -33,7 +45,7 @@ Everything runs with one command via Docker Compose on a home Linux server.
 - live appearance settings: 6 fonts, font size, line spacing, margins, indents, alignment, hyphenation,
   columns, 7 colour themes + custom colours, separate day and night themes with a schedule,
   screen dimming by swiping along the left edge;
-- footnotes: pop-up layer on tap, notes at the bottom of the page (a long note continues on the next page, as in a printed book), or a plain link to the notes section;
+- footnotes: pop-up layer on tap, notes at the bottom of the page (a long note continues on the next page, as in a printed book; when the chapter's text has ended, the notes left fill whole pages), or a plain link to the notes section;
 - bookmarks and quotes (text selection), quote highlighting;
 - reading position, bookmarks and quotes are stored on the server (per profile) and shared between devices;
 - the battery level next to the clock (in the Android app; in Chrome-based browsers too);
@@ -43,11 +55,13 @@ Everything runs with one command via Docker Compose on a home Linux server.
 **Converter**: FB2 / FB2.ZIP files dropped into the library are converted to EPUB automatically.
 
 **Tube** (`/tube/`): a YouTube client for the same old browsers ([how it works](docs/tube.md))
-- search (videos, channels, playlists, sorting, suggestions; a YouTube link or a bare video, channel or playlist ID opens it directly), channels with tabs, playlists, related videos,
+- search (videos, channels, playlists, sorting, suggestions; a YouTube link or a bare video ID, channel ID (`UC…`) or playlist ID (`PL…`) opens it directly), channels with tabs, playlists, related videos,
   comments with replies, chapters and clickable timestamps, captions, live streams;
 - subscriptions with a feed of new videos, history with "continue watching", watch later, liked, your own
-  playlists, saved YouTube playlists, a home page built from subscriptions and videos related to your history —
-  all stored on the server and shared between devices; import/export of subscriptions (Google Takeout CSV, OPML, links);
+  playlists ("My playlists": cards with the first video's picture and the number of videos), saved YouTube playlists,
+  a home page built from subscriptions and videos related to your history — all stored on the server and shared
+  between devices; import/export of subscriptions (Google Takeout CSV, OPML, links); the library also lists the videos
+  cached on the server ("23 videos — 8.9 GB"), each removable;
 - no Google account needed; the server downloads the video with [yt-dlp](https://github.com/yt-dlp/yt-dlp) and remuxes it
   (no re-encoding) into HLS with H.264 + AAC, which iOS 8 plays natively with sound and hardware decoding;
   the full-length playlist is ready within seconds, so seeking works while the rest is still downloading;
@@ -81,7 +95,7 @@ Everything runs with one command via Docker Compose on a home Linux server.
 - a seasonal and holiday look of the search field, holiday shelves on the start page;
 - an [Android app](docs/android.md) for Android TV / Google TV (remote control) and phones: a full-screen WebView of
   the same pages, signed and built on GitHub Actions, updating itself from the server; tabs at the bottom open
-  Movies, Music, Books and Tube (each can be turned off).
+  Movies, Music, Books and Tube (each can be turned off). Settings offer the APK and, under "All apps", the start page.
 
 **Music** (`/music/`): your music folder in the manner of Google Play Music, played in the browser or on devices in the network: Google Cast, AirPlay, Squeezebox players, Bluetooth speakers ([how it works](docs/music.md))
 - home with "Mix for me", recently played and added, your artists; artists, albums, songs, genres, search;
@@ -90,12 +104,23 @@ Everything runs with one command via Docker Compose on a home Linux server.
   MusicBrainz and Wikidata), lyrics from `.lrc` files or LRCLIB — no keys needed;
 - FLAC and other formats old browsers cannot play are turned into MP3 once and cached.
 
+**Desktop app** (`desktop/`): Lamplit for Linux, the sections of the server in one window ([how it works](docs/desktop.md))
+- Electron; a rail of tabs on the left (Movies, Music, Books, Tube), each tab keeps its page; the rail hides while a
+  book is read and during full-screen video;
+- the first start asks for the server's address (its root, `http://<server>:8080/`) and checks it; only the sections
+  that run on the server get a tab, and each can be turned off;
+- AppImage (updates itself from the server), Arch/Manjaro package, deb and rpm (the app downloads the new one and shows
+  the command that installs it); built by GitHub Actions and offered on the start page, not published in the AUR or
+  other repositories;
+- keys: F11 full screen, Ctrl+1…4 tabs, Alt+← / Alt+→ back and forward, Ctrl+R reload, Ctrl+= / Ctrl+- zoom,
+  Ctrl+, settings.
+
 **Home Assistant panel for an old iPad**
 - `vnc-panel`: Chromium in kiosk mode on a virtual screen + a VNC server. The iPad connects with any VNC
   client; only changed screen regions are sent, the mouse cursor is hidden;
-- `vnc-browser`: the same, but an ordinary Chromium with tabs and an address bar on port 5901 — a modern
-  browser for the internet on the old tablet (separate profile, sessions and logins are kept, mouse pointer shown);
-- `vnc-browser` (optional, off by default): an ordinary Chromium with tabs and an address bar over VNC on port 5901;
+- `vnc-browser` (optional, off by default): the same, but an ordinary Chromium with tabs and an address bar on
+  port 5901 — a modern browser for the internet on the old tablet (separate profile, sessions and logins are kept,
+  mouse pointer shown);
 - `browservice` (optional, off by default): [Browservice](https://github.com/ttalvitie/browservice) —
   a server-side browser that shows pages to old Safari as images; nginx adds touch control,
   an on-screen keyboard button and automatic reconnection.
@@ -133,7 +158,7 @@ The books in the screenshots are public-domain editions from [Project Gutenberg]
 ## Requirements
 
 - Linux x86_64 with Docker and Docker Compose v2;
-- for the reader: any device with a browser on the same network;
+- for the sections: any device with a browser on the same network (or the Lamplit apps);
 - for the panel: a VNC client on the tablet (e.g. VNC Viewer).
 
 ## Quick start
@@ -146,9 +171,11 @@ mkdir -p books
 docker compose up -d --build
 ```
 
+- Start page: `http://<server>:8080/` (also `/start/`)
 - Library: `http://<server>:8080/books/`
 - YouTube client: `http://<server>:8080/tube/`
 - Movies: `http://<server>:8080/movies/`
+- Music: `http://<server>:8080/music/`
 - Panel: VNC at `<server>:5900` (no password)
 - Web browser: VNC at `<server>:5901` (no password)
 
@@ -159,6 +186,22 @@ docker compose up -d --build proxy reader fb2-converter
 ```
 
 Afterwards `./manage` shows what runs and restarts, rebuilds or deploys updates ([Control panel](#control-panel)).
+
+## Apps for Android and desktops
+
+The apps are not in any store: GitHub Actions builds them, and the server offers them on its start page. To put the
+newest builds there (both scripts need the GitHub CLI, `gh`, logged in to the repository):
+
+```sh
+tools/fetch-android-apk.sh     # Android → apps-data/android/lamplit.apk and its version
+tools/fetch-desktop-app.sh     # Linux (artifact desktop-linux) → apps-data/desktop/: AppImage, pacman, deb, rpm
+```
+
+Both end with `tools/apps-index.py`, which writes `apps-data/apps.json`: the apps with their versions, files and sizes.
+nginx serves the files as `/apps/…` and the list as `/api/ping` (without any app just `{"app":"lamplit"}`); the start
+page reads it, and the desktop app checks a server address and looks for updates with it. The Android app also finds
+its APK at `/movies/app.apk` (Movies serves `apps-data/android/lamplit.apk`). `./manage` → `p` runs the Android script.
+Details: [Android app](docs/android.md), [desktop app](docs/desktop.md).
 
 ## Adding books
 
@@ -176,7 +219,7 @@ scp "Book.fb2" user@server:lamplit/books/"Author Name"/
 
 | Service | Port | Purpose |
 |---|---|---|
-| `proxy` | 8080, 443 | nginx: library, reader, book files, ZIP; front end for Browservice; https once `tools/cert.sh` has a certificate |
+| `proxy` | 8080, 443 | nginx: the start page, library, reader, book files, ZIP, the apps (`/apps/`, `/api/ping`); front end for all services and Browservice; https once `tools/cert.sh` has a certificate |
 | `certbot` | — | renews the Let's Encrypt certificate of the https address (DNS check through Cloudflare) |
 | `reader` | (8090) | reader and library — `reader/app.py`, Python stdlib + Pillow for covers |
 | `fb2-converter` | — | FB2 → EPUB ([fb2converter](https://github.com/rupor-github/fb2converter)), ZIP builder |
@@ -184,6 +227,8 @@ scp "Book.fb2" user@server:lamplit/books/"Author Name"/
 | `vnc-browser` | 5901 | optional: ordinary Chromium (tabs, address bar) over VNC, `browser` profile |
 | `tube` | (8095) | YouTube client — `tube/`, Python stdlib + yt-dlp + FFmpeg |
 | `media` | (8096) | local movie library — `media/`, Python stdlib + Jinja2 + GuessIt + FFmpeg (VA-API); [details](docs/movies.md) |
+| `music` | (8097) | home music library — `music/`, Python stdlib + Jinja2 + Mutagen + FFmpeg; [details](docs/music.md) |
+| `music-out` | host network | music on Google Cast, AirPlay, Squeezebox (port 3483) and Bluetooth devices |
 | `browservice` | (8080) | optional image-based panel for old Safari, `panel` profile |
 
 Data (not part of the repository):
@@ -197,6 +242,8 @@ Data (not part of the repository):
 | `web-data/` | profile of the VNC web browser (tabs, logins, downloads) |
 | `tube-data/` | `profiles.json` + `users/` (profiles: subscriptions, history, lists), `cookies/` (optional YouTube sign-in per profile), `cache/` (videos, size-limited), `saved/` (videos saved on the server), `img/` (thumbnails) |
 | `media-data/` | `config.json` (sources, cache folder), `media.db` (files, folders), `thumbs/` (preview frames), `cache/` (transcoded segments), `subs/`, `profiles.json` + `users/` (positions) |
+| `music-data/` | `config.json` (library folder), `music.db`, `art/` (covers, photos), `cache/` (MP3 for old browsers), `bluetooth/` (pairings), `out/` (socket of `music-out`) |
+| `apps-data/` | the apps the server offers: `android/lamplit.apk` + `version`, `desktop/` (Linux builds + `version`), `apps.json` (`/api/ping`) |
 | `data/` | browser profile of Browservice |
 
 ## Configuration
@@ -237,7 +284,7 @@ Defaults, fonts and themes are at the top of `reader/app.py` (`SPEC`, `FONTS`, `
   Tap a text field, then open the keyboard with the VNC client's keyboard button.
 - **Browservice** (a panel right in Safari, without VNC):
   `docker compose --profile panel up -d --build browservice`, then open `http://<server>:8080/`
-  and add it to the home screen. While Browservice is off, `/` redirects to the library.
+  and add it to the home screen. While Browservice is off, `/` shows the [start page](#features).
 
 ## Control panel
 
@@ -326,6 +373,8 @@ use `--force-recreate` rather than `nginx -s reload`.
   python3 tools/fix_epub_notes.py "books/Author/Book.epub"            # check
   python3 tools/fix_epub_notes.py --write "books/Author/Book.epub"    # fix
   ```
+- `tools/fetch-android-apk.sh`, `tools/fetch-desktop-app.sh`, `tools/apps-index.py` — put the newest app builds into
+  `apps-data/` and list them for the start page ([Apps](#apps-for-android-and-desktops)).
 - `tools/md2pdf.py` — Markdown → PDF using Chromium from the panel image (nothing to install on the server).
 - `tools/cert.sh NAME` — https with a real certificate without opening the server to the internet: a Let's Encrypt
   certificate checked through Cloudflare DNS. Needs `certs/cloudflare.ini` (`dns_cloudflare_api_token = …`, a token
@@ -346,6 +395,7 @@ use `--force-recreate` rather than `nginx -s reload`.
 | Delivery | Docker Compose, nginx 1.27 as the single entry point, Let's Encrypt certificates (certbot with Cloudflare DNS) |
 | Server panel | [`./manage`](#control-panel): Rust + [Ratatui](https://ratatui.rs/), one static (musl) binary built by GitHub Actions; `tools/manage.sh` in bash behind it |
 | Android | [Movies app](docs/android.md): Kotlin + WebView for Android TV / Google TV and phones, minSdk 21, built and signed by GitHub Actions |
+| Desktop | [Lamplit for Linux](docs/desktop.md): Electron + electron-builder (AppImage, deb, rpm, pacman), built by GitHub Actions |
 
 ## Security
 
@@ -365,6 +415,8 @@ Not included in the repository; downloaded when the Docker images are built:
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) — Unlicense; [FFmpeg](https://ffmpeg.org/) — LGPL/GPL; [Deno](https://deno.com/) — MIT; [hls.js](https://github.com/video-dev/hls.js) 1.7.4 — Apache-2.0 (`tube/vendor/`);
 - [Ratatui](https://ratatui.rs/) — MIT (the server panel, built into `./manage`);
 - [Jinja2](https://jinja.palletsprojects.com/) — BSD-3-Clause; [GuessIt](https://github.com/guessit-io/guessit) — LGPL-3.0 (Movies);
-- Chromium, TigerVNC, nginx, Pillow — from official Debian/Alpine/PyPI images and packages.
+- Chromium, TigerVNC, nginx, Pillow — from official Debian/Alpine/PyPI images and packages;
+- [Electron](https://www.electronjs.org/) — MIT, and [electron-builder](https://www.electron.build/) — MIT (the desktop
+  app: downloaded by `npm ci` when it is built, Electron is inside its packages).
 
 Movie descriptions, posters and photos come from [TMDB](https://www.themoviedb.org/); this product uses the TMDB API but is not endorsed or certified by TMDB.

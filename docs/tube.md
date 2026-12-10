@@ -287,7 +287,7 @@ Settings show the space used by saved videos next to the cache size.
 | Unfinished downloads | deleted (also leftovers after a restart or crash) |
 | Cache size | `TUBE_CACHE_GB`, default 20 GB; above it the least recently watched videos are deleted |
 | Cache age | `TUBE_CACHE_DAYS`, default 30; videos not watched for that long are deleted (`0` turns this off) |
-| Cleanup | hourly and after every finished job; manual "Clear" in Settings, or one video at a time in Library → "Cached on the server" |
+| Cleanup | hourly and after every finished job; manual "Clear" in Settings, or one video at a time in Library → "Cached on the server" (its heading counts them: "23 videos — 8.9 GB") |
 | Thumbnails | `tube-data/img/`; above 20,000 files the least recently used are trimmed to 15,000 (hourly) |
 
 A cached video directory `tube-data/cache/<id>-<quality>/` contains `index.m3u8`, `s00000.ts …`, `list.csv`
@@ -337,7 +337,7 @@ A change writes only the file of that profile. Per profile:
 |---|---|
 | `subs` | local subscriptions: `channel_id → {title, thumb, ts}` |
 | `hist` | history: `video_id → {title, ch, cid, dur, pos, len, ts}` (position, length, last opened; at most 3,000 entries) |
-| `lists` | `wl` (watch later), `likes`, and own playlists `p<timestamp>` → `{name, items: [videos]}` |
+| `lists` | `wl` (watch later), `likes`, and own playlists `p<timestamp>` → `{name, items: [videos]}` (in Library under "My playlists" as cards with the first video's picture and the number of videos, like saved playlists) |
 | `saved` | saved YouTube playlists |
 | `offline` | videos saved on the server: `video_id → {title, ch, cid, q, dur, ts}` |
 

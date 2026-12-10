@@ -1,6 +1,6 @@
 # Builds the desktop app (desktop/, Electron) for Linux: AppImage, deb, rpm and an Arch package, on every change of the
 # app, or by hand ("Run workflow"). The version is 1.0.<run number>. tools/fetch-desktop-app.sh puts the files into
-# media-data/app/desktop/, where the server offers them (its start page, and the app's own updates).
+# apps-data/desktop/, where the server offers them (its start page, and the app's own updates).
 name: Desktop app
 
 on:
