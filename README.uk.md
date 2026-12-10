@@ -26,18 +26,18 @@ EPUB) і **Tube** (клієнт YouTube). Вони працюють у **буд�
 - кнопка-сітка в шапці кожного розділу відкриває меню з Фільмами, Музикою, Книгами й Tube (розділ, який не працює,
   сірий) і «Усі розділи й додатки» → стартова сторінка; у додатках її приховано (там свої вкладки).
 
-**Бібліотека** (`/books/`)
+**Бібліотека** (`/books/`) ([як це працює](docs/books.uk.md))
 - така сама шапка, як у Фільмах, Музиці й Tube (пошук, налаштування, профіль); профілі («Хто читає?») зі своїм
   прогресом, закладками, цитатами й налаштуваннями читання;
-- папка з книгами обирається в налаштуваннях: вбудована `books/` або будь-яка папка сервера (`/media`, лише читання;
-  EPUB з її FB2 зберігаються в `export/fb2/`);
+- папка з книгами обирається в налаштуваннях: вбудована `books/` або будь-яка папка всередині теки сервера, заданої
+  `BOOKS_HOST_DIR` (за замовчуванням `/media`, лише читання; EPUB з її FB2 зберігаються в `export/fb2/`);
 - сітка обкладинок або список; сортування за автором, назвою, новими, нещодавно прочитаними; пошук;
 - стрічка «Продовжити читання» зі смужками прогресу на обкладинках;
 - сторінка книги: обкладинка, опис, серія, видавництво, зміст, закладки та цитати;
 - обкладинки беруться із самих EPUB-файлів і зменшуються на сервері (~25 КБ), підвантажуються під час прокручування;
 - кнопки «Читати» та «Завантажити» (наприклад, щоб відкрити файл в iBooks); усі книги одним ZIP-архівом.
 
-**Читалка** (у дусі AlReader)
+**Читалка** (у дусі AlReader; [як це працює](docs/books.uk.md))
 - розділи EPUB розбираються на сервері й віддаються простим HTML — читати можна навіть без JavaScript;
 - з JavaScript (лише ES5) — посторінковий режим, розрахований під конкретний екран, розворот у дві колонки
   на широких екранах, гортання дотиком / свайпом / клавіатурою, анімація сторінок;
@@ -163,7 +163,10 @@ EPUB) і **Tube** (клієнт YouTube). Вони працюють у **буд�
 
 - Linux x86_64 з Docker і Docker Compose v2;
 - для розділів — будь-який пристрій із браузером у тій самій мережі (або додатки Lamplit);
-- для панелі — VNC-клієнт на планшеті (наприклад, VNC Viewer).
+- для панелі — VNC-клієнт на планшеті (наприклад, VNC Viewer);
+- для апаратного перекодування у Фільмах — графіка Intel (`/dev/dri`, VA-API); на машині без неї приберіть рядки
+  `devices:` сервісу `media` у `docker-compose.yml` (тоді FFmpeg кодує на процесорі);
+- для Bluetooth-колонок у Музиці (необов'язково) — Bluetooth-адаптер на сервері, ним користується `music-out`.
 
 ## Швидкий старт
 
@@ -215,8 +218,10 @@ tools/fetch-desktop-app.sh     # desktop-linux, -windows, -macos → apps-data/d
 scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 ```
 
-- FB2 конвертується в EPUB поруч із вихідним файлом протягом ~5 хвилин (файл має 30 секунд не змінюватися);
-- архів усіх книг `books-all.zip` перезбирається сам, коли змінюється набір книг;
+- FB2 конвертується в EPUB поруч із вихідним файлом протягом ~5 хвилин (файл має 30 секунд не змінюватися); якщо
+  тека книг — папка сервера лише для читання (обрана в налаштуваннях), EPUB потрапляє натомість в `export/fb2/`;
+- архів усіх книг `export/all-books.zip` (завантажується як `/books-all.zip`) перезбирається сам, коли змінюється
+  набір книг;
 - нові книги з'являються в бібліотеці одразу.
 
 ## Сервіси
@@ -225,11 +230,11 @@ scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 |---|---|---|
 | `proxy` | 8080, 443 | nginx: стартова сторінка, бібліотека, читалка, файли книг, ZIP, додатки (`/apps/`, `/api/ping`); фронт для всіх сервісів і Browservice; https, щойно `tools/cert.sh` отримав сертифікат |
 | `certbot` | — | поновлює сертифікат Let's Encrypt https-адреси (перевірка через DNS Cloudflare) |
-| `reader` | (8090) | читалка та бібліотека — `reader/app.py`, Python stdlib + Pillow для обкладинок |
+| `reader` | (8090) | читалка та бібліотека — `reader/app.py`, Python stdlib + Pillow (обкладинки) + Jinja2; [докладно](docs/books.uk.md) |
 | `fb2-converter` | — | FB2 → EPUB ([fb2converter](https://github.com/rupor-github/fb2converter)), збирання ZIP |
 | `vnc-panel` | 5900 | Chromium-кіоск + TigerVNC для панелі Home Assistant |
 | `vnc-browser` | 5901 | необов'язково: звичайний Chromium (вкладки, адресний рядок) через VNC, профіль `browser` |
-| `tube` | (8095) | клієнт YouTube — `tube/`, Python stdlib + yt-dlp + FFmpeg |
+| `tube` | (8095) | клієнт YouTube — `tube/`, Python stdlib + Jinja2 + yt-dlp + FFmpeg |
 | `media` | (8096) | локальна відеотека — `media/`, Python stdlib + Jinja2 + GuessIt + FFmpeg (VA-API); [докладно](docs/movies.uk.md) |
 | `music` | (8097) | домашня музична медіатека — `music/`, Python stdlib + Jinja2 + Mutagen + FFmpeg; [докладно](docs/music.uk.md) |
 | `music-out` | мережа хоста | музика на пристроях Google Cast, AirPlay, Squeezebox (порт 3483) і Bluetooth |
@@ -240,13 +245,13 @@ scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 | Тека | Вміст |
 |---|---|
 | `books/` | книги |
-| `export/` | `all-books.zip` |
-| `reader-data/` | `progress.json` (місця читання), `marks.json` (закладки та цитати), `thumbs/` (кеш обкладинок) |
+| `export/` | `all-books.zip` (архів усіх книг, віддається як `/books-all.zip`), `fb2/` (EPUB з FB2-файлів теки книг лише для читання) |
+| `reader-data/` | `profiles.json` (профілі), `config.json` (тека книг, обрана в налаштуваннях), `progress.json` (місця читання), `marks.json` (закладки та цитати), `thumbs/` (кеш обкладинок) |
 | `vnc-data/` | профіль браузера панелі (вхід у Home Assistant) |
 | `web-data/` | профіль VNC-браузера (вкладки, входи на сайти, завантаження) |
 | `tube-data/` | `profiles.json` + `users/` (профілі: підписки, історія, списки), `cookies/` (необов'язковий вхід у YouTube для кожного профілю), `cache/` (відео, з обмеженням розміру), `saved/` (відео, збережені на сервері), `img/` (мініатюри) |
 | `media-data/` | `config.json` (джерела, папка кешу), `media.db` (файли, папки), `thumbs/` (кадри-прев'ю), `cache/` (перекодовані сегменти), `subs/`, `profiles.json` + `users/` (позиції) |
-| `music-data/` | `config.json` (папка медіатеки), `music.db`, `art/` (обкладинки, фото), `cache/` (MP3 для старих браузерів), `bluetooth/` (пари пристроїв), `out/` (сокет `music-out`) |
+| `music-data/` | `config.json` (папка медіатеки), `music.db`, `art/` (обкладинки, фото), `cache/` (MP3 для старих браузерів), `bluetooth/` (пари пристроїв), `outputs.json` (стан мережевих пристроїв), `out/` (сокет `music-out`) |
 | `apps-data/` | додатки, які пропонує сервер: `android/lamplit.apk` + `version`, `desktop/` (збірки для Linux, Windows і macOS + `version`), `apps.json` (`/api/ping`) |
 | `data/` | профіль браузера Browservice |
 
@@ -259,6 +264,7 @@ scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 | `HA_URL` | — | адреса Home Assistant (або будь-якої сторінки) для панелі |
 | `PANEL_GEOMETRY` | `768x1024` | екран VNC-панелі: `768x1024` — iPad вертикально, `1024x768` — горизонтально |
 | `HTTP_PORT` | `8080` | порт бібліотеки |
+| `HTTPS_PORT` | `443` | порт https (працює, щойно `tools/cert.sh` отримав сертифікат) |
 | `VNC_PORT` | `5900` | порт VNC |
 | `BROWSER_VNC_PORT` | `5901` | порт VNC веббраузера |
 | `BROWSER_GEOMETRY` | `768x1024` | екран веббраузера |
@@ -269,8 +275,12 @@ scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 | `TUBE_AUTOUPDATE` | `1` | оновлювати yt-dlp під час кожного запуску контейнера `tube` |
 | `MEDIA_HOST_DIR` | `/media` | тека хоста, в якій обираються джерела й папка кешу відеотеки (у її Налаштуваннях) |
 | `MEDIA_SOURCES` | — | лише перший запуск: `назва=/host/шлях,…`; інші налаштування `MEDIA_*` — у [docs/movies.uk.md](docs/movies.uk.md#налаштування) |
+| `BOOKS_HOST_DIR` | `/media` | тека хоста (лише читання), в якій можна обрати теку книг бібліотеки (у її Налаштуваннях) |
+| `MUSIC_HOST_DIR` | `/media` | тека хоста (лише читання), в якій обирається тека музичної медіатеки (у її Налаштуваннях) |
+| `MUSIC_ROOT` | `/host/blackbox_music` | лише перший запуск: тека медіатеки в контейнері (`/host/…` = всередині `MUSIC_HOST_DIR`); далі — Налаштування |
+| `MUSIC_RESCAN_HOURS` | `6` | як часто пересканувати музичну медіатеку (години) |
 
-Оформлення читалки налаштовується в самій читалці й зберігається в cookie на кожному пристрої.
+Оформлення читалки налаштовується в самій читалці й зберігається в cookie для кожного профілю й пристрою (`rs_<профіль>`).
 Значення за замовчуванням, шрифти й теми — на початку `reader/app.py` (`SPEC`, `FONTS`, `THEMES`).
 
 ## Старий iPad як панель і читалка
@@ -303,51 +313,59 @@ scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 │  ●  certbot         Up 6 hours             ││                                                                                  │
 │  ●  fb2-converter   Up 5 days              ││$ tools/manage.sh restart media                                                   │
 │▶ ●  media           Up 7 seconds           ││ Container media Restarting                                                       │
-│  ●  proxy           Up 6 hours             ││ Container media Started                                                          │
-│  ●  reader          Up 2 days              ││── restart media · done ──                                                        │
+│  ●  music           Up 3 days              ││ Container media Started                                                          │
+│  ●  music-out       Up 3 days              ││── restart media · done ──                                                        │
+│  ●  proxy           Up 6 hours             ││                                                                                  │
+│  ●  reader          Up 2 days              ││                                                                                  │
 │  ●  tube            Up 31 hours            ││                                                                                  │
 │  ●  vnc-panel       Up 2 days              ││                                                                                  │
 │  ○  browservice     not created ·opt       ││                                                                                  │
 │  ○  vnc-browser     not created ·opt       ││                                                                                  │
-│                                            ││                                                                                  │
 ╰────────────────────────────────────────────╯│                                                                                  │
 ╭ Checks ────────────────────────────────────╮│                                                                                  │
 │ ✔ Library    200 · 9 ms                    ││                                                                                  │
 │ ✔ Reader     302 · 1 ms                    ││                                                                                  │
 │ ✔ Movies     200 · 1 ms                    ││                                                                                  │
 │ ✔ Tube       302 · 1 ms                    ││                                                                                  │
+│ ✔ Music      200 · 2 ms                    ││                                                                                  │
+│ ✔ Music devices 200 · 4 ms                 ││                                                                                  │
 │ ✔ VNC panel  port 5900                     ││                                                                                  │
 ╰────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────╯
  ↑↓  select   r  restart   u  start   s  stop   b  rebuild   l  logs   d  deploy   A  start all   p  APK   ?  help   q  quit
 ```
 
 - **ліворуч:** сервіси (● працює, ○ не створено, `·opt` — необов'язкові), оновлюються кожні 2 с, і що відповідають
-  сторінки через nginx та порт VNC;
+  сторінки через nginx (Library, Reader, Movies, Tube, Music, Music devices) та порт VNC;
 - **праворуч:** вивід останніх дій або (`l` / Tab) журнали вибраного сервісу наживо;
-- **клавіші:** ↑↓ вибір сервісу, `r` / Enter перезапуск, `u` запуск, `s` зупинка, `b` перебудова образу, `A` запустити
-  все, `d` розгортання з git, `p` APK для Android, PgUp/PgDn прокрутка, `?` усі клавіші, `q` вихід. Зупинка,
+- **клавіші:** ↑↓ (або `j` / `k`) вибір сервісу, `r` / Enter перезапуск, `u` запуск, `s` зупинка, `b` перебудова образу, `A` запустити
+  все, `d` розгортання з git, `p` APK для Android, PgUp/PgDn прокрутка, `?` / F1 усі клавіші, `q` вихід. Зупинка,
   перебудова й розгортання питають; розгортання спершу показує у вікні нові коміти й план.
 
 Кожна дія запускає `tools/manage.sh` — ту саму панель на bash (теж з меню: запустіть без аргументів) і двійника для
 командного рядка, скриптів і cron:
 
-- **restart** — досить після редагування змонтованого коду (`reader/`, `tube/`, `media/`, `fb2c/`); `proxy`
-  перестворюється, а не перезавантажується, бо файли nginx змонтовані поодинці;
+- **restart** — досить після редагування змонтованого коду (`reader/`, `tube/`, `media/`, `music/`, `shared/`,
+  `fb2c/`; `music-out` — для `music/out*`); `proxy` перестворюється, а не перезавантажується, бо файли nginx
+  змонтовані поодинці;
 - **rebuild** — `build` + `up -d --force-recreate`, після зміни Dockerfile;
-- **deploy** — `git fetch`, нові коміти й план за зміненими файлами: перезапуск для змонтованого коду, перебудова для
-  зміненого Dockerfile чи `vnc/`, перестворений proxy для `nginx/`, `up -d` для `docker-compose.yml`, нагадування для
-  `android/` (завантажити APK, коли його зберуть) і `tui/` (новий `./manage` прийде з наступним pull); необов'язкові
+- **deploy** — `git fetch`, нові коміти й план за зміненими файлами: перезапуск для змонтованого коду (`shared/`
+  перезапускає `media`, `music`, `tube` і `reader`; `music/out_*` і `music/outputs.py` — `music-out`, `music/lib.py` —
+  і `music`, і `music-out`), перебудова для зміненого Dockerfile (`music/Dockerfile.out` перебудовує `music-out`) чи `vnc/`,
+  перестворений proxy для `nginx/`, `up -d` для `docker-compose.yml`, нагадування для `android/` (завантажити APK, коли його зберуть) і `tui/` (новий `./manage` прийде з наступним pull); необов'язкові
   сервіси — лише коли працюють. Потім `git pull --ff-only` (локальні коміти, яких немає на сервері git, його зупиняють),
   план і стан.
 
 ```sh
 tools/manage.sh status                 # сервіси й перевірки, один раз
 tools/manage.sh check                  # лише перевірки сторінок
+tools/manage.sh up                     # запустити всі звичайні сервіси (або: up music music-out)
 tools/manage.sh restart media tube
 tools/manage.sh rebuild media
+tools/manage.sh stop vnc-browser
 tools/manage.sh deploy -y              # pull і застосувати без запитань
 tools/manage.sh plan                   # що зробить deploy (прості рядки; їх показує ./manage)
 tools/manage.sh logs media 200
+tools/manage.sh apk                    # завантажити найновіший APK для Android (потрібен gh)
 ```
 
 Зміни панелі: редагуйте `tui/src/main.rs` і пуште; workflow «Server panel» збирає бінарний файл і комітить `./manage`
@@ -391,9 +409,9 @@ docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -
 
 | Рівень | Що використано |
 |---|---|
-| Сервіси | Python 3.12 на стандартній бібліотеці (`http.server`, потоки, `urllib`, `sqlite3`) — без вебфреймворку; Pillow (обкладинки книг), yt-dlp (YouTube), Jinja2 і GuessIt (Фільми) |
+| Сервіси | Python 3.12 на стандартній бібліотеці (`http.server`, потоки, `urllib`, `sqlite3`) — без вебфреймворку; шаблони Jinja2 (Фільми, Музика, Tube, Книги), Pillow (обкладинки книг), yt-dlp (YouTube), GuessIt (Фільми), Mutagen (теги музики), pyatv і pychromecast (Музика на AirPlay і Google Cast), BlueZ + bluez-alsa (Bluetooth-колонки) |
 | Медіа | FFmpeg / ffprobe: кадри-прев'ю, перекодування в HLS на вимогу, апаратне кодування Intel VA-API; hls.js у браузерах без власного HLS |
-| Зберігання | SQLite (Фільми), JSON-файли (профілі, позиції, прогрес читання), звичайні папки для книг і відео |
+| Зберігання | SQLite (Фільми, Музика), JSON-файли (профілі, позиції, прогрес читання), звичайні папки для книг і відео |
 | Браузер | HTML з сервера, JavaScript ES5 і CSS з `-webkit-`, що працюють і в iOS 8 Safari (iPad mini 1), і в сучасних браузерах; без збирання |
 | Для старих пристроїв | TigerVNC + Chromium у режимі кіоску (панель Home Assistant), [Browservice](https://github.com/ttalvitie/browservice) (сторінки як зображення), [fb2converter](https://github.com/rupor-github/fb2converter) (FB2 → EPUB) |
 | Зовнішні дані | TMDB API (описи фільмів), DeepL API Free / Google Translate (переклади), YouTube через yt-dlp |
@@ -404,9 +422,13 @@ docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -
 
 ## Безпека
 
-Автентифікації немає: сервіси розраховані на домашню мережу. Не відкривайте порти 8080, 5900 і 5901 в інтернет;
-для доступу ззовні використовуйте VPN. Будь-хто в мережі, хто підключиться до 5901, отримає браузер
+Автентифікації немає: сервіси розраховані на домашню мережу. Не відкривайте порти 8080, 443, 5900 і 5901 в
+інтернет; для доступу ззовні використовуйте VPN. Будь-хто в мережі, хто підключиться до 5901, отримає браузер
 з усіма сайтами, на яких ви залогінені.
+
+`music-out` працює в мережі хоста (з `NET_ADMIN` і `NET_RAW` для Bluetooth) і слухає TCP і UDP 3483 (Squeezebox) та
+UDP 6000–6031 (запити синхронізації й повторів AirPlay): дозвольте їх лише з домашньої мережі, наприклад
+`ufw allow from 192.168.1.0/24 to any port 3483` і `ufw allow from 192.168.1.0/24 to any port 6000:6031 proto udp`.
 
 Клієнт YouTube призначений для особистого використання; завантаження з YouTube може суперечити його умовам користування,
 а завантажені відео не можна поширювати, якщо їхня ліцензія цього не дозволяє.
@@ -419,7 +441,10 @@ docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -
 - [fb2converter](https://github.com/rupor-github/fb2converter) — GPL-3.0;
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) — Unlicense; [FFmpeg](https://ffmpeg.org/) — LGPL/GPL; [Deno](https://deno.com/) — MIT; [hls.js](https://github.com/video-dev/hls.js) 1.7.4 — Apache-2.0 (`tube/vendor/`);
 - [Ratatui](https://ratatui.rs/) — MIT (панель сервера, вбудована в `./manage`);
-- [Jinja2](https://jinja.palletsprojects.com/) — BSD-3-Clause; [GuessIt](https://github.com/guessit-io/guessit) — LGPL-3.0 (Фільми);
+- [Jinja2](https://jinja.palletsprojects.com/) — BSD-3-Clause (Фільми, Музика, Tube, Книги); [GuessIt](https://github.com/guessit-io/guessit) — LGPL-3.0 (Фільми);
+- [Mutagen](https://github.com/quodlibet/mutagen) — GPL-2.0-or-later; [pyatv](https://github.com/postlund/pyatv) — MIT;
+  [pychromecast](https://github.com/home-assistant-libs/pychromecast) — MIT; [BlueZ](https://www.bluez.org/) — GPL-2.0;
+  [bluez-alsa](https://github.com/arkq/bluez-alsa) — MIT (Музика й `music-out`, з пакетів PyPI і Debian);
 - Chromium, TigerVNC, nginx, Pillow — з офіційних образів і пакетів Debian/Alpine/PyPI;
 - [Electron](https://www.electronjs.org/) — MIT, і [electron-builder](https://www.electron.build/) — MIT (десктопний
   додаток: завантажуються `npm ci` під час збирання, Electron входить до його пакетів).

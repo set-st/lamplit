@@ -26,11 +26,11 @@ offers the apps for download.
 - the grid button in the header of every section opens a menu of Movies, Music, Books and Tube (a section that does not
   run is greyed out) with "All sections and apps" → the start page; inside the apps it is hidden (they have their own tabs).
 
-**Library** (`/books/`)
+**Library** (`/books/`) ([how it works](docs/books.md))
 - the same header as Movies, Music and Tube (search, Settings, profile); profiles ("Who is reading?") with their own
   progress, bookmarks, quotes and reading settings;
-- the books folder is picked in Settings: the built-in `books/` or any folder of the server (`/media`, read-only;
-  EPUBs made from its FB2 files are kept in `export/fb2/`);
+- the books folder is picked in Settings: the built-in `books/` or any folder inside the server folder set by
+  `BOOKS_HOST_DIR` (default `/media`, read-only; EPUBs made from its FB2 files are kept in `export/fb2/`);
 - cover grid or list view; sort by author, title, recently added, recently read; search;
 - a "continue reading" strip with progress bars on the covers;
 - book page: cover, description, series, publisher, table of contents, bookmarks and quotes;
@@ -38,7 +38,7 @@ offers the apps for download.
   loaded lazily while scrolling;
 - "Read" and "Download" buttons (e.g. to open a file in iBooks); all books as a single ZIP archive.
 
-**Reader** (inspired by AlReader)
+**Reader** (inspired by AlReader; [how it works](docs/books.md))
 - EPUB chapters are parsed on the server and served as plain HTML, so reading works even without JavaScript;
 - with JavaScript (ES5 only): paginated mode computed for the actual screen, two-column spread on wide
   screens, page turning by tap / swipe / keyboard, page animation;
@@ -161,7 +161,10 @@ The books in the screenshots are public-domain editions from [Project Gutenberg]
 
 - Linux x86_64 with Docker and Docker Compose v2;
 - for the sections: any device with a browser on the same network (or the Lamplit apps);
-- for the panel: a VNC client on the tablet (e.g. VNC Viewer).
+- for the panel: a VNC client on the tablet (e.g. VNC Viewer);
+- for hardware transcoding in Movies: Intel graphics (`/dev/dri`, VA-API); on a machine without it remove the
+  `devices:` lines of the `media` service in `docker-compose.yml` (FFmpeg then encodes on the CPU);
+- for Bluetooth speakers in Music (optional): a Bluetooth adapter on the server, used by `music-out`.
 
 ## Quick start
 
@@ -213,8 +216,10 @@ Put files into `books/` as `Author/Title.epub` (`.epub`, `.pdf`, `.fb2`, `.fb2.z
 scp "Book.fb2" user@server:lamplit/books/"Author Name"/
 ```
 
-- FB2 is converted to EPUB next to the source within ~5 minutes (the file must stay unchanged for 30 seconds);
-- the `books-all.zip` archive is rebuilt automatically when the set of books changes;
+- FB2 is converted to EPUB next to the source within ~5 minutes (the file must stay unchanged for 30 seconds); when
+  the books folder is a read-only folder of the server (chosen in Settings), the EPUB goes to `export/fb2/` instead;
+- the archive of all books, `export/all-books.zip` (downloaded as `/books-all.zip`), is rebuilt automatically when the
+  set of books changes;
 - new books appear in the library immediately.
 
 ## Services
@@ -223,11 +228,11 @@ scp "Book.fb2" user@server:lamplit/books/"Author Name"/
 |---|---|---|
 | `proxy` | 8080, 443 | nginx: the start page, library, reader, book files, ZIP, the apps (`/apps/`, `/api/ping`); front end for all services and Browservice; https once `tools/cert.sh` has a certificate |
 | `certbot` | — | renews the Let's Encrypt certificate of the https address (DNS check through Cloudflare) |
-| `reader` | (8090) | reader and library — `reader/app.py`, Python stdlib + Pillow for covers |
+| `reader` | (8090) | reader and library — `reader/app.py`, Python stdlib + Pillow (covers) + Jinja2; [details](docs/books.md) |
 | `fb2-converter` | — | FB2 → EPUB ([fb2converter](https://github.com/rupor-github/fb2converter)), ZIP builder |
 | `vnc-panel` | 5900 | Chromium kiosk + TigerVNC for the Home Assistant panel |
 | `vnc-browser` | 5901 | optional: ordinary Chromium (tabs, address bar) over VNC, `browser` profile |
-| `tube` | (8095) | YouTube client — `tube/`, Python stdlib + yt-dlp + FFmpeg |
+| `tube` | (8095) | YouTube client — `tube/`, Python stdlib + Jinja2 + yt-dlp + FFmpeg |
 | `media` | (8096) | local movie library — `media/`, Python stdlib + Jinja2 + GuessIt + FFmpeg (VA-API); [details](docs/movies.md) |
 | `music` | (8097) | home music library — `music/`, Python stdlib + Jinja2 + Mutagen + FFmpeg; [details](docs/music.md) |
 | `music-out` | host network | music on Google Cast, AirPlay, Squeezebox (port 3483) and Bluetooth devices |
@@ -238,13 +243,13 @@ Data (not part of the repository):
 | Directory | Contents |
 |---|---|
 | `books/` | the books |
-| `export/` | `all-books.zip` |
-| `reader-data/` | `progress.json` (reading positions), `marks.json` (bookmarks and quotes), `thumbs/` (cover cache) |
+| `export/` | `all-books.zip` (the archive of all books, served as `/books-all.zip`), `fb2/` (EPUBs made from the FB2 files of a read-only books folder) |
+| `reader-data/` | `profiles.json` (profiles), `config.json` (the books folder chosen in Settings), `progress.json` (reading positions), `marks.json` (bookmarks and quotes), `thumbs/` (cover cache) |
 | `vnc-data/` | browser profile of the panel (Home Assistant login) |
 | `web-data/` | profile of the VNC web browser (tabs, logins, downloads) |
 | `tube-data/` | `profiles.json` + `users/` (profiles: subscriptions, history, lists), `cookies/` (optional YouTube sign-in per profile), `cache/` (videos, size-limited), `saved/` (videos saved on the server), `img/` (thumbnails) |
 | `media-data/` | `config.json` (sources, cache folder), `media.db` (files, folders), `thumbs/` (preview frames), `cache/` (transcoded segments), `subs/`, `profiles.json` + `users/` (positions) |
-| `music-data/` | `config.json` (library folder), `music.db`, `art/` (covers, photos), `cache/` (MP3 for old browsers), `bluetooth/` (pairings), `out/` (socket of `music-out`) |
+| `music-data/` | `config.json` (library folder), `music.db`, `art/` (covers, photos), `cache/` (MP3 for old browsers), `bluetooth/` (pairings), `outputs.json` (state of the network devices), `out/` (socket of `music-out`) |
 | `apps-data/` | the apps the server offers: `android/lamplit.apk` + `version`, `desktop/` (Linux, Windows and macOS builds + `version`), `apps.json` (`/api/ping`) |
 | `data/` | browser profile of Browservice |
 
@@ -257,6 +262,7 @@ Data (not part of the repository):
 | `HA_URL` | — | Home Assistant (or any other page) shown on the panel |
 | `PANEL_GEOMETRY` | `768x1024` | VNC panel screen: `768x1024` — iPad portrait, `1024x768` — landscape |
 | `HTTP_PORT` | `8080` | library port |
+| `HTTPS_PORT` | `443` | https port (works once `tools/cert.sh` has a certificate) |
 | `VNC_PORT` | `5900` | VNC port |
 | `BROWSER_VNC_PORT` | `5901` | VNC port of the web browser |
 | `BROWSER_GEOMETRY` | `768x1024` | screen of the web browser |
@@ -267,8 +273,12 @@ Data (not part of the repository):
 | `TUBE_AUTOUPDATE` | `1` | update yt-dlp on every start of the `tube` container |
 | `MEDIA_HOST_DIR` | `/media` | host folder in which the movie library's sources and cache folder are chosen (in its Settings) |
 | `MEDIA_SOURCES` | — | first start only: `name=/host/path,…`; more `MEDIA_*` settings in [docs/movies.md](docs/movies.md#configuration) |
+| `BOOKS_HOST_DIR` | `/media` | host folder (read-only) in which the library's books folder may be chosen (in its Settings) |
+| `MUSIC_HOST_DIR` | `/media` | host folder (read-only) in which the music library folder is chosen (in its Settings) |
+| `MUSIC_ROOT` | `/host/blackbox_music` | first start only: the music library folder inside the container (`/host/…` = inside `MUSIC_HOST_DIR`); then Settings |
+| `MUSIC_RESCAN_HOURS` | `6` | how often the music library is rescanned (hours) |
 
-Reader appearance is configured inside the reader and stored in a cookie on each device.
+Reader appearance is configured inside the reader and stored in a cookie per profile and device (`rs_<profile>`).
 Defaults, fonts and themes are at the top of `reader/app.py` (`SPEC`, `FONTS`, `THEMES`).
 
 ## An old iPad as a panel and an e-reader
@@ -301,50 +311,57 @@ also over ssh.
 │  ●  certbot         Up 6 hours             ││                                                                                  │
 │  ●  fb2-converter   Up 5 days              ││$ tools/manage.sh restart media                                                   │
 │▶ ●  media           Up 7 seconds           ││ Container media Restarting                                                       │
-│  ●  proxy           Up 6 hours             ││ Container media Started                                                          │
-│  ●  reader          Up 2 days              ││── restart media · done ──                                                        │
+│  ●  music           Up 3 days              ││ Container media Started                                                          │
+│  ●  music-out       Up 3 days              ││── restart media · done ──                                                        │
+│  ●  proxy           Up 6 hours             ││                                                                                  │
+│  ●  reader          Up 2 days              ││                                                                                  │
 │  ●  tube            Up 31 hours            ││                                                                                  │
 │  ●  vnc-panel       Up 2 days              ││                                                                                  │
 │  ○  browservice     not created ·opt       ││                                                                                  │
 │  ○  vnc-browser     not created ·opt       ││                                                                                  │
-│                                            ││                                                                                  │
 ╰────────────────────────────────────────────╯│                                                                                  │
 ╭ Checks ────────────────────────────────────╮│                                                                                  │
 │ ✔ Library    200 · 9 ms                    ││                                                                                  │
 │ ✔ Reader     302 · 1 ms                    ││                                                                                  │
 │ ✔ Movies     200 · 1 ms                    ││                                                                                  │
 │ ✔ Tube       302 · 1 ms                    ││                                                                                  │
+│ ✔ Music      200 · 2 ms                    ││                                                                                  │
+│ ✔ Music devices 200 · 4 ms                 ││                                                                                  │
 │ ✔ VNC panel  port 5900                     ││                                                                                  │
 ╰────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────╯
  ↑↓  select   r  restart   u  start   s  stop   b  rebuild   l  logs   d  deploy   A  start all   p  APK   ?  help   q  quit
 ```
 
 - **left:** the services (● running, ○ not created, `·opt` for the optional ones) refreshed every 2 s, and what the
-  pages answer through nginx and the VNC port;
+  pages answer through nginx (Library, Reader, Movies, Tube, Music, Music devices) and the VNC port;
 - **right:** the output of the last actions, or (`l` / Tab) the logs of the selected service, followed live;
-- **keys:** ↑↓ pick a service, `r` / Enter restart, `u` start, `s` stop, `b` rebuild the image, `A` start all,
-  `d` deploy from git, `p` the Android APK, PgUp/PgDn scroll, `?` all keys, `q` quit. Stop, rebuild and deploy ask
+- **keys:** ↑↓ (or `j` / `k`) pick a service, `r` / Enter restart, `u` start, `s` stop, `b` rebuild the image, `A` start all,
+  `d` deploy from git, `p` the Android APK, PgUp/PgDn scroll, `?` / F1 all keys, `q` quit. Stop, rebuild and deploy ask
   first; deploy shows the new commits and the plan in a window before anything happens.
 
 Every action runs `tools/manage.sh`, the same panel in bash (also with a menu: run it without arguments) and the
 command-line twin for scripts and cron:
 
-- **restart** — enough after editing code that is mounted (`reader/`, `tube/`, `media/`, `fb2c/`); `proxy` is
-  recreated rather than reloaded, because the nginx files are mounted one by one;
+- **restart** — enough after editing code that is mounted (`reader/`, `tube/`, `media/`, `music/`, `shared/`, `fb2c/`;
+  `music-out` for `music/out*`); `proxy` is recreated rather than reloaded, because the nginx files are mounted one by one;
 - **rebuild** — `build` + `up -d --force-recreate`, after a Dockerfile change;
-- **deploy** — `git fetch`, the new commits and a plan from the changed files: a restart for mounted code, a rebuild for
-  a changed Dockerfile or `vnc/`, a recreated proxy for `nginx/`, `up -d` for `docker-compose.yml`, a note for
-  `android/` (fetch the APK once it is built) and `tui/` (the new `./manage` comes with a later pull); optional
+- **deploy** — `git fetch`, the new commits and a plan from the changed files: a restart for mounted code (`shared/`
+  restarts `media`, `music`, `tube` and `reader`; `music/out_*` and `music/outputs.py` restart `music-out`, `music/lib.py`
+  both `music` and `music-out`), a rebuild for a changed Dockerfile (`music/Dockerfile.out` rebuilds `music-out`) or `vnc/`,
+  a recreated proxy for `nginx/`, `up -d` for `docker-compose.yml`, a note for `android/` (fetch the APK once it is built) and `tui/` (the new `./manage` comes with a later pull); optional
   services only when they run. Then `git pull --ff-only` (local commits not on the remote stop it), the plan, the status.
 
 ```sh
 tools/manage.sh status                 # services and checks, once
 tools/manage.sh check                  # page checks only
+tools/manage.sh up                     # start all default services (or: up music music-out)
 tools/manage.sh restart media tube
 tools/manage.sh rebuild media
+tools/manage.sh stop vnc-browser
 tools/manage.sh deploy -y              # pull and apply without asking
 tools/manage.sh plan                   # what deploy would do (plain lines; ./manage shows it)
 tools/manage.sh logs media 200
+tools/manage.sh apk                    # fetch the newest Android APK (needs gh)
 ```
 
 Changing the panel: edit `tui/src/main.rs` and push; the "Server panel" workflow builds the binary and commits
@@ -388,9 +405,9 @@ use `--force-recreate` rather than `nginx -s reload`.
 
 | Layer | Used |
 |---|---|
-| Services | Python 3.12 on the standard library (`http.server`, threads, `urllib`, `sqlite3`) — no web framework; Pillow (book covers), yt-dlp (YouTube), Jinja2 and GuessIt (Movies) |
+| Services | Python 3.12 on the standard library (`http.server`, threads, `urllib`, `sqlite3`) — no web framework; Jinja2 templates (Movies, Music, Tube, Books), Pillow (book covers), yt-dlp (YouTube), GuessIt (Movies), Mutagen (Music tags), pyatv and pychromecast (Music on AirPlay and Google Cast), BlueZ + bluez-alsa (Bluetooth speakers) |
 | Media | FFmpeg / ffprobe: preview frames, HLS transcoding on demand, Intel VA-API hardware encoding; hls.js in browsers without native HLS |
-| Storage | SQLite (Movies), JSON files (profiles, positions, reading progress), plain folders for books and videos |
+| Storage | SQLite (Movies, Music), JSON files (profiles, positions, reading progress), plain folders for books and videos |
 | Browser side | server-rendered HTML, ES5 JavaScript and `-webkit-` CSS that run on iOS 8 Safari (iPad mini 1) as well as current browsers; no build step |
 | Old-device helpers | TigerVNC + Chromium kiosk (Home Assistant panel), [Browservice](https://github.com/ttalvitie/browservice) (pages as images), [fb2converter](https://github.com/rupor-github/fb2converter) (FB2 → EPUB) |
 | External data | TMDB API (movie descriptions), DeepL API Free / Google Translate (translations), YouTube through yt-dlp |
@@ -401,9 +418,13 @@ use `--force-recreate` rather than `nginx -s reload`.
 
 ## Security
 
-There is no authentication: the services are meant for a home network. Do not expose ports 8080, 5900 and 5901
-to the internet; use a VPN for remote access. Anyone on the network who connects to 5901 gets the web browser
+There is no authentication: the services are meant for a home network. Do not expose ports 8080, 443, 5900 and
+5901 to the internet; use a VPN for remote access. Anyone on the network who connects to 5901 gets the web browser
 with all sites you are logged in to.
+
+`music-out` runs on the host network (with `NET_ADMIN` and `NET_RAW` for Bluetooth) and listens on TCP and UDP 3483
+(Squeezebox) and UDP 6000–6031 (AirPlay timing and resend requests): allow them from the home network only, e.g.
+`ufw allow from 192.168.1.0/24 to any port 3483` and `ufw allow from 192.168.1.0/24 to any port 6000:6031 proto udp`.
 
 The YouTube client is for personal use; downloading from YouTube may be against its terms of service, and downloaded
 videos must not be redistributed unless their licence allows it.
@@ -416,7 +437,10 @@ Not included in the repository; downloaded when the Docker images are built:
 - [fb2converter](https://github.com/rupor-github/fb2converter) — GPL-3.0;
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) — Unlicense; [FFmpeg](https://ffmpeg.org/) — LGPL/GPL; [Deno](https://deno.com/) — MIT; [hls.js](https://github.com/video-dev/hls.js) 1.7.4 — Apache-2.0 (`tube/vendor/`);
 - [Ratatui](https://ratatui.rs/) — MIT (the server panel, built into `./manage`);
-- [Jinja2](https://jinja.palletsprojects.com/) — BSD-3-Clause; [GuessIt](https://github.com/guessit-io/guessit) — LGPL-3.0 (Movies);
+- [Jinja2](https://jinja.palletsprojects.com/) — BSD-3-Clause (Movies, Music, Tube, Books); [GuessIt](https://github.com/guessit-io/guessit) — LGPL-3.0 (Movies);
+- [Mutagen](https://github.com/quodlibet/mutagen) — GPL-2.0-or-later; [pyatv](https://github.com/postlund/pyatv) — MIT;
+  [pychromecast](https://github.com/home-assistant-libs/pychromecast) — MIT; [BlueZ](https://www.bluez.org/) — GPL-2.0;
+  [bluez-alsa](https://github.com/arkq/bluez-alsa) — MIT (Music and `music-out`, from PyPI and Debian packages);
 - Chromium, TigerVNC, nginx, Pillow — from official Debian/Alpine/PyPI images and packages;
 - [Electron](https://www.electronjs.org/) — MIT, and [electron-builder](https://www.electron.build/) — MIT (the desktop
   app: downloaded by `npm ci` when it is built, Electron is inside its packages).

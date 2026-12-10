@@ -68,7 +68,7 @@ page, and Back on the first page of a tab goes to the first tab before asking to
 background (while it plays, the Music tab has a dot: the Material badge); the media keys of a headset or remote control it from the Books and Tube tabs too. The tabs need no addresses of
 their own: from the server's address (`https://host/`) the app opens `https://host/movies/`, `https://host/music/`,
 `https://host/books/` and `https://host/tube/`. A link of the server that leads to another service (say, from Movies to `/read/…`) opens in
-that service's tab.
+that service's tab. The app starts on the tab used last (remembered as `last_tab`; Movies the first time).
 
 Only the sections that run on the server get a tab. The app tries each section's icon (as the server's start page
 does) on start, after a new address and when it comes back to the screen (at most every 30 s): a section that stopped
@@ -107,7 +107,22 @@ TV mode can be tried in any browser with a keyboard: add `?tv=1` to any page (an
 A book's page (`/read/<book>/<chapter>`) in the Books tab takes the whole screen: the status and navigation bars are
 hidden (a swipe from an edge shows them for a moment) and so is the tab bar; leaving the book (Back, or "Books" in its
 menu) brings them back. The page asks the app for the battery level (`MediaApp.battery()`) and shows it next to the
-clock in its status line.
+clock in its status line, and for the camera cutout and the rounded corners of the screen (`MediaApp.screen()`) so
+that its status lines go around them.
+
+## The page bridge (`MediaApp`)
+
+The pages see the app as `window.MediaApp` (a WebView JavaScript interface; in a browser it is absent):
+
+| Method | Returns / does | Used by |
+|---|---|---|
+| `battery()` | JSON `{"l": percent, "c": charging}` (`{}` when unknown) | the reader's status line |
+| `screen()` | JSON `{"cut": {l, t, r, b}, "rt", "rb"}`: the cutout at the top and the top and bottom corner radii, in dp (CSS px); missing keys on older Android. The page's `screenChanged()` is called when it changes | the reader |
+| `playing(on)` | Music started or stopped: the dot on the Music tab | Music |
+| `isTv()` | `true` on a TV | not used now (the pages recognise a TV by the user agent) |
+| `openSettings()` | opens the app's Settings screen | Movies settings ("Server address in the app", the update button) |
+| `keyboard(show)` | shows or hides the on-screen keyboard (TV mode: a text field starts or ends editing) | TV mode of Movies |
+| `version()` | the installed version, e.g. `"1.0.42"` | Movies settings (installed vs. offered version) |
 
 ## On a phone
 
@@ -117,7 +132,8 @@ VLC, MX Player etc.; links to other sites (TMDB) open in the browser.
 ## Build
 
 GitHub Actions (`.github/workflows/android.yml`) builds a signed APK on every change in `android/` (or by hand: Actions
-→ "Android app" → "Run workflow") and keeps it as the `movies-app` artifact for 90 days. On the server,
+→ "Android app" → "Run workflow") and keeps it as the `movies-app` artifact for 90 days. The version is
+`1.0.<run number>` of that workflow (the run number is also the `versionCode`). On the server,
 `tools/fetch-android-apk.sh` (needs the GitHub CLI) downloads the newest one to `apps-data/android/lamplit.apk` (and its
 version to `apps-data/android/version`) and refreshes `apps-data/apps.json`. From there the start page offers it
 (`/apps/android/lamplit.apk`) and the Movies service too (`/movies/app.apk`, which the app's updates used before Lamplit and still use when the server's `/api/ping` offers no APK; a server

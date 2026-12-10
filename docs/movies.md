@@ -93,6 +93,9 @@ browser ──▶ nginx :8080 /movies/ ──▶ media :8096 (Python stdlib, Thr
                                         ├─ ui.py, texts.py, pages/*.py   what each page shows (data)
                                         └─ templates/ (Jinja2), static/ (app.css, app.js, player.js)
 /media (host) ─▶ /host (sources are read, the cache may be written)   ./media-data ▶ /data
+./media ▶ /app (ro)   ./shared ▶ /shared (ro: styles and templates shared with Music and Tube)
+./tube/vendor ▶ /vendor (ro: hls.js)   ./apps-data ▶ /apps (ro: the Android APK)
+/etc/localtime (ro: local time zone, seasonal looks change at local midnight)
 /dev/dri/renderD128 (Intel graphics, VA-API)
 ```
 
@@ -109,8 +112,8 @@ content-hash URL and cached for a year; pages and JSON are gzipped. The conventi
 
 `lib.scan()` runs at start and every `MEDIA_RESCAN_HOURS` (6 by default); Settings has a "Rescan" button.
 
-1. **Walk.** `os.scandir` over `/library`, skipping hidden folders, NAS system folders (`@eaDir`, `#recycle`,
-   `$RECYCLE.BIN`…) and `MEDIA_EXCLUDE`. Video files are recognised by extension (mkv, mp4, avi, mov, wmv, ts, m2ts,
+1. **Walk.** `os.scandir` over each configured source (folders under `/host`; an unavailable or empty one is skipped and keeps its files), skipping hidden folders, NAS system folders (`@eaDir`, `#recycle`,
+   `$RECYCLE.BIN`…) and the "Do not scan" list (seeded from `MEDIA_EXCLUDE`). Video files are recognised by extension (mkv, mp4, avi, mov, wmv, ts, m2ts,
    webm, mpg, vob, flv…), files under 1 MB are ignored. ~2000 files on a network share take a few seconds.
 2. **Diff.** New files are added, missing ones removed (with their previews), changed ones (size or mtime) are
    analysed again. A file's id is the first 12 hex digits of SHA-1 of its relative path, so ids and positions
@@ -499,20 +502,31 @@ right away, folders get their previews as you open them.
 All under `/movies/`.
 
 **Pages:** `/` · `d/<folder path>` · `watch/<id>[?play=1]` · `search?q=` · `new?o=` (more recent files) · `settings` · `settings/browse?m=src|cache&p=` · `who[?m=1]` · `edit/<id>` ·
+`files` (source folders, transcodes, newest files) · `series?k=` (a series whose seasons lie in separate folders) ·
+`ep/<id>/tr` (correct an episode's title and summary) · `person/<id>/tr` (correct a person's roles and biography) ·
 `person/<id>` · `genre/<name>` · `catalog?q=&k=&g=&y=&w=&s=&p=&o=` · `people?q=&r=&s=` · `genres` · `years` · `colls` · `colls/find[?kq=&kall=1]` · `coll/<id>[?e=1&q=&kq=]`
 
-**Media:** `f/<id>/<name>[?dl=1]` (original, Range) · `hls/<id>/<quality>/a<track>/index.m3u8`, `…/sNNNNN.ts` ·
-`m3u/<id>.m3u` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` · `art/poster|backdrop|profile/<name>.jpg` · `hls.min.js` · `icon.png`
+**Media:** `f/<id>/<name>[?dl=1]` (original, Range) · `hls/<id>/<quality>/a<track>/[<session>/]index.m3u8`, `…/sNNNNN.ts`
+(the optional session is the player tab: one encoder per tab) · `cmp/<id>/a<track>/<title>.ts` (one continuous remuxed
+stream for "In a player (compatible)") · `m3u/<id>.m3u[?c=<track>]` · `sub/<id>/<key>.vtt` · `th/<id>.jpg` ·
+`thc/<id>/<gen>-<k>.jpg` (frames of the preview picker) · `art/poster|backdrop|profile/<name>.jpg` ·
+`static/<name>` (styles and scripts, hashed URL) · `hls.min.js` · `icon.png`, `favicon.png` · `app.apk` (the Android app)
 
 **API:** GET `api/activity` (count and panel HTML), `api/thumbs?ids=` (ready previews), `api/use?u=` (switch profile),
-`api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
-POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
+`api/suggest?q=` (search suggestions while typing), `api/cands?id=` (state of the preview picker), `api/trs` (the
+transcodes block of the Files page), `api/ping` (`{app, apk}`: older Android app builds check the address and see the
+offered APK version), `api/tmdb_search?q=&y=&k=movie|tv`, `api/tmdb_get?k=&id=&s=&e=`;
+POST `api/pos`, `api/watched`, `api/stop` (`id`, `s`: stop the encoders of a player tab), `api/set` (`q`, `ap` from
+the player), `api/settings` (`lg`, `q`, `th`), `api/page_n` (tiles before "Show more", this profile), `api/prefs`
+(`fan_n`, `fan_deg`, `fan_ord`: posters on folder cards, this profile), `api/rescan`, `api/rebuild`, `api/clearcache`, `api/profile`,
 `api/src_add`, `api/src_del`, `api/exclude`, `api/cache_set`, `api/cache_limits`, `api/rethumb` (`id`, optional `t`),
-`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|kw_add|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/deepl_key`, `api/person_tr`, `api/tails_clean`
+`api/meta_save`, `api/meta_del`, `api/nometa` (`a=add|del`, `path`), `api/coll` (`a=new|add|rm|upd|del|tmdb|scan|sg_ok|sg_no|sg_all|sg_back|kw_ok|kw_no|kw_back|kw_add|list`, `t`, `again`, `ref`, `c`, `k`, `name`, `kind`, `tm=1`, `back`), `api/tmdb_key`, `api/deepl_key`, `api/person_tr`, `api/ep_tr` (an episode's title and summary),
+`api/cands` (`id`, `more=1`: grab frames for the picker), `api/pick` (`id`, `gen`, `k`: make a picked frame the preview),
+`api/tails_clean` (remove the leftovers of removed files now)
 
 ## Configuration
 
-**In Settings** (stored in `media-data/config.json`, applied at once):
+**In Settings** (stored in `media-data/config.json` unless noted otherwise, applied at once):
 
 | Setting | |
 |---|---|
@@ -520,11 +534,20 @@ POST `api/pos`, `api/watched`, `api/set`, `api/settings`, `api/rescan`, `api/reb
 | Do not scan | one per line: a path starting with the source name (`tower_video/appdata`) or a bare folder name skipped everywhere |
 | Cache folder | picked inside `/host` or `/data`; must be writable by the service (uid 1000). Switching stops encoders and deletes the old segments. Only folders named like `<id>-<quality>-a<track>` are ever deleted there |
 | Cache limits | size (GB) and days to keep |
-| TMDB API key | only for the "Search TMDB" button of the description form; checked on saving |
+| TMDB API key | only for the "Search TMDB" button of the description form; checked on saving. Without it the `TMDB_API_KEY` environment variable is used |
+| DeepL API key | optional, for "Translate" of biographies; checked on saving (shows the used quota). Without it, or when the quota is spent, Google is used |
+| Leftovers of removed files | descriptions, positions, transcoded segments and subtitles of files no longer in the library; removed by themselves after a scan when older than `MEDIA_TAIL_DAYS`, or at once with a button |
+| Pages (per profile) | how many tiles before "Show more" (6–200; empty: the defaults) |
+| Posters on folder cards (per profile) | how many (0–15), fan spread in degrees (0–60), which ones: newest or random |
+| Language, default quality, search field look | per device, saved with "Save" |
+| App for Android and Android TV | shown when an APK is present: download link (`app.apk`), version and size |
 | Rescan | new/changed/deleted files; also clears the transcoding and subtitle caches |
 | Full rebuild | additionally forgets the analysis and all previews (a few hours to redo) |
 
-Language and default quality are saved on change (per device).
+Language, default quality, autoplay and the search field look are kept per device in the `ms` cookie, e.g.
+`ms=lg-uk.q-auto.ap-1.th-auto` (`lg` uk/en/ru, `q` auto/orig/1080/720/480/360, `ap` 0/1, `th` auto/off/a seasonal
+look). Settings saves language, quality and look (`api/settings`); the player saves quality and autoplay as they change
+(`api/set`).
 
 **Per video** (watch page): "Choose preview…" opens a window with 6 frames spread over 5–95 % of the video (three
 grabbers at once; frames appear as they are ready, the current preview is outlined); a tap makes that frame the preview,
@@ -543,6 +566,11 @@ Letterbox bars are cropped in both cases.
 | `MEDIA_TAIL_DAYS` | `30` | leftovers of removed files older than this are removed after a scan |
 | `MEDIA_RESCAN_HOURS` | `6` | rescan interval |
 | `MEDIA_HWACCEL` | `auto` | `off` forces CPU encoding |
+| `TMDB_API_KEY` | — | used when no TMDB key is set in Settings (read by the app, not passed by `docker-compose.yml` as is) |
+
+Read by the app but normally left as they are (set in the container): `MEDIA_THUMB_WORKERS` (`2`, preview grabbers),
+`MEDIA_PROBE_WORKERS` (`3`, ffprobe analysis), `MEDIA_VAAPI` (`/dev/dri/renderD128`), `MEDIA_DATA` (`/data`),
+`MEDIA_HOST` (`/host`), `HLSJS` (`/vendor/hls.min.js`), `SHARED` (`/shared`), `PORT` (`8096`).
 
 The host folder is mounted with `rslave`, so network shares mounted under it later appear too. The service only reads
 sources; it writes only to the cache folder. Shares mounted for root only (`uid=0`, mode 0755) are not writable by the
@@ -554,8 +582,9 @@ Without Intel graphics remove the `devices:` lines of the `media` service; it th
 ## Data
 
 `media-data/`: `config.json` (sources, exclusions, cache folder and limits), `media.db` (SQLite: files, folders, descriptions and collections),
-`thumbs/`, `art/` (TMDB posters and backdrops), `cache/` (HLS segments), `subs/`, `profiles.json`, `users/`. Worth a backup: `config.json`, `profiles.json`,
-`users/`, `media.db` (descriptions); everything else is rebuilt.
+`thumbs/` (`thumbs/_c/<id>/` frames of the preview picker), `art/` (TMDB posters and backdrops), `cache/` (HLS segments), `subs/`, `profiles.json`, `users/`. Worth a backup: `config.json`, `profiles.json`,
+`users/`, `media.db` (descriptions); everything else is rebuilt. `app/movies-app.apk` and `app/movies-app.version`
+are the APK offered when `apps-data/android/lamplit.apk` (`/apps/android/lamplit.apk`) is absent.
 
 ## Android app
 

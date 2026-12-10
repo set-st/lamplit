@@ -78,7 +78,7 @@ load is negligible.
                                              └──────────┬───────────────────┘──▶ i.ytimg.com, yt3.ggpht.com
                                                         │                          thumbnails, avatars
                                                  tube-data/ (volume)
-                                          profiles.json · users/ · cookies/ · saved/ · cache/ · img/
+                                          profiles.json · users/ · cookies/ · saved/ · cache/ · img/ · .cache/
 ```
 
 | File | Role |
@@ -91,7 +91,8 @@ load is negligible.
 | `tube/start.sh` | Container entry point: updates yt-dlp, then starts the app as uid 1000 |
 | `tube/Dockerfile` | `python:3.12-slim` + FFmpeg + Deno (JavaScript runtime that yt-dlp needs for YouTube) + yt-dlp + Jinja2 |
 
-The code directory is mounted read-only into the container (`./tube:/app:ro`), so after editing code
+The code directory is mounted read-only into the container (`./tube:/app:ro`), and so is `shared/` (`./shared:/shared:ro`:
+`base.css`, `suggest.js`, the shared header template), so after editing code in either of them
 `docker compose restart tube` is enough. The image only needs rebuilding when the Dockerfile changes.
 
 ## Where the data comes from
@@ -281,6 +282,7 @@ Settings show the space used by saved videos next to the cache size.
 | Rule | Value |
 |---|---|
 | Parallel downloads | `TUBE_MAX_JOBS`, default 3. Starting a fourth stops the least recently used one (downloads for saving on the server are stopped last) |
+| Prepared next video (autoplay) | `api/prep`, 30 s before the end: started only if fewer than `TUBE_MAX_JOBS` downloads are running (it counts toward that limit and never stops another download); stopped and removed if not played within **2 minutes** (`stream.prep`, `Job.watchdog`) |
 | Opened but not played | stopped after **2 minutes** without segment requests (opening a 4-hour video page does not download gigabytes) |
 | Abandoned while watching | stopped after **10 minutes** without segment requests |
 | Saving on the server | never stopped by the watchdog: the download finishes even if nobody watches |
@@ -291,7 +293,7 @@ Settings show the space used by saved videos next to the cache size.
 | Thumbnails | `tube-data/img/`; above 20,000 files the least recently used are trimmed to 15,000 (hourly) |
 
 A cached video directory `tube-data/cache/<id>-<quality>/` contains `index.m3u8`, `s00000.ts …`, `list.csv`
-and `done`. Watching a cached video refreshes its "last watched" time.
+and `done`; also `video.mp4` once an MP4 download was made, and `jump/` while a jump download runs. Watching a cached video refreshes its "last watched" time.
 
 `meta.json` (title, channel, duration) is written next to the segments so the Library can list cached videos without
 asking YouTube; for older entries without it the title is fetched once and stored.
@@ -352,12 +354,12 @@ The older single-file `user.json` is converted automatically on start and kept a
 
 | Key | Meaning | Values |
 |---|---|---|
-| `lg` | interface language (also the InnerTube `hl`) | `uk`, `en`, `ru`; default from the browser's `Accept-Language` |
-| `th` | theme | `dark`, `light` |
-| `q` | video quality | `360`, `480`, `720`, `1080` |
-| `ap` | autoplay | `1`, `0` |
-| `sp` | playback speed | `0.75` … `2` |
-| `fs` | Shorts in the subscription feed | `1`, `0` |
+| `lg` | interface language (also the InnerTube `hl`) | `uk`, `en`, `ru`; default: the first of them found in the browser's `Accept-Language`, otherwise `uk` |
+| `th` | theme | `dark` (default), `light` |
+| `q` | video quality | `360`, `480`, `720` (default), `1080` |
+| `ap` | autoplay | `1` (default), `0` |
+| `sp` | playback speed | `0.75`, `1` (default), `1.25`, `1.5`, `1.75`, `2` |
+| `fs` | Shorts in the subscription feed | `1` (default), `0` |
 | `gl` | region for YouTube results | two-letter country code, default `UA` |
 
 ## YouTube account (cookies)
@@ -402,13 +404,14 @@ All routes are under `/tube/`.
 
 **Media:** `hls/<id>/<q>/index.m3u8`, `hls/<id>/<q>/sNNNNN.ts` · `live/<id>.m3u8`, `live/<id>/v.m3u8`, `live/<id>/a.m3u8`, `seg?u=` ·
 `saved/<id>/index.m3u8`, `saved/<id>/sNNNNN.ts` · `dl/<id>/<q>.mp4` ·
-`subs/<id>/<lang>.vtt` · `vi/<id>/mq|hq` · `img?u=` · `chimg/<UC…>` · `icon.png`, `favicon.png` · `export.csv`
+`subs/<id>/<lang>.vtt` · `vi/<id>/mq|hq` · `img?u=` · `chimg/<UC…>` · `icon.png`, `favicon.png` · `export.csv` ·
+`static/<name>` (styles and scripts from `tube/static/` and `shared/static/`) · `hls.min.js`
 
 **JSON API (GET):** `api/ready?v=&q=` (wait until playable) · `api/status?v=&q=` (job state, downloaded seconds) · `api/subs?v=` (caption tracks) ·
 `api/sugg?q=` (suggestions) · `api/inpl?v=&c=` (author's playlist box) · `api/ytpl?v=` (account playlists for "add to playlist") · `api/activity` (background tasks: count and panel HTML)
 
 **POST:** `api/profile` · `api/pos` · `api/set` · `api/settings` · `api/sub` · `api/list` · `api/newlist` · `api/renlist` · `api/dellist` · `api/savepl` ·
-`api/offline` · `api/histrm` · `api/cachedel` · `api/stopjob` · `api/histclear` · `api/clearcache` · `import` · `cookies` · `api/cookies_del`
+`api/offline` · `api/histrm` · `api/cachedel` · `api/stopjob` · `api/histclear` · `api/clearcache` · `api/prep` (get the next video ready for autoplay) · `import` · `cookies` · `api/cookies_del`
 
 ## Configuration
 
@@ -421,6 +424,7 @@ Environment variables (set in `.env`, passed by `docker-compose.yml`):
 | `TUBE_AUTOUPDATE` | `1` | update yt-dlp on every container start |
 | `TUBE_MAX_JOBS` | `3` | parallel downloads (not in `docker-compose.yml` by default) |
 | `TUBE_DATA`, `TUBE_CACHE`, `TUBE_COOKIES_DIR`, `PORT` | `/data`, `/data/cache`, `/data/cookies`, `8095` | paths and port inside the container |
+| `SHARED` | `/shared` | the shared directory inside the container (`./shared:/shared:ro`) |
 
 nginx forwards `/tube/` to `tube:8095` with buffering off, a 120 s read timeout (long-polling) and a
 20 MB upload limit (import, cookies). The upstream is resolved lazily, so nginx starts even when `tube` is down.
@@ -435,7 +439,7 @@ Everything personal is in `tube-data/` (not part of the git repository). Worth b
 | `tube-data/cookies/` | YouTube sign-in of each profile (secret: keep the copy private) |
 | `tube-data/saved/` | videos saved on the server (can be large) |
 
-`cache/` and `img/` are rebuilt automatically and need no backup. Profile files are written atomically, so copying
+`cache/`, `img/` and `.cache/` (yt-dlp's own cache: `start.sh` runs the app with `HOME=/data`) are rebuilt automatically and need no backup. Profile files are written atomically, so copying
 them while Tube runs is safe:
 
 ```sh

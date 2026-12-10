@@ -56,12 +56,17 @@ A rail on the left holds a tab per section and, at the bottom, the gear of Setti
 - "Captions under the icons" in Settings: a rail with captions (76 px) or icons only (56 px);
 - while music plays, the Music tab has a dot; Music keeps playing behind the other tabs;
 - the rail hides while a book is read (`/read/<book>/<chapter>`) and during full-screen video, which covers the whole
-  screen.
+  screen;
+- "Read books in full screen" in Settings (off by default): an open book page takes the whole screen, without the
+  window frame and the taskbar. F11, Esc or the "Exit" button at the top leave it (without a keyboard: touch the top
+  edge of the screen), and that book then stays in the window; closing the book leaves full screen by itself.
 
 The pages learn that they run in the app from `window.MediaApp` (the same bridge as on Android: Settings, the playing
 dot, the version, a laptop's battery for the reader's status line: on Linux read from `/sys/class/power_supply`,
 elsewhere the page asks the browser's own battery API) and from the
-user agent, which ends in `MediaLibApp/<version> (desktop)`. The section menu of the shared header is hidden inside
+user agent, which ends in `MediaLibApp/<version> (desktop)`. Two methods exist only on the desktop: `desktop()` (`true`;
+Movies settings then download the APK as a file instead of opening the app's Settings) and `exitFullScreen()` (the
+"Exit" button shown over a page in full screen). `isTv()` is `false`, `screen()` is `{}` and `keyboard()` does nothing. The section menu of the shared header is hidden inside
 the app: the rail does its job.
 
 A page that cannot open (no answer, an https error, an HTTP error, nothing in 30 seconds) shows a "Cannot open" screen
@@ -106,7 +111,8 @@ Settings → "App" shows the installed version and the one the server offers for
 
 `~/.config/Lamplit/config.json` on Linux, `%APPDATA%\Lamplit\config.json` on Windows,
 `~/Library/Application Support/Lamplit/config.json` on macOS: the server address (`url`), the tabs turned on (`tabs`),
-the last open tab (`last`), captions on the rail (`labels`) and the window's size and position. Deleting it brings back the first-start question.
+the last open tab (`last`), captions on the rail (`labels`), "Read books in full screen" (`readFull`) and the window's
+size and position (`bounds`) and whether it is maximized (`max`). Deleting it brings back the first-start question.
 Only one copy of the app runs; starting it again brings the open window forward. `LAMPLIT_DEBUG=1` prints the path of
 the file on start.
 

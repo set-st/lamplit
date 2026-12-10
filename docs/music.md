@@ -7,20 +7,23 @@ browser down to iOS 8 Safari, and a tab of the [Android app](android.md).
 
 ## What it does
 
-- **Home**: "Mix for me" (50 random songs, half of them by the artists this browser plays most), recently played
+- **Home**: "Mix for me" (50 random songs, half of them by the artists this profile plays most), recently played
   albums, recently added, your artists, albums to discover, genres.
 - **Artists** (round photos, by name or most played), **Albums** (by artist, name, year, newest), **Songs** (by name,
-  artist, newest, most played), **Genres**; search over artists, albums and songs.
+  artist, newest, most played), **Genres**; search over artists, albums and songs, with a drop-down of suggestions while
+  typing (artists, albums, stations, songs; a song picked there plays at once).
 - **Album**: cover, artist, year, genre, length, Play / Shuffle, tracks by disc, more of the artist.
 - **Artist**: photo, a Wikipedia summary in the interface language, Play all / Shuffle, top songs, albums, albums by
   others the artist appears on.
 - **Player**: a bar at the bottom that keeps playing while you move between pages (the pages are swapped in place,
   with the browser history kept), previous / play / next, seeking, shuffle, repeat (all / one), the queue ("Play next",
-  "Add to queue" in the "⋮" menu of a song). The queue and the position survive a reload.
+  "Add to queue" in the "⋮" menu of a song). The queue and the position survive a reload
+  (kept in the browser's localStorage per profile, as is the chosen output device).
 - **Now playing**: a big cover, the queue, and the lyrics; synced lyrics follow the song line by line.
 - Lock screen / notification controls in browsers with the Media Session API; media keys of a remote or headset in
   the Android app (also from the Books and Tube tabs).
-- **Profiles**, as in Movies: "Who is listening?" (the avatar in the header), add, rename, delete. A song counts as
+- **Profiles**, as in Movies: "Who is listening?" (the avatar in the header), add, rename, delete (the last one stays;
+  deleting a profile deletes its plays, favourites, playlists and playlist covers). A song counts as
   played after 30 s or half of it; plays are kept per profile and feed "Recently played", "Your artists",
   "Most played" and the mix; the queue is kept per profile too.
 - The header is the same as in Movies and Tube (sizes, icons, the search field, breakpoints).
@@ -40,7 +43,8 @@ into playlists like songs.
   it has the song), the station in the info line. A station has no queue or lyrics; its side panel is "Played before",
   the titles heard on it while it played. Some stations send no titles at all (Kiss FM, Radio ROKS, Radio NV).
   A stream that drops is opened again.
-- On network devices (Cast, AirPlay, Squeezebox, Bluetooth) stations play as MP3 (`?fmt=mp3`); no seeking.
+- On network devices (Cast, AirPlay, Squeezebox, Bluetooth) stations play as MP3 (`?fmt=mp3`, or `?b=<kbps>`:
+  32–320, 192 by default, which also means MP3); no seeking.
 
 Settings → Playback devices sets each device's quality: Google Cast gets the original file or MP3 at 320–96 kbps,
 Squeezebox players lossless FLAC or MP3 at 320–96 kbps (also for radio); AirPlay and Bluetooth have their protocol's
@@ -106,8 +110,8 @@ takes over its queue). Plays count for the profile that started the queue.
   Squeezelite-ESP32: the server setting / `-s <address>`). A player talks to one server at a time: if it is attached
   to Music Assistant or LMS, point it here. Songs go as 16-bit FLAC, the next one is sent ahead (no gaps).
 - **Bluetooth** speakers and headphones, through the server's adapter: Settings → Bluetooth speakers → "Find
-  speakers" (put the speaker into pairing mode), then "Pair". BlueZ and bluez-alsa run inside the container, the
-  pairings are kept in `music-data/bluetooth`.
+  speakers" (put the speaker into pairing mode), then "Pair"; "Forget" stops a paired one and removes the
+  pairing. BlueZ and bluez-alsa run inside the container, the pairings are kept in `music-data/bluetooth`.
 
 Several at once: + on a row of the device list adds that device (✓ takes it away), "This device" too; they play one
 queue with the same buttons, each with its own volume (a slider per device). Each keeps its own delay (0.5–2 s
@@ -145,3 +149,62 @@ first start takes `MUSIC_ROOT`, default `/host/blackbox_music`). Song paths are 
 same music in another place keeps its plays, covers and queues.
 nginx passes `/music/` to the `music` service. `tools/manage.sh` / `./manage` restart it after a change in `music/`
 and rebuild it after a change of `music/Dockerfile`; the same for `music-out` (`music/out*`, `music/Dockerfile.out`).
+
+## Routes
+
+All under `/music/`.
+
+**Pages:** `/` · `albums?s=&o=` · `artists?s=&o=` · `songs?s=&o=` (`frag=1`: the next page only) · `genres` · `genre/<name>` · `album/<id>` · `artist/<id>` ·
+`search?q=` · `favorites` · `playlists` · `playlist/<id>[?e=1]` · `mix?k=me|fav[&new=1]` · `stats?p=` · `radio` ·
+`radio/catalog?q=&tag=&cc=` · `settings` · `settings/browse?p=` · `who[?m=1]` · `api/use?u=` (switch profile)
+
+**Media:** `art/al|ar|st|pl/<id>[_s].jpg` · `stream/<id>[?mp3=1]` (the file with byte ranges, or the cached MP3) ·
+`radio/<id>/stream[?fmt=mp3][&b=<kbps>]` · `static/<name>` · `icon.png`, `favicon.png`
+
+**API:** GET `api/tracks?album=|artist=|genre=|radio=1|pl=|fav=1|mix=me|fav` (tracks to play), `api/playlists`,
+`api/lyrics/<id>`, `api/radio/now?id=` (ICY title and stream info), `api/suggest?q=`, `api/scan` (scan progress),
+`api/ping`;
+POST `api/played`, `api/like`, `api/pl` (`a=new|add|rm|move|cover|ren|del`), `api/plcover?pl=` (the picture itself, at
+most 15 MB), `api/radio` (`a=add|addall|del`), `api/meta` (`album` or `artist`: find missing metadata now),
+`api/profile` (`a=add|ren|del`), `settings` (`lg`, `rescan`, `root`, `meta`)
+
+**music-out** (`/music/api/out/`, nginx → `music-data/out/out.sock`): GET `devices`, `status?d=`, `queue?d=`,
+`s/<id>[?f=flac|mp3|wav&ss=&b=]` (the audio the devices fetch); POST `play` (`d`, `ids`, `pos`, `at`, `rep`, `play`,
+`u`), `cmd` (`d`, `c=pause|resume|toggle|next|prev|jump|seek|vol|rep|stop|br`, `v`), `group` (`ids`); Bluetooth: GET
+`bt/list`, `bt/scan`, POST `bt/pair`, `bt/forget` (`m`: the address)
+
+## Configuration
+
+Settings (in the page) hold the library folder, the language and the quality of each playback device; the rest is
+environment (`.env`, passed by `docker-compose.yml`):
+
+| Variable | Default | |
+|---|---|---|
+| `MUSIC_HOST_DIR` | `/media` | host folder mounted read-only at `/host` (both services) |
+| `MUSIC_ROOT` | `/host/blackbox_music` | first start only: the library folder (then Settings → Library folder) |
+| `MUSIC_RESCAN_HOURS` | `6` | full rescan interval |
+| `HTTP_PORT` | `8080` | music-out: nginx's port, from which the devices fetch the audio |
+| `AIRPLAY_UDP_BASE` | `6000` | music-out: the first of AirPlay's UDP ports (a pair per device; not in `docker-compose.yml`) |
+| `SQ_DEBUG` | — | music-out: log SlimProto messages (not in `docker-compose.yml`) |
+| `PORT`, `DATA`, `MUSIC_HOST`, `SHARED` | `8097`, `/data`, `/host`, `/shared` | port and paths inside the container |
+
+## Data
+
+`music-data/`: `music.db` (SQLite in WAL mode: `tracks`, `albums`, `artists`, `bios`, `lyrics`, `plays`, `likes`,
+`playlists`, `pl_items`, `mixes`, `users` (the profiles), `stations`), `config.json` (the library folder),
+`outputs.json` (each device's volume and quality, written by music-out), `art/` (`al` albums, `ar` artists, `st`
+stations, `pl` playlists), `cache/` (FLAC and others as MP3 for old browsers; the oldest go beyond 2 GB),
+`bluetooth/` (BlueZ pairings), `out/` (music-out's socket). Worth a backup: `music.db` (plays, favourites, playlists,
+stations, profiles), `config.json`, `art/pl` (own playlist covers), `bluetooth/`; the rest is rebuilt.
+
+Cookies: `mp` (the profile), `mu` (the interface language). The queue, the chosen device and the volume are in the
+browser's localStorage.
+
+## Limitations
+
+- No passwords: for the home network only; music-out's API (playing, Bluetooth pairing) is open the same way.
+- music-out runs on the host network with `NET_ADMIN` and `NET_RAW` (for Bluetooth).
+- Several devices at once are not kept in sync (each has its own delay): for different rooms, not one.
+- Radio cannot be seeked; some stations send no titles.
+- The MP3 cache limit (2 GB) is fixed in the code.
+- No acoustic fingerprints: files without tags rely on folder and file names.
