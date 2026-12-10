@@ -177,7 +177,7 @@ EPUB) і **Tube** (клієнт YouTube). Вони працюють у **буд�
 git clone https://github.com/set-st/lamplit.git
 cd lamplit
 cp .env.example .env          # вкажіть HA_URL (потрібен лише для панелі)
-mkdir -p books
+mkdir -p books certs/tls certs/letsencrypt   # certs/: лише для https, див. нижче
 docker compose up -d --build
 ```
 
@@ -196,6 +196,49 @@ docker compose up -d --build proxy reader fb2-converter
 ```
 
 Далі `./manage` показує, що працює, і перезапускає, перебудовує чи розгортає оновлення ([Панель керування](#панель-керування)).
+
+## HTTPS (необов'язково)
+
+Усе працює через звичайний `http://<сервер>:8080`, і старі пристрої (iPad на iOS 8) користуються саме ним. https зі
+справжнім сертифікатом зручний для сучасних браузерів і телефонів; `tools/cert.sh` отримує безкоштовний сертифікат
+Let's Encrypt **без відкриття сервера в інтернет**: центр сертифікації перевіряє запис DNS, а не сервер, а ім'я вказує на
+адресу сервера в домашній мережі.
+
+**Що потрібно:** власний домен, DNS якого обслуговує [Cloudflare](https://www.cloudflare.com/) (безкоштовного тарифу
+досить). З іншим DNS-провайдером скрипту потрібен інший DNS-плагін certbot (образ `certbot/dns-…` і його параметри в
+`tools/cert.sh` та в сервісі `certbot` у `docker-compose.yml`).
+
+1. **Запис DNS.** Cloudflare → ваш домен → DNS: запис `A`, наприклад `media` → локальна адреса сервера
+   (`192.168.1.10`), proxy status **DNS only** (сіра хмарка). Ім'я публічне, а адреса працює лише вдома.
+2. **Токен API.** Cloudflare → My Profile → API Tokens → Create Token → шаблон «Edit zone DNS»: право
+   Zone → DNS → Edit, Zone Resources → Include → Specific zone → ваш домен. Покладіть його у файл:
+   ```sh
+   mkdir -p certs/tls certs/letsencrypt
+   echo 'dns_cloudflare_api_token = <токен>' > certs/cloudflare.ini && chmod 600 certs/cloudflare.ini
+   ```
+3. **Сертифікат:**
+   ```sh
+   tools/cert.sh media.example.com
+   ```
+   Скрипт один раз запускає certbot (перевірка DNS триває близько хвилини), пише `certs/tls/https.conf` для nginx,
+   запускає `proxy` і `certbot` і перечитує nginx. Відкрийте `https://media.example.com/` (з `:<HTTPS_PORT>`, якщо
+   `HTTPS_PORT` у `.env` не 443, наприклад бо порт на хості зайнятий).
+
+**Поновлення** автоматичне: сертифікат діє 90 днів; сервіс `certbot` кожні 12 годин запускає `certbot renew`
+(поновлює за 30 днів до кінця), а nginx сам перечитує його кожні 12 годин. Обліковий запис реєструється без пошти,
+тож Let's Encrypt не надсилає попереджень про закінчення; перевірити можна командою
+`docker compose exec certbot certbot certificates` (показує дату закінчення).
+
+**Підводні камені:**
+- **`docker compose up` до кроку 2.** Сервіс `certbot` монтує `certs/cloudflare.ini`, тож коли файлу ще немає, Docker
+  створює порожню *теку* з цією назвою, а `certs/tls` / `certs/letsencrypt` — від root. `tools/cert.sh` це помічає й
+  підказує виправлення (`sudo rmdir certs/cloudflare.ini`, `sudo chown -R "$(id -u):$(id -g)" certs/tls`);
+  [швидкий старт](#швидкий-старт) створює теки заздалегідь.
+- **Ім'я не знаходиться вдома.** Деякі роутери й DNS-фільтри (dnsmasq/OpenWrt «rebind protection», FRITZ!Box,
+  Pi-hole, AdGuard) відкидають публічні імена, що вказують на приватну адресу. Додайте ім'я (або домен) у їхні
+  винятки або локальний запис DNS `media.example.com → 192.168.1.10`. Перевірка: `nslookup media.example.com`.
+- **Проксі Cloudflare (помаранчева хмарка)** має лишатися вимкненим: Cloudflare не дістанеться до локальної адреси.
+- `certs/` не в git (там токен і ключі); переносьте його разом із сервером.
 
 ## Додатки для Android і комп'ютерів
 
@@ -402,11 +445,8 @@ docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -
 - `tools/fetch-android-apk.sh`, `tools/fetch-desktop-app.sh`, `tools/apps-index.py` — кладуть найновіші збірки додатків
   в `apps-data/` і складають їхній список для стартової сторінки ([Додатки](#додатки-для-android-і-компютерів)).
 - `tools/md2pdf.py` — Markdown → PDF через Chromium з образу панелі (на сервері нічого не потрібно встановлювати).
-- `tools/cert.sh ІМʼЯ` — https зі справжнім сертифікатом без відкриття сервера в інтернет: сертифікат Let's Encrypt з
-  перевіркою через DNS Cloudflare. Потрібні `certs/cloudflare.ini` (`dns_cloudflare_api_token = …`, токен із правом
-  Zone → DNS → Edit; `chmod 600`) і DNS-запис `ІМʼЯ` → локальна адреса сервера (A, без проксі). Скрипт пише
-  `certs/tls/https.conf` для nginx (порт 443); сервіс `certbot` поновлює сертифікат, nginx перечитує його кожні 12 год.
-  `certs/` не в git. Звичайний `http://…:8080` лишається для старих пристроїв (iPad на iOS 8).
+- `tools/cert.sh ІМʼЯ` — https із сертифікатом Let's Encrypt через перевірку DNS Cloudflare, без відкриття сервера
+  в інтернет; покроково в [HTTPS (необов'язково)](#https-необовязково).
 
 ## Технології
 

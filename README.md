@@ -175,7 +175,7 @@ The books in the screenshots are public-domain editions from [Project Gutenberg]
 git clone https://github.com/set-st/lamplit.git
 cd lamplit
 cp .env.example .env          # set HA_URL (only needed for the panel)
-mkdir -p books
+mkdir -p books certs/tls certs/letsencrypt   # certs/: only for https, see below
 docker compose up -d --build
 ```
 
@@ -194,6 +194,49 @@ docker compose up -d --build proxy reader fb2-converter
 ```
 
 Afterwards `./manage` shows what runs and restarts, rebuilds or deploys updates ([Control panel](#control-panel)).
+
+## HTTPS (optional)
+
+Everything works over plain `http://<server>:8080`, and old devices (an iPad on iOS 8) keep using it. https with a real
+certificate is useful for current browsers and phones; `tools/cert.sh` gets a free Let's Encrypt certificate **without
+opening the server to the internet**: the certificate authority checks a DNS record, not the server, and the name points
+to the server's address in the home network.
+
+**What you need:** a domain of your own whose DNS is hosted by [Cloudflare](https://www.cloudflare.com/) (the free plan
+is enough). With another DNS provider the script needs a different certbot DNS plugin (`certbot/dns-…` image and its
+options in `tools/cert.sh` and in the `certbot` service of `docker-compose.yml`).
+
+1. **A DNS record.** In Cloudflare → your domain → DNS: an `A` record, e.g. `media` → the server's LAN address
+   (`192.168.1.10`), proxy status **DNS only** (grey cloud). The name is public, the address only works at home.
+2. **An API token.** Cloudflare → My Profile → API Tokens → Create Token → template "Edit zone DNS": permission
+   Zone → DNS → Edit, Zone Resources → Include → Specific zone → your domain. Put it into a file:
+   ```sh
+   mkdir -p certs/tls certs/letsencrypt
+   echo 'dns_cloudflare_api_token = <token>' > certs/cloudflare.ini && chmod 600 certs/cloudflare.ini
+   ```
+3. **The certificate:**
+   ```sh
+   tools/cert.sh media.example.com
+   ```
+   It runs certbot once (the DNS check takes about a minute), writes `certs/tls/https.conf` for nginx, starts `proxy`
+   and `certbot` and reloads nginx. Open `https://media.example.com/` (with `:<HTTPS_PORT>` when `HTTPS_PORT` in `.env`
+   is not 443, e.g. because the port is taken on the host).
+
+**Renewal** is automatic: a certificate lives 90 days; the `certbot` service tries `certbot renew` every 12 hours
+(renews in the last 30 days) and nginx reloads itself every 12 hours. The account is registered without an email,
+so Let's Encrypt sends no expiry warnings; check with
+`docker compose exec certbot certbot certificates` (shows the expiry date).
+
+**Pitfalls:**
+- **`docker compose up` before step 2.** The `certbot` service mounts `certs/cloudflare.ini`, so when the file does not
+  exist yet Docker creates an empty *folder* with that name, and `certs/tls` / `certs/letsencrypt` owned by root.
+  `tools/cert.sh` detects this and prints the fix (`sudo rmdir certs/cloudflare.ini`,
+  `sudo chown -R "$(id -u):$(id -g)" certs/tls`); the [quick start](#quick-start) creates the folders first.
+- **The name does not resolve at home.** Some routers and DNS filters (dnsmasq/OpenWrt "rebind protection",
+  FRITZ!Box, Pi-hole, AdGuard) refuse public names that point to a private address. Add the name (or the domain) to
+  their exceptions, or a local DNS entry `media.example.com → 192.168.1.10`. Check with `nslookup media.example.com`.
+- **The Cloudflare proxy (orange cloud)** must stay off: Cloudflare cannot reach a LAN address.
+- `certs/` is not in git (it holds the token and the keys); copy it when you move the server.
 
 ## Apps for Android and desktops
 
@@ -398,11 +441,8 @@ use `--force-recreate` rather than `nginx -s reload`.
 - `tools/fetch-android-apk.sh`, `tools/fetch-desktop-app.sh`, `tools/apps-index.py` — put the newest app builds into
   `apps-data/` and list them for the start page ([Apps](#apps-for-android-and-desktops)).
 - `tools/md2pdf.py` — Markdown → PDF using Chromium from the panel image (nothing to install on the server).
-- `tools/cert.sh NAME` — https with a real certificate without opening the server to the internet: a Let's Encrypt
-  certificate checked through Cloudflare DNS. Needs `certs/cloudflare.ini` (`dns_cloudflare_api_token = …`, a token
-  with Zone → DNS → Edit; `chmod 600`) and a DNS record `NAME` → the server's LAN address (A, not proxied). It writes
-  `certs/tls/https.conf` for nginx (port 443); the `certbot` service renews the certificate, nginx reloads every 12 h.
-  `certs/` is not in git. The plain `http://…:8080` stays for old devices (an iPad on iOS 8).
+- `tools/cert.sh NAME` — https with a Let's Encrypt certificate through a Cloudflare DNS check, without opening the
+  server to the internet; step by step in [HTTPS (optional)](#https-optional).
 
 ## Technologies
 
