@@ -29,7 +29,8 @@ for _d in (os.path.join(SHARED, 'static'), os.path.join(HERE, 'static')):      #
     for _n in sorted(os.listdir(_d)):
         _b = open(os.path.join(_d, _n), 'rb').read()
         STATIC[_n] = (_b, gzip.compress(_b, 9), hashlib.sha1(_b).hexdigest()[:10])
-ICON = open(os.path.join(HERE, 'icon.png'), 'rb').read()
+ICON = open(os.path.join(HERE, 'icon.png'), 'rb').read()          # the home-screen icon (a dark square, iOS rounds it)
+FAVICON = open(os.path.join(HERE, 'favicon.png'), 'rb').read()    # the tab's icon (transparent corners)
 
 
 def static(n):
@@ -907,6 +908,8 @@ class H(BaseHTTPRequestHandler):
             raise R(200, b, ct, {'Cache-Control': 'max-age=31536000'})
         if p == 'icon.png':
             raise R(200, ICON, 'image/png', {'Cache-Control': 'max-age=86400'})
+        if p == 'favicon.png':
+            raise R(200, FAVICON, 'image/png', {'Cache-Control': 'max-age=86400'})
         if p == 'api/ping':
             self.jsn({'app': 'music-library'})
         self.html(None)

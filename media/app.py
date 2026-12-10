@@ -27,7 +27,7 @@ MIME = {'.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/mp4', '.webm': 
 
 # ================================================================ HTTP
 STATIC = {}
-for _n, _p in (('icon.png', os.path.join(HERE, 'icon.png')), ('hls.min.js', os.environ.get('HLSJS', '/vendor/hls.min.js'))):
+for _n, _p in (('icon.png', os.path.join(HERE, 'icon.png')), ('favicon.png', os.path.join(HERE, 'favicon.png')), ('hls.min.js', os.environ.get('HLSJS', '/vendor/hls.min.js'))):
     try:
         STATIC[_n] = open(_p, 'rb').read()
     except OSError:
@@ -259,8 +259,8 @@ class H(BaseHTTPRequestHandler):
             if 'gzip' in (self.headers.get('Accept-Encoding') or ''):
                 b, hd['Content-Encoding'] = gz, 'gzip'
             raise R(200, b, web.CTYPE.get(os.path.splitext(m.group(1))[1], 'application/octet-stream'), hd)
-        if p == 'icon.png' and 'icon.png' in STATIC:
-            raise R(200, STATIC['icon.png'], 'image/png', {'Cache-Control': 'max-age=604800'})
+        if p in ('icon.png', 'favicon.png') and p in STATIC:      # home screen (dark square) / tab (transparent corners)
+            raise R(200, STATIC[p], 'image/png', {'Cache-Control': 'max-age=604800'})
         raise R(404, 'not found')
 
     def hls(self, m):
