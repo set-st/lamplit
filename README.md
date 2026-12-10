@@ -28,6 +28,8 @@ offers the apps for download.
   and Apple silicon), with install hints for the unsigned Windows and macOS builds;
 - the grid button in the header of every section opens a menu of Movies, Music, Books and Tube (a section that does not
   run is greyed out) with "All sections and apps" → the start page; inside the apps it is hidden (they have their own tabs).
+- a thin red loading bar along the top edge in every section (as on YouTube, `nginx/home/progress.js`): while a page
+  loads and while an action of the user waits for the server; background updates on timers don't show it.
 
 **Library** (`/books/`) ([how it works](docs/books.md))
 - the same header as Movies, Music and Tube (search, Settings, profile); profiles ("Who is reading?") with their own

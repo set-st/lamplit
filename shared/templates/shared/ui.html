@@ -33,7 +33,7 @@
 {%- if caller %}{{ caller() }}{% endif %}
 {#- the other sections of the server (a menu: /start/switch.js of nginx/home/; without scripts the start page);
     none inside the Lamplit apps, which have their own tabs #}
-<a id="apps" href="/start/" title="Lamplit">{{ APPS|safe }}</a><script>if(window.MediaApp)document.getElementById('apps').style.display='none'</script><script src="/start/switch.js" defer></script>
+<a id="apps" href="/start/" title="Lamplit">{{ APPS|safe }}</a><script>if(window.MediaApp)document.getElementById('apps').style.display='none'</script><script src="/start/switch.js" defer></script><script src="/start/progress.js" defer></script>
 {% if me %}<a id="who" href="{{ P }}who"{% if who_title %} title="{{ who_title }}"{% endif %}>{{ avatar(me) }}</a>{% endif %}
 </div>
 {%- endmacro %}
