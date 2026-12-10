@@ -96,7 +96,7 @@ EPUB) і **Tube** (клієнт YouTube). Вони працюють у **буд�
 - сезонне й святкове оформлення поля пошуку, святкові полиці на головній;
 - [застосунок для Android](docs/android.uk.md) для Android TV / Google TV (пульт) і телефонів: повноекранний WebView
   тих самих сторінок, підписаний і зібраний на GitHub Actions, оновлюється із сервера сам; вкладки внизу відкривають
-  Фільми, Музику, Книги й Tube (кожну можна вимкнути). Налаштування пропонують APK, а «Усі додатки» ведуть на стартову сторінку.
+  Фільми, Музику, Книги й Tube (ті, що запущені на сервері; кожну можна вимкнути). Налаштування пропонують APK, а «Усі додатки» ведуть на стартову сторінку.
 
 **Музика** (`/music/`): ваша папка з музикою на кшталт Google Play Music, грає в браузері або на пристроях у мережі: Google Cast, AirPlay, плеєри Squeezebox, Bluetooth-колонки ([як це працює](docs/music.uk.md))
 - головна з «Мікс для мене», нещодавно слуханим і доданим, вашими виконавцями; виконавці, альбоми, пісні, жанри, пошук;
@@ -203,8 +203,8 @@ tools/fetch-desktop-app.sh     # desktop-linux, -windows, -macos → apps-data/d
 
 Обидва наприкінці запускають `tools/apps-index.py`, який пише `apps-data/apps.json`: додатки з версіями, файлами й
 розмірами. nginx віддає файли як `/apps/…`, а список — як `/api/ping` (без жодного додатка просто `{"app":"lamplit"}`);
-його читає стартова сторінка, а десктопний додаток через нього перевіряє адресу сервера й шукає оновлення. Додаток для
-Android бере свій APK ще й з `/movies/app.apk` (Фільми віддають `apps-data/android/lamplit.apk`). `./manage` → `p`
+його читає стартова сторінка, а обидва додатки через нього перевіряють адресу сервера й шукають оновлення. Для
+старіших версій додатка для Android Фільми віддають APK ще й як `/movies/app.apk` (`apps-data/android/lamplit.apk`). `./manage` → `p`
 запускає скрипт для Android. Докладно: [додаток для Android](docs/android.uk.md), [десктопний додаток](docs/desktop.uk.md).
 
 ## Додавання книг
@@ -399,7 +399,7 @@ docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -
 | Зовнішні дані | TMDB API (описи фільмів), DeepL API Free / Google Translate (переклади), YouTube через yt-dlp |
 | Доставка | Docker Compose, nginx 1.27 як єдина точка входу, сертифікати Let's Encrypt (certbot через DNS Cloudflare) |
 | Панель сервера | [`./manage`](#панель-керування): Rust + [Ratatui](https://ratatui.rs/), один статичний (musl) бінарний файл, зібраний GitHub Actions; за ним `tools/manage.sh` на bash |
-| Android | [Застосунок Фільми](docs/android.uk.md): Kotlin + WebView для Android TV / Google TV і телефонів, minSdk 21, збирання й підпис на GitHub Actions |
+| Android | [Lamplit для Android](docs/android.uk.md): Kotlin + WebView для Android TV / Google TV і телефонів, minSdk 21, збирання й підпис на GitHub Actions |
 | Комп'ютер | [Lamplit для Linux, Windows і macOS](docs/desktop.uk.md): Electron + electron-builder (AppImage, deb, rpm, pacman, NSIS, dmg), збирання на GitHub Actions |
 
 ## Безпека

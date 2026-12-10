@@ -405,7 +405,7 @@ The watch page has "Open in a player", "VLC", "Link" and "Download". All of them
 
 | Device | "Open in a player" |
 |---|---|
-| Android | `intent://…#Intent;scheme=http;type=video/*` — Android offers every installed video player (the Movies app always asks, even if a default player was chosen) |
+| Android | `intent://…#Intent;scheme=http;type=video/*` — Android offers every installed video player (the Lamplit app always asks, even if a default player was chosen) |
 | iPhone / iPad | `vlc-x-callback://x-callback-url/stream?url=…` — VLC for iOS |
 | Computer | downloads `<title>.m3u` with the link; the system opens it in the default player (VLC, mpv, IINA, PotPlayer…) |
 
@@ -559,15 +559,15 @@ Without Intel graphics remove the `devices:` lines of the `media` service; it th
 
 ## Android app
 
-`android/` holds a small app for Android TV / Google TV and phones ([details](android.md)). It opens this service's
-page in a full-screen WebView, so every feature here is there too and the app needs no update when the service
+`android/` holds Lamplit, a small app for Android TV / Google TV and phones ([details](android.md)). It opens this
+service's page (its first tab) in a full-screen WebView, so every feature here is there too and the app needs no update when the service
 changes. On a TV the page switches to TV mode: bigger controls, a focus frame moved by the remote, Back and Menu keys,
 playback in the built-in player or a chosen external one (with the resume position). The app checks the server
 address before saving it and shows a "Cannot open" screen instead of a black one. GitHub Actions builds a signed APK
 on every change; `tools/fetch-android-apk.sh` puts it on the server (`apps-data/android/lamplit.apk`), Settings offers it
 for download, and the app updates itself from there. Below it, "All apps" leads to the server's start page (`/start/`)
 with every app of the server, the desktop app for Linux, Windows and macOS too. A bar at the bottom also opens the
-server's Music, Books and Tube in their own tabs (each can be turned off).
+server's Music, Books and Tube in their own tabs (those running on the server; each can be turned off).
 
 ## Technologies
 

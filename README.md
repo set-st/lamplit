@@ -96,7 +96,7 @@ offers the apps for download.
 - a seasonal and holiday look of the search field, holiday shelves on the start page;
 - an [Android app](docs/android.md) for Android TV / Google TV (remote control) and phones: a full-screen WebView of
   the same pages, signed and built on GitHub Actions, updating itself from the server; tabs at the bottom open
-  Movies, Music, Books and Tube (each can be turned off). Settings offer the APK and, under "All apps", the start page.
+  Movies, Music, Books and Tube (those running on the server; each can be turned off). Settings offer the APK and, under "All apps", the start page.
 
 **Music** (`/music/`): your music folder in the manner of Google Play Music, played in the browser or on devices in the network: Google Cast, AirPlay, Squeezebox players, Bluetooth speakers ([how it works](docs/music.md))
 - home with "Mix for me", recently played and added, your artists; artists, albums, songs, genres, search;
@@ -201,8 +201,8 @@ tools/fetch-desktop-app.sh     # desktop-linux, -windows, -macos → apps-data/d
 
 Both end with `tools/apps-index.py`, which writes `apps-data/apps.json`: the apps with their versions, files and sizes.
 nginx serves the files as `/apps/…` and the list as `/api/ping` (without any app just `{"app":"lamplit"}`); the start
-page reads it, and the desktop app checks a server address and looks for updates with it. The Android app also finds
-its APK at `/movies/app.apk` (Movies serves `apps-data/android/lamplit.apk`). `./manage` → `p` runs the Android script.
+page reads it, and both apps check a server address and look for updates with it. For older versions of the Android
+app Movies also serves the APK at `/movies/app.apk` (`apps-data/android/lamplit.apk`). `./manage` → `p` runs the Android script.
 Details: [Android app](docs/android.md), [desktop app](docs/desktop.md).
 
 ## Adding books
@@ -396,7 +396,7 @@ use `--force-recreate` rather than `nginx -s reload`.
 | External data | TMDB API (movie descriptions), DeepL API Free / Google Translate (translations), YouTube through yt-dlp |
 | Delivery | Docker Compose, nginx 1.27 as the single entry point, Let's Encrypt certificates (certbot with Cloudflare DNS) |
 | Server panel | [`./manage`](#control-panel): Rust + [Ratatui](https://ratatui.rs/), one static (musl) binary built by GitHub Actions; `tools/manage.sh` in bash behind it |
-| Android | [Movies app](docs/android.md): Kotlin + WebView for Android TV / Google TV and phones, minSdk 21, built and signed by GitHub Actions |
+| Android | [Lamplit for Android](docs/android.md): Kotlin + WebView for Android TV / Google TV and phones, minSdk 21, built and signed by GitHub Actions |
 | Desktop | [Lamplit for Linux, Windows and macOS](docs/desktop.md): Electron + electron-builder (AppImage, deb, rpm, pacman, NSIS, dmg), built by GitHub Actions |
 
 ## Security

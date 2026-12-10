@@ -1,29 +1,39 @@
 *English | [Українська](android.uk.md)*
 
-# Movies app for Android TV / Google TV and phones
+# Lamplit for Android TV / Google TV and phones
 
-`android/` is a small app that opens the [Movies](movies.md) page of your server in a full-screen WebView. On a TV it
-is driven by the remote; on a phone it is the usual touch interface. Everything you see is the same web interface
-the browsers get, so the app does not need updating when the service changes.
+`android/` is Lamplit for Android, a small app that opens the sections of your server ([Movies](movies.md),
+[Music](music.md), Books, [Tube](tube.md)) in full-screen WebView tabs. On a TV it is driven by the remote; on a phone
+it is the usual touch interface. Everything you see is the same web interface the browsers get, so the app does not
+need updating when the services change.
+
+Earlier versions were called "Movies" and opened the Movies page. The package (`io.github.setst.movies`) and the
+signing key are the same, so Lamplit installs over it as an update and keeps its address. The launcher shows a lamp
+icon (an adaptive icon on Android 8+: the lamp over a dark background, cut to the launcher's own shape) and the TV
+launcher a Lamplit banner.
 
 ## Install
 
 1. The server's start page (`http://<server>:8080/`, "Android and Android TV" → "Download the APK"), Movies →
    Settings → "App for Android and Android TV" → "Download the APK", or open `http://<server>:8080/apps/android/lamplit.apk`
-   on the device (`http://<server>:8080/movies/app.apk` is the same file; the app updates itself from it). On Google TV
+   on the device (`http://<server>:8080/movies/app.apk` is the same file, for older versions of the app). On Google TV
    use the Downloader app (or any file manager) and allow it to install apps.
-2. On the first start enter the address of the Movies page, for example `http://192.168.1.10:8080/movies/`.
+2. On the first start enter the address of the server (its root, the start page), for example
+   `http://192.168.1.10:8080/`.
 
 Later the address is changed on the app's own **Settings** screen: the gear of the bottom bar, the Menu key of the
 remote, the page's Settings ("Server address in the app", shown only inside the app), the "Cannot open" screen, or
 Back on the first page ("Leave the app?" → "Settings"; a TV remote may have no Menu key).
 
 The Settings screen (native, Material 3) has: **Server** (the address, checked before saving), **Tabs at the bottom**
-(Movies, Books, Tube on or off, captions under the buttons), **Screen** ("Keep the screen on" while the app is open, on by default) and **App**
+(Movies, Music, Books, Tube on or off, captions under the buttons), **Screen** ("Keep the screen on" while the app is open, on by default) and **App**
 (the installed version, the version the server offers, and "Update to …" / "Install again").
 
-Saving checks the address (`api/ping` of the service): a missing `movies/` is added, `https://` on a plain-http server
-becomes `http://`; anything else is explained and a second press ("Save anyway") keeps it. A page that cannot open
+Saving checks the address: the server's `/api/ping` must answer `{"app":"lamplit",…}` (a server set up before the
+start page is recognised by its Movies, `movies/api/ping`). A section's address (`…/movies/`, `…/books/` etc.) is cut
+to the server, and `https://` on a plain-http server becomes `http://`; anything else is explained ("not a Lamplit
+server", no answer, an https error) and a second press ("Save anyway") keeps it. An address kept by an older version (the
+Movies page, `…/movies/`) becomes the server's root by itself. A page that cannot open
 shows the "Cannot open" screen instead of staying black: no answer, an https/certificate error, an HTTP error, or
 nothing loaded in 30 seconds.
 
@@ -33,9 +43,11 @@ installs over the old one and keeps the address.
 **Updating from inside the app.** In the app the same Settings button reads "Update the app" (or "Install again"
 when the installed version is the one on the server; both versions are shown). It downloads the APK by itself, so
 no browser or Downloader is needed, and Android shows its usual "Update this app?" dialog. The first time Android
-asks to allow installing apps from Movies. Versions installed before 1.0.3 lack this and download the APK the old
-way; install 1.0.3 once by hand. The server version comes from `apps-data/android/version`, written by
-`tools/fetch-android-apk.sh`.
+asks to allow installing apps from Lamplit. Versions installed
+before 1.0.3 lack this and download the APK the old way; install 1.0.3 once by hand. The version and the file come
+from the server's `/api/ping` (`"android": {"ver", "file"}`, the APK is `/apps/android/lamplit.apk`; written by
+`tools/fetch-android-apk.sh` and `tools/apps-index.py`); on an older server without it, from `movies/api/ping`
+(`"apk"`) and `movies/app.apk`.
 
 From 1.0.11 an update is installed only from the app's own Settings screen ("App" → "Update to …"), and only the APK
 of the configured server: the pages can no longer start an install (the Settings page's button opens that screen,
@@ -47,18 +59,23 @@ it. The changes of 1.0.11 above remove what a page could do; if the warning stay
 contested with the [Play Protect appeal form](https://support.google.com/googleplay/android-developer/contact/protectappeals)
 (package `io.github.setst.movies`), or the app can be distributed through Google Play (a closed testing track).
 
-## Tabs: Movies, Books, Tube
+## Tabs: Movies, Music, Books, Tube
 
 The app uses Material 3 (a dark theme in the services' blue). A bar at the bottom (Material navigation bar) switches
 between the services of the server: Movies, Music, Books (the library and the
 reader) and Tube. Each tab keeps its own page while another one is open; a tap on the open tab returns to its start
 page, and Back on the first page of a tab goes to the first tab before asking to leave. Music keeps playing behind the other tabs and when the app is in the
 background (while it plays, the Music tab has a dot: the Material badge); the media keys of a headset or remote control it from the Books and Tube tabs too. The tabs need no addresses of
-their own: from the Movies address (`https://host/movies/`) the app cuts `movies/` and opens `https://host/music/`, `https://host/books/` and
-`https://host/tube/`. A link of the server that leads to another service (say, from Movies to `/read/…`) opens in
+their own: from the server's address (`https://host/`) the app opens `https://host/movies/`, `https://host/music/`,
+`https://host/books/` and `https://host/tube/`. A link of the server that leads to another service (say, from Movies to `/read/…`) opens in
 that service's tab.
 
-Each tab can be turned off in Settings ("Tabs at the bottom"; at least one stays on); the gear at the end of the bar
+Only the sections that run on the server get a tab. The app tries each section's icon (as the server's start page
+does) on start, after a new address and when it comes back to the screen (at most every 30 s): a section that stopped
+loses its tab, one that started gets it; when the server does not answer, the tabs stay as they were. Settings mark
+such a section "· not running on the server" (say, "Books · not running on the server").
+
+Each tab can also be turned off in Settings ("Tabs at the bottom"; at least one stays on); the gear at the end of the bar
 opens Settings. With a single tab left the bar is hidden and a small round gear button at the bottom left opens
 Settings instead. The captions under the bar's buttons can be turned off ("Captions under the buttons"), and two
 sliders set the padding above and below the buttons (0–32 dp, 8 by default; the bar itself is compact: Material's
@@ -103,7 +120,7 @@ GitHub Actions (`.github/workflows/android.yml`) builds a signed APK on every ch
 → "Android app" → "Run workflow") and keeps it as the `movies-app` artifact for 90 days. On the server,
 `tools/fetch-android-apk.sh` (needs the GitHub CLI) downloads the newest one to `apps-data/android/lamplit.apk` (and its
 version to `apps-data/android/version`) and refreshes `apps-data/apps.json`. From there the start page offers it
-(`/apps/android/lamplit.apk`) and the Movies service too (`/movies/app.apk`, which the app's own update uses; a server
+(`/apps/android/lamplit.apk`) and the Movies service too (`/movies/app.apk`, which the app's updates used before Lamplit and still use when the server's `/api/ping` offers no APK; a server
 set up before `apps-data/` keeps the file in `media-data/app/movies-app.apk`, still read when `apps-data/` has none).
 
 Signing uses the repository secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
@@ -111,5 +128,6 @@ Signing uses the repository secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PA
 replace it). Keep a backup of `android-signing/`: losing the key means uninstalling the app before the next update.
 
 The app itself: Kotlin, no libraries, Android 5.0+ (`minSdk 21`), `android.software.leanback` and the touch screen
-optional, a 320×180 banner for the TV launcher, cleartext HTTP allowed for the home network. `MainActivity` (the
-WebView, keys, links, full-screen video, the error screen) and `SettingsActivity` (the address).
+optional, the lamp icon (adaptive on Android 8+, `mipmap-anydpi-v26`) and a 320×180 banner
+for the TV launcher, cleartext HTTP allowed for the home network. `MainActivity` (the
+WebView, keys, links, full-screen video, the error screen) and `SettingsActivity` (the address, the tabs, the updates). The package keeps the old name, `io.github.setst.movies`.
