@@ -1,6 +1,7 @@
 #!/bin/sh
-# Downloads the newest Android app built by GitHub Actions (.github/workflows/android.yml) into media-data/app/,
-# where the Movies service offers it: Settings -> "App for Android", http://<server>:8080/movies/app.apk.
+# Downloads the newest Android app built by GitHub Actions (.github/workflows/android.yml) into apps-data/android/,
+# where the server offers it: the start page (http://<server>:8080/, nginx/home/), /apps/android/lamplit.apk, and
+# Movies -> Settings (http://<server>:8080/movies/app.apk, for older builds of the app).
 # Needs the GitHub CLI (gh) logged in to this repository.
 set -e
 cd "$(dirname "$0")/.."
@@ -11,8 +12,9 @@ id=${run% *}; num=${run#* }
 [ -n "$id" ] || { echo "no successful build yet"; exit 1; }
 tmp=$(mktemp -d)
 gh run download "$id" -n movies-app -D "$tmp"
-mkdir -p media-data/app
-mv "$tmp/movies-app.apk" media-data/app/movies-app.apk
-echo "1.0.$num" > media-data/app/movies-app.version     # = versionName of that build (android.yml), shown in Settings
+mkdir -p apps-data/android
+mv "$tmp/movies-app.apk" apps-data/android/lamplit.apk
+echo "1.0.$num" > apps-data/android/version     # = versionName of that build (android.yml), shown in the apps' settings
 rmdir "$tmp"
-echo "media-data/app/movies-app.apk 1.0.$num from build $id"
+python3 tools/apps-index.py >/dev/null
+echo "apps-data/android/lamplit.apk 1.0.$num from build $id"

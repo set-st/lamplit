@@ -1,0 +1,42 @@
+# Builds the desktop app (desktop/, Electron) for Linux: AppImage, deb, rpm and an Arch package, on every change of the
+# app, or by hand ("Run workflow"). The version is 1.0.<run number>. tools/fetch-desktop-app.sh puts the files into
+# media-data/app/desktop/, where the server offers them (its start page, and the app's own updates).
+name: Desktop app
+
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Tools for the rpm and Arch packages
+        run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools
+
+      - name: Build
+        working-directory: desktop
+        run: |
+          npm ci --no-audit --no-fund
+          npx electron-builder --linux --publish never -c.extraMetadata.version=1.0.${{ github.run_number }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/*.rpm
+            desktop/dist/*.pkg.tar.*
+          retention-days: 90
+          compression-level: 0

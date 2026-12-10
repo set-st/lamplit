@@ -1,0 +1,20 @@
+#!/bin/sh
+# Downloads the newest desktop app built by GitHub Actions (.github/workflows/desktop.yml) into apps-data/desktop/,
+# where the server offers it (nginx /apps/): the start page (http://<server>:8080/) and the app's own updates.
+# Needs the GitHub CLI (gh) logged in to this repository.
+set -e
+cd "$(dirname "$0")/.."
+run=$(gh run list --workflow desktop.yml --limit 20 --json databaseId,number,conclusion \
+  -q '[.[] | select(.conclusion == "success")][0] | "\(.databaseId) \(.number)"')
+id=${run% *}; num=${run#* }
+[ -n "$id" ] || { echo "no successful build yet"; exit 1; }
+tmp=$(mktemp -d)
+gh run download "$id" -n desktop-linux -D "$tmp"
+mkdir -p apps-data/desktop
+# only the new build stays (the app finds its file by its kind: AppImage, deb, rpm, pacman)
+find apps-data/desktop -maxdepth 1 -type f -delete
+mv "$tmp"/* apps-data/desktop/
+echo "1.0.$num" > apps-data/desktop/version     # = the version of that build (desktop.yml)
+rmdir "$tmp"
+python3 tools/apps-index.py >/dev/null
+ls -la apps-data/desktop

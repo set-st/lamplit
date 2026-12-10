@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- The rail on the left: the tabs (Material icons, as in the Android app's bottom bar), the dot on Music while it plays,
+     and the gear of the settings at the bottom. Big targets: the app is also used on tablets. -->
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<link rel="stylesheet" href="ui.css">
+<style>
+body { display: flex; flex-direction: column; align-items: stretch; padding: 8px 0; border-right: 1px solid #222; overflow: hidden; }
+.it { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0 10px; color: #aaa;
+  cursor: pointer; font-size: 12px; text-align: center; }
+.it i { display: flex; align-items: center; justify-content: center; width: 52px; height: 32px; border-radius: 16px; transition: background .15s; }
+.it svg { width: 24px; height: 24px; fill: currentColor; }
+.it:hover i { background: #222; }
+.it.on { color: #f1f1f1; }
+.it.on i { background: #00695c; }
+.it b { font-weight: 500; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.nolabels .it b { display: none; }
+body.nolabels .it { padding: 10px 0; }
+.it .dot { position: absolute; top: 8px; left: 50%; margin-left: 12px; width: 8px; height: 8px; border-radius: 4px; background: #ff6d00; display: none; }
+.it.playing .dot { display: block; }
+.sp { flex: 1; }
+</style></head>
+<body>
+<div id="tabs"></div>
+<div class="sp"></div>
+<div class="it" id="settings"><i><svg viewBox="0 0 24 24"><path id="gear"/></svg></i><b></b></div>
+<script src="rail.js"></script>
+</body></html>

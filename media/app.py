@@ -191,8 +191,8 @@ class H(BaseHTTPRequestHandler):
         if p == 'api/trs':
             ids, html_ = trs_block(s)
             raise R(200, json.dumps({'ids': ','.join(ids), 'html': html_}), 'application/json')
-        if p == 'api/ping':           # the Android app checks a server address with this
-            # with the version of the Android app the server offers (its settings screen shows "Update to …")
+        if p == 'api/ping':           # older builds of the Android app check a server address with this
+            # with the version of the Android app the server offers (their settings screen shows "Update to …")
             try:
                 apk = open(APK_VER).read().strip() if os.path.exists(APK) else ''
             except OSError:

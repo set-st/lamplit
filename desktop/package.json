@@ -1,0 +1,73 @@
+{
+  "name": "lamplit",
+  "productName": "Lamplit",
+  "version": "1.0.0",
+  "description": "Lamplit: the movies, music, books and videos of your home server in one window",
+  "main": "src/main.js",
+  "author": "set-st",
+  "license": "MIT",
+  "homepage": "https://github.com/set-st/light-book-reader",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.setst.lamplit",
+    "productName": "Lamplit",
+    "executableName": "lamplit",
+    "artifactName": "lamplit-${version}.${ext}",
+    "files": [
+      "src/**",
+      "package.json"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm",
+        "pacman"
+      ],
+      "category": "AudioVideo",
+      "icon": "build/icon.png",
+      "synopsis": "Movies, music, books and videos of your home server",
+      "maintainer": "set-st",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "lamplit",
+          "Name": "Lamplit",
+          "Comment": "Movies, music, books and videos of your home server"
+        }
+      },
+      "syncDesktopName": true
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnss3",
+        "libxss1",
+        "libasound2 | libasound2t64"
+      ],
+      "artifactName": "lamplit_${version}_amd64.deb"
+    },
+    "pacman": {
+      "depends": [
+        "gtk3",
+        "nss",
+        "alsa-lib"
+      ],
+      "artifactName": "lamplit-${version}-x86_64.pkg.tar.xz"
+    },
+    "rpm": {
+      "artifactName": "lamplit-${version}.x86_64.rpm"
+    }
+  },
+  "desktopName": "lamplit.desktop"
+}

@@ -1,0 +1,15 @@
+/* The app's own screens: the dark theme of the server's pages (shared/base.css: #0f0f0f, Roboto/Arial, red buttons). */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0f0f0f; color: #f1f1f1; font: 15px/1.4 -apple-system, "Helvetica Neue", Roboto, "Noto Sans", Arial, sans-serif;
+  -webkit-user-select: none; user-select: none; }
+a { color: #3ea6ff; }
+.btn { display: inline-block; border: 0; border-radius: 18px; padding: 8px 14px; font: inherit; font-size: 14px; color: #f1f1f1;
+  background: #272727; cursor: pointer; text-decoration: none; }
+.btn:hover { background: #3f3f3f; }
+.btn.red { background: #00897b; color: #fff; }
+.btn.red:hover { background: #00a08f; }
+.btn:disabled { opacity: .5; cursor: default; }
+.muted { color: #aaa; }
+input[type=text] { width: 100%; font: inherit; color: #f1f1f1; background: #121212; border: 1px solid #303030; border-radius: 8px;
+  padding: 10px 12px; -webkit-user-select: text; user-select: text; }
+input[type=text]:focus { outline: none; border-color: #3ea6ff; }

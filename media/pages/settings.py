@@ -5,8 +5,10 @@ from texts import T
 from ui import P, human_size, ago, my_bday, db, REQ, page_t, FAN, FAN_DEG, PREFS, like_prefix
 
 
-APK = os.path.join(lib.DATA, 'app', 'movies-app.apk')   # the Android app, put there by tools/fetch-android-apk.sh
-APK_VER = os.path.join(lib.DATA, 'app', 'movies-app.version')   # its versionName, written by the same script
+# the Android app and its versionName, put there by tools/fetch-android-apk.sh (apps-data/, also served by nginx at
+# /apps/, see nginx/home/); older setups kept it in media-data/app/
+APK = '/apps/android/lamplit.apk' if os.path.exists('/apps/android/lamplit.apk') else os.path.join(lib.DATA, 'app', 'movies-app.apk')
+APK_VER = os.path.join(os.path.dirname(APK), 'version' if APK.startswith('/apps/') else 'movies-app.version')
 TAIL_DAYS = int(os.environ.get('MEDIA_TAIL_DAYS', '30'))
 
 

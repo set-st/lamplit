@@ -29,8 +29,9 @@ if(window.MediaApp&&window.MediaApp.installApk){var aks=$('apkset'),akd=$('apkdl
  akd.onclick=function(e){e.preventDefault();if(akd.getAttribute('data-busy'))return;akd.setAttribute('data-busy','1');
   var t=akd.innerHTML;akd.innerHTML=aks.getAttribute('data-wait');window.MediaApp.installApk(akd.href);
   setTimeout(function(){akd.removeAttribute('data-busy');akd.innerHTML=t},8000)}}}
-/* app builds from 1.0.11 install updates only from their own Settings screen (a web page cannot start an install) */
-else if(window.MediaApp){var akd2=$('apkdl');if(akd2)akd2.onclick=function(e){e.preventDefault();window.MediaApp.openSettings()}}
+/* app builds from 1.0.11 install updates only from their own Settings screen (a web page cannot start an install);
+   the desktop app (MediaApp.desktop) just downloads the APK */
+else if(window.MediaApp&&!window.MediaApp.desktop){var akd2=$('apkdl');if(akd2)akd2.onclick=function(e){e.preventDefault();window.MediaApp.openSettings()}}
 /* Back of the remote (the app calls tvBack; Escape in a browser): close a window or panel first; true = done here */
 var backs=[];window.M$.onBack=function(f){backs.unshift(f)};
 window.tvBack=function(){if(window.M$.tvEditOff&&window.M$.tvEditOff())return true;

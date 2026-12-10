@@ -40,6 +40,8 @@ services:
       - ./nginx/touch.js:/etc/nginx/touch.js:ro
       - ./nginx/apple-touch-icon.png:/etc/nginx/apple-touch-icon.png:ro
       - ./nginx/retry.html:/etc/nginx/static/__retry.html:ro
+      - ./nginx/home:/srv/home:ro              # the start page ("/" without the wall panel, /start/)
+      - ./apps-data:/srv/apps:ro               # the apps to download (/apps/) and their versions (/api/ping)
       - ./books:/srv/books:ro
       - ./export:/srv/export:ro
       - ./music-data/out:/run/music-out        # music-out's unix socket
@@ -204,6 +206,7 @@ services:
       - /etc/localtime:/etc/localtime:ro   # the server's time zone: holiday looks change at local midnight
       - ./tube/vendor:/vendor:ro       # hls.js (shared with tube)
       - ./media-data:/data
+      - ./apps-data:/apps:ro           # the Android app, still offered at /movies/app.apk for its older builds
       # the host folder in which source and cache folders are picked in Settings (/host inside the container);
       # rslave: network shares mounted later appear too. The app only reads sources; it writes only to the cache folder.
       - ${MEDIA_HOST_DIR:-/media}:/host:rslave

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<!-- The start page of the server ("/" without the wall panel, and /start/), served by nginx as a static file, so it
+     works whichever services run: the four sections (greyed out when one is not running: home.js tries its icon)
+     and the apps to download (Lamplit for Android and desktops: /api/ping = apps-data/apps.json, tools/apps-index.py).
+     The words are in home.js (Ukrainian, English, Russian, by the browser's language). ES5 and inline blocks: it
+     opens on old iPads too. -->
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/start/lamplit.png"><link rel="apple-touch-icon" href="/start/lamplit.png">
+<title>Lamplit</title>
+<style>
+body{margin:0;background:#0f0f0f;color:#f1f1f1;font-family:-apple-system,"Helvetica Neue",Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%}
+a{color:#3ea6ff}
+.wrap{max-width:1040px;margin:0 auto;padding:0 16px 40px;line-height:1.4}
+.top{padding:28px 0 6px}
+.top img{width:48px;height:48px;vertical-align:middle;margin-right:12px}
+.top h1{display:inline-block;vertical-align:middle;margin:0;font-size:28px;font-weight:700}
+.sub{color:#aaa;margin:8px 0 22px;font-size:15px}
+.svcs{margin:0 -6px;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap}
+.svc{width:25%;padding:6px;box-sizing:border-box;display:-webkit-flex;display:flex}
+.svc a{display:block;-webkit-flex:1;flex:1;background:#181818;border-radius:16px;padding:18px 16px;color:inherit;text-decoration:none;-webkit-transition:background .15s;transition:background .15s}
+.svc a:hover{background:#232323}
+.svc img{width:64px;height:64px;border-radius:15px;display:block;margin-bottom:12px}
+.svc b{display:block;font-size:18px;margin-bottom:3px}
+.svc span{color:#aaa;font-size:14px}
+.svc.off a{opacity:.4;pointer-events:none}
+h2{font-size:22px;margin:36px 0 4px}
+code{background:#222;border-radius:6px;padding:2px 6px;font-size:14px;color:#f1f1f1;word-break:break-all;line-height:1.7}
+.app{background:#181818;border-radius:16px;padding:18px;margin:12px 0 0;overflow:hidden}
+.app>img{float:left;width:56px;height:56px;border-radius:13px;margin-right:16px}
+.app .in{overflow:hidden}
+.app b{font-size:18px}
+.app .v{color:#aaa;font-size:14px;margin:2px 0 10px}
+.app p{color:#aaa;font-size:14px;margin:10px 0 0;line-height:1.5}
+.btn{display:inline-block;padding:8px 14px;border-radius:18px;background:#272727;color:#f1f1f1;font-size:14px;text-decoration:none;margin:4px 8px 4px 0}
+.btn:hover{background:#3f3f3f}
+.btn small{color:#aaa;margin-left:6px}
+.btn.dl{background:#e8890c;color:#fff}
+.btn.dl:hover{background:#f39a22}
+.btn.dl small{color:#ffe2bd}
+.app.off{opacity:.55}
+.halves{font-size:0}
+.half{display:inline-block;vertical-align:top;width:50%;box-sizing:border-box;font-size:15px}
+.half:first-child{padding-right:6px}.half:last-child{padding-left:6px}
+@media (max-width:760px){.svc{width:50%}.half{width:100%;padding:0!important}}
+@media (max-width:380px){.svc{width:100%}}
+</style></head><body><div class="wrap">
+<div class="top"><img src="/start/lamplit.png" alt=""><h1 id="title"></h1></div>
+<p class="sub" id="sub"></p>
+<div class="svcs" id="svcs"></div>
+<h2 id="apps_h"></h2><p class="sub" id="apps_sub"></p>
+<div id="apps"></div>
+</div>
+<script src="/start/home.js"></script>
+</body></html>
