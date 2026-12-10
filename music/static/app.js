@@ -41,7 +41,7 @@ function next(auto){if(!Q.list.length)return;if(REM()&&!auto){rcmd('next');retur
  if(Q.pos<Q.order.length-1)Q.pos++;else if(Q.rep==1||!auto)Q.pos=0;else{au.pause();Q.pos=0;Q.t=0;go(false);return}
  Q.t=0;go(true)}
 function prev(){if(REM()){rcmd('prev');return}if(au.currentTime>4){au.currentTime=0;return}if(Q.pos>0)Q.pos--;Q.t=0;go(true)}
-function toggle(){if(!cur())return;if(REM()){rcmd('toggle');return}var on=au.paused;if(on){var p=au.play();if(p&&p.catch)p.catch(function(){})}else au.pause();
+function toggle(){if(!cur())return;if(REM()){rcmd('toggle');return}var on=au.paused;if(on){if(cur().live&&!au.getAttribute('src'))au.src=src(cur());var p=au.play();if(p&&p.catch)p.catch(function(){})}else au.pause();
  if(OUT)rcmd(on?'resume':'pause')}
 function insertNext(t){if(!Q.list.length){playList([t],0);return}Q.list.push(t);Q.order.splice(Q.pos+1,0,Q.list.length-1);save();queueView();resend()}
 function append(t){if(!Q.list.length){playList([t],0);return}Q.list.push(t);Q.order.push(Q.list.length-1);save();queueView();resend()}
@@ -96,7 +96,7 @@ function pickSet(ids){var rem=[],loc=false,names=[];
  if(loc)names.push(T.this_dev);for(var k=0;k<outList.length;k++)if(rem.indexOf(outList[k].d)>=0)names.push(outList[k].name);
  function start(did,kind){if(OUT&&OUT.d!=did&&rem.indexOf(OUT.d)<0)rcmd('stop');
   OUT={d:did,n:names.join(' + '),k:kind,qv:null,local:loc,m:ids.slice()};RO=null;store(OK,OUT);devLine();startPoll();
-  if(loc){if(!au.getAttribute('src')&&cur()){Q.t=at;au.src=src(cur());if(pl){var p=au.play();if(p&&p.catch)p.catch(function(){})}}}
+  if(loc){if(!au.getAttribute('src')&&cur()&&(pl||!cur().live)){Q.t=at;au.src=src(cur());if(pl){var p=au.play();if(p&&p.catch)p.catch(function(){})}}}
   else{au.pause();au.removeAttribute('src');try{au.load()}catch(e){}}
   if(cur()){Q.t=at;rsend(pl,at)}playing()}
  if(rem.length==1){var kd='';for(var m=0;m<outList.length;m++)if(outList[m].d==rem[0])kd=outList[m].kind;start(rem[0],kd);return}
@@ -184,7 +184,9 @@ function isOn(){return REM()?!!(RO&&(RO.st=='play'||RO.st=='load')):!au.paused}
 function curTime(){return REM()?(RO?RO.at:0):(au.currentTime||0)}
 function playing(){var on=isOn();setCls($('pp'),'playing',on);setCls($('nppp'),'playing',on);
  try{if(window.MediaApp&&window.MediaApp.playing)window.MediaApp.playing(on&&!REM())}catch(e){}}  /* the app marks its Music tab */
-au.addEventListener('play',playing);au.addEventListener('pause',function(){playing();save()});
+au.addEventListener('play',playing);au.addEventListener('pause',function(){playing();save();
+ /* a station on pause: close its stream (a live stream would keep downloading); play opens it again, at "now" */
+ setTimeout(function(){var t=cur();if(au.paused&&t&&t.live&&au.getAttribute('src')){au.removeAttribute('src');try{au.load()}catch(e){}}},0)});
 au.addEventListener('playing',function(){errs=0});
 au.addEventListener('ended',function(){if(cur()&&cur().live){go(true);return}next(true)});   /* a station that dropped: again */
 au.addEventListener('error',function(){if(!au.getAttribute('src'))return;if(++errs<4)setTimeout(function(){next(true)},800)});
@@ -447,6 +449,6 @@ if(window.navigator.standalone)document.addEventListener('click',function(e){var
 /* start: the queue of the last visit, paused where it stopped (or the device it plays on) */
 volView();
 if(REM()){show();devLine();startPoll()}
-else if(Q.list.length&&cur()){if(OUT){devLine();startPoll()}au.src=src(cur());au.preload='metadata';show()}else show();
+else if(Q.list.length&&cur()){if(OUT){devLine();startPoll()}if(!cur().live){au.src=src(cur());au.preload='metadata'}show()}else show();   /* a station: its stream opens on play only */
 playing();btInit();outsList();watchMore();
 })();
