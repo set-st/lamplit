@@ -1102,7 +1102,7 @@ def p_library(h, s, qs):
                         'rm': {'a': 'cachedel', 'p': 'v=' + urllib.parse.quote(e['id'])}})
     return page(s, T(s, 'library'), 'library/index.html', 'library', yt_secs=yt_secs, hist=cards([dict(e, type='video') for e in hist]),
                 lists=lists, mylists=cards(mylists), offline=cards(offl), saved=cards(sv), cached=cards(its),
-                cache_size=human_size(sum(e['size'] for e in cl)) if cl else '')
+                cache_size='%s — %s' % (T(s, 'nvid1' if len(cl) == 1 else 'nvid') % len(cl), human_size(sum(e['size'] for e in cl))) if cl else '')
 
 
 def activity_rows(s, its):

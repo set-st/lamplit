@@ -11,5 +11,5 @@
 <form class="set" method="post" action="{{ P }}api/newlist"><input type="text" name="name" placeholder="{{ t('name') }}"> <button class="btn">+ {{ t('newl') }}</button></form>
 {% if offline %}{{ cd.h2(t('offline_list') ~ ' (' ~ offline|length ~ ')') }}<p class="pad muted" style="padding-top:0;margin:0">{{ t('offline_help') }}</p>{{ cd.grid(offline) }}{% endif %}
 {{ cd.h2(t('saved')) }}{{ cd.grid(saved) }}
-{% if cached %}{{ cd.h2(t('cache_list') ~ ' (' ~ cached|length ~ ', ' ~ cache_size ~ ')') }}<p class="pad muted" style="padding-top:0;margin:0">{{ t('cache_help') }}</p>{{ cd.grid(cached) }}{% endif %}
+{% if cached %}{{ cd.h2(t('cache_list') ~ ' (' ~ cache_size ~ ')') }}<p class="pad muted" style="padding-top:0;margin:0">{{ t('cache_help') }}</p>{{ cd.grid(cached) }}{% endif %}
 {% endblock %}
