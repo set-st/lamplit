@@ -5,7 +5,7 @@
 {% if key == 'hist' %}
 {{ cd.h2(t('history'), '#', t('clear'), onclick="if(confirm('" ~ t('clear') ~ "?'))T$.xhr('POST',D.P+'api/histclear','x=1',function(){location.reload()});return false") }}
 {% else %}
-<div class="pad"><h1 style="font-size:22px;margin:4px 0">{{ name }}</h1><span class="muted">{{ items|length }}</span><div style="margin-top:8px">
+<div class="pad"><h1 style="font-size:22px;margin:4px 0">{{ name }}</h1><div class="muted">{{ meta }}</div><div style="margin-top:8px">
 {%- if items %}<a class="btn red" href="{{ P }}watch?v={{ items[0].id }}&amp;list=local:{{ key }}">&#9654; {{ t('playall') }}</a>{% endif %}
 {%- if own %} <a class="btn" href="#" onclick="var n=prompt('{{ t('name') }}',{{ name_json }});if(n)T$.xhr('POST',D.P+'api/renlist',T$.enc({key:'{{ key }}',name:n}),function(){location.reload()});return false">{{ t('rename') }}</a><a class="btn" href="#" onclick="if(confirm('{{ t('delete') }}?'))T$.xhr('POST',D.P+'api/dellist',T$.enc({key:'{{ key }}'}),function(){location.href=D.P+'library'});return false">{{ t('delete') }}</a>{% endif %}</div></div>
 {% endif %}

@@ -65,6 +65,8 @@ TEXT = {
     'saved': ('Збережені плейлисти', 'Saved playlists', 'Сохранённые плейлисты'),
     'myl': ('Мої плейлисти', 'My playlists', 'Мои плейлисты'),
     'newl': ('Новий плейлист', 'New playlist', 'Новый плейлист'),
+    'myl1': ('Мій плейлист', 'My playlist', 'Мой плейлист'),
+    'nvid': ('%d відео', '%d videos', '%d видео'), 'nvid1': ('%d відео', '%d video', '%d видео'),
     'addto': ('Додати до плейлиста…', 'Add to playlist…', 'Добавить в плейлист…'),
     'save': ('Зберегти', 'Save', 'Сохранить'), 'savedp': ('Збережено', 'Saved', 'Сохранено'),
     'playall': ('Відтворити все', 'Play all', 'Воспроизвести всё'),
@@ -1148,7 +1150,10 @@ def p_list(h, s, qs, key):
     for x in L['items'][::-1] if key in ('wl', 'likes') else L['items']:
         its.append(dict(x, type='video', list='local:' + key,
                         rm={'a': 'list', 'p': urllib.parse.urlencode({'key': key, 'id': x['id'], 'on': 0})}))
-    return page(s, name, 'library/list.html', 'library', key=key, name=name, name_json=json.dumps(name),
+    n = len(its)
+    meta = ' · '.join(x for x in (T(s, 'myl1') if key not in ('wl', 'likes') else '',
+                                  T(s, 'nvid1' if n == 1 else 'nvid') % n) if x)
+    return page(s, name, 'library/list.html', 'library', key=key, name=name, name_json=json.dumps(name), meta=meta,
                 own=key not in ('wl', 'likes'), items=cards(its))
 
 
