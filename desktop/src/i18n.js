@@ -27,6 +27,12 @@ const T = {
   tabs: ['Вкладки', 'Tabs', 'Вкладки'],
   not_running: ['не запущено на сервері', 'not running on the server', 'не запущено на сервере'],
   labels: ['Підписи під значками', 'Captions under the icons', 'Подписи под значками'],
+  read_full: ['Читати книги на весь екран', 'Read books in full screen', 'Читать книги во весь экран'],
+  read_full_help: ['Відкрита сторінка книги займає весь екран, без рамки вікна й панелі завдань. Вийти: F11, Esc або кнопка «Вийти» вгорі; після закриття книги вікно повертається само.',
+    'A book\'s page takes the whole screen, without the window frame and the taskbar. To leave: F11, Esc or the "Exit" button at the top; closing the book brings the window back.',
+    'Открытая страница книги занимает весь экран, без рамки окна и панели задач. Выйти: F11, Esc или кнопка «Выйти» вверху; после закрытия книги окно возвращается само.'],
+  fs_hint: ['Повноекранний режим: F11 або Esc — вийти', 'Full screen: F11 or Esc to leave', 'Полноэкранный режим: F11 или Esc — выйти'],
+  fs_exit: ['Вийти', 'Exit', 'Выйти'],
   app: ['Додаток', 'App', 'Приложение'],
   ver_installed: ['Встановлено: %s', 'Installed: %s', 'Установлено: %s'],
   ver_server: ['На сервері: %s', 'On the server: %s', 'На сервере: %s'],
@@ -57,9 +63,9 @@ const T = {
   back: ['Назад', 'Back', 'Назад'],
   forward: ['Вперед', 'Forward', 'Вперёд'],
   reload: ['Оновити', 'Reload', 'Обновить'],
-  keys: ['Клавіші: F11 — на весь екран, Ctrl+1…4 — вкладки, Alt+← — назад, Ctrl+R — оновити сторінку, Ctrl+, — налаштування.',
-    'Keys: F11 — full screen, Ctrl+1…4 — tabs, Alt+← — back, Ctrl+R — reload the page, Ctrl+, — settings.',
-    'Клавиши: F11 — на весь экран, Ctrl+1…4 — вкладки, Alt+← — назад, Ctrl+R — обновить страницу, Ctrl+, — настройки.'],
+  keys: ['Клавіші: F11 — на весь екран (Esc — вийти), Ctrl+1…4 — вкладки, Alt+← — назад, Ctrl+R — оновити сторінку, Ctrl+, — налаштування.',
+    'Keys: F11 — full screen (Esc to leave), Ctrl+1…4 — tabs, Alt+← — back, Ctrl+R — reload the page, Ctrl+, — settings.',
+    'Клавиши: F11 — на весь экран (Esc — выйти), Ctrl+1…4 — вкладки, Alt+← — назад, Ctrl+R — обновить страницу, Ctrl+, — настройки.'],
 };
 
 let lang = 1;

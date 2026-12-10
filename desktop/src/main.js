@@ -30,7 +30,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 // ------------------------------------------------------------------ settings (a JSON file in the app's data folder)
 const CFG_FILE = () => path.join(app.getPath('userData'), 'config.json');
-let cfg = { url: '', tabs: { movies: true, music: true, books: true, tube: true }, last: 'movies', labels: true, bounds: null, max: false };
+let cfg = { url: '', tabs: { movies: true, music: true, books: true, tube: true }, last: 'movies', labels: true, readFull: false, bounds: null, max: false };
 function loadCfg() {
   try { cfg = Object.assign(cfg, JSON.parse(fs.readFileSync(CFG_FILE(), 'utf8'))); } catch (e) { /* first start */ }
   if (process.env.LAMPLIT_URL && !cfg.url) cfg.url = process.env.LAMPLIT_URL;
@@ -79,6 +79,8 @@ const tabs = {};          // key -> {view, done, error, reading}
 let cur = 'movies';
 let full = false;         // full-screen video of a page
 let wasFull = false;      // the window was in full screen before the video asked for it
+let readFull = false;     // the window went full screen because a book is read (Settings: "Read books in full screen")
+let readOut = false;      // ... and the reader left it (F11, Esc, "Exit"): not again until the book is closed
 let musicPlaying = false;
 let watchdog = null;
 
@@ -97,6 +99,36 @@ function layout() {
     t.view.setBounds({ x: rw, y: 0, width: Math.max(1, w - rw), height: h });
   }
   if (panel) panel.setBounds({ x: rw, y: 0, width: Math.max(1, w - rw), height: h });
+  syncRead();
+}
+
+/** A book's page in full screen when Settings ask for it; out of it when the book, the tab or the settings take over. */
+function syncRead() {
+  const want = cfg.readFull && !readOut && !!(tabs[cur] && tabs[cur].reading) && !panelKind && !full;
+  if (want && !readFull && !win.isFullScreen()) { readFull = true; win.setFullScreen(true); }
+  else if (!want && readFull && !full) { readFull = false; if (win.isFullScreen()) win.setFullScreen(false); }
+}
+function exitFullScreen() {
+  if (full) { const t = tabs[cur]; if (t) t.view.webContents.executeJavaScript('document.fullscreenElement&&document.exitFullscreen()'); return; }
+  if (win.isFullScreen()) win.setFullScreen(false);
+}
+
+/** "F11 or Esc: leave full screen" over the page for a few seconds, with a button for a touch screen. */
+function fsHint() {
+  const t = tabs[cur];
+  if (!t || panelKind) return;
+  const s = JSON.stringify([i18n.t('fs_hint'), i18n.t('fs_exit')]);
+  t.view.webContents.executeJavaScript(`(function(w){var o=document.getElementById('lamplit-fs');if(o)o.remove();
+    var d=document.createElement('div');d.id='lamplit-fs';
+    d.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:rgba(20,20,20,.88);color:#fff;font:15px/1.3 sans-serif;padding:8px 8px 8px 16px;border-radius:22px;display:flex;align-items:center;gap:12px;box-shadow:0 4px 18px rgba(0,0,0,.4);transition:opacity .4s;white-space:nowrap';
+    var sp=document.createElement('span');sp.textContent=w[0];var b=document.createElement('button');b.textContent=w[1];
+    b.style.cssText='background:#00897b;color:#fff;border:0;border-radius:16px;padding:7px 14px;font:inherit;cursor:pointer';
+    b.onclick=function(e){e.stopPropagation();window.MediaApp&&window.MediaApp.exitFullScreen&&window.MediaApp.exitFullScreen();d.remove()};
+    d.appendChild(sp);d.appendChild(b);document.body.appendChild(d);
+    setTimeout(function(){d.style.opacity='0';setTimeout(function(){d.remove()},500)},5000)})(${s})`).catch(() => {});
+}
+function fsHintOff() {
+  for (const k of KEYS) if (tabs[k]) tabs[k].view.webContents.executeJavaScript("var o=document.getElementById('lamplit-fs');o&&o.remove()").catch(() => {});
 }
 
 function railState() {
@@ -131,7 +163,14 @@ function createWindow() {
     saveCfg();
   };
   win.on('resize', keep); win.on('move', keep);
-  win.on('enter-full-screen', layout); win.on('leave-full-screen', () => { if (full) leaveFull(); layout(); });
+  win.on('enter-full-screen', () => { if (DEBUG) console.log('full screen on'); layout(); if (!full) fsHint(); });
+  win.on('leave-full-screen', () => {
+    if (DEBUG) console.log('full screen off');
+    if (readFull) { readFull = false; readOut = true; }     // the reader left it: the book stays in a window
+    fsHintOff();
+    if (full) leaveFull();
+    layout();
+  });
   win.on('closed', () => { win = null; app.quit(); });
   layout();
   start();
@@ -154,6 +193,7 @@ function select(key, url) {
   let t = tabs[key];
   const first = !t;
   if (first) t = tabs[key] = makeTab(key);
+  if (cur !== key) readOut = false;
   cur = key;
   cfg.last = key; saveCfg();
   if (url) load(key, url);
@@ -178,7 +218,7 @@ function makeTab(key) {
   wc.on('will-redirect', (e, url) => { if (!sameServer(url)) { e.preventDefault(); shell.openExternal(url); } });
   const visited = url => {
     const r = key === 'books' && /\/read\/[0-9a-f]{12}\/\d+$/.test(new URL(url).pathname);
-    if (r !== t.reading) { t.reading = r; layout(); }
+    if (r !== t.reading) { t.reading = r; if (!r) readOut = false; layout(); }
   };
   wc.on('did-navigate', (e, url, code, status) => {
     visited(url);
@@ -321,6 +361,7 @@ function keys(wc) {
     else if (ctrl && k === ',') openSettings();
     else if (k === 'Escape' && panelKind === 'settings' && cfg.url) closePanel();
     else if (k === 'Escape' && full) { const t = tabs[cur]; if (t) t.view.webContents.executeJavaScript('document.exitFullscreen&&document.fullscreenElement&&document.exitFullscreen()'); done = false; }
+    else if (k === 'Escape' && win.isFullScreen()) { win.setFullScreen(false); done = false; }
     else if (!tabs[cur] || panel) done = false;
     else if ((i.alt && k === 'ArrowLeft') || k === 'BrowserBack') tabs[cur].view.webContents.navigationHistory.goBack();
     else if ((i.alt && k === 'ArrowRight') || k === 'BrowserForward') tabs[cur].view.webContents.navigationHistory.goForward();
@@ -365,6 +406,7 @@ function contextMenu(wc, p) {
 const fromTab = e => KEYS.find(k => tabs[k] && tabs[k].view.webContents === e.sender);
 ipcMain.on('page:openSettings', () => openSettings());
 ipcMain.on('page:playing', (e, on) => { if (fromTab(e) === 'music') { musicPlaying = !!on; railState(); } });
+ipcMain.on('page:exitFullScreen', e => { if (fromTab(e) === cur) exitFullScreen(); });
 ipcMain.on('page:version', e => { e.returnValue = app.getVersion(); });
 ipcMain.on('page:battery', e => { e.returnValue = battery(); });
 
@@ -401,7 +443,7 @@ ipcMain.on('ui:retry', () => {
 ipcMain.handle('ui:config', async () => {
   await probeAll();
   railState();
-  return { url: cfg.url, tabs: cfg.tabs, avail, labels: cfg.labels, version: app.getVersion(), first: !cfg.url };
+  return { url: cfg.url, tabs: cfg.tabs, avail, labels: cfg.labels, readFull: cfg.readFull, version: app.getVersion(), first: !cfg.url };
 });
 ipcMain.handle('ui:setTabs', (e, on) => {
   if (!KEYS.some(k => on[k])) return cfg.tabs;
@@ -410,6 +452,7 @@ ipcMain.handle('ui:setTabs', (e, on) => {
   return cfg.tabs;
 });
 ipcMain.handle('ui:setLabels', (e, on) => { cfg.labels = !!on; saveCfg(); layout(); railState(); });
+ipcMain.handle('ui:setReadFull', (e, on) => { cfg.readFull = !!on; saveCfg(); });
 
 /** Check an address and keep it: the server (a section's address is cut to it), over http when https was typed. */
 ipcMain.handle('ui:setUrl', async (e, typed, force) => {

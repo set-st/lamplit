@@ -80,6 +80,7 @@ $('f').onsubmit = e => {
 $('url').oninput = () => { if (force) { force = false; $('save').textContent = T.save; } msg(T.server_help); };
 $('close').onclick = () => UI.send('ui:close');
 $('labels').onchange = () => UI.invoke('ui:setLabels', $('labels').checked);
+$('readfull').onchange = () => UI.invoke('ui:setReadFull', $('readfull').checked);
 
 Promise.all([UI.invoke('ui:texts'), UI.invoke('ui:config')]).then(([t, c]) => {
   T = t; cfg = c;
@@ -95,6 +96,9 @@ Promise.all([UI.invoke('ui:texts'), UI.invoke('ui:config')]).then(([t, c]) => {
   $('keys').textContent = t.keys;
   $('url').value = c.url || 'http://';
   $('labels').checked = c.labels;
+  $('l_readfull').textContent = t.read_full;
+  $('readfull_help').textContent = t.read_full_help;
+  $('readfull').checked = !!c.readFull;
   if (c.first) $('close').style.display = 'none';
   msg(t.server_help);
   tabs();

@@ -11,6 +11,7 @@ const api = {
   keyboard: () => {},
   screen: () => '{}',
   version: () => ipcRenderer.sendSync('page:version'),
+  exitFullScreen: () => ipcRenderer.send('page:exitFullScreen'),
 };
 // a laptop's battery (Linux: /sys/class/power_supply); elsewhere the page asks the browser (navigator.getBattery)
 if (process.platform === 'linux') api.battery = () => ipcRenderer.sendSync('page:battery');
