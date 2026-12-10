@@ -43,7 +43,7 @@ Everything runs with one command via Docker Compose on a home Linux server.
 **Converter**: FB2 / FB2.ZIP files dropped into the library are converted to EPUB automatically.
 
 **Tube** (`/tube/`): a YouTube client for the same old browsers ([how it works](docs/tube.md))
-- search (videos, channels, playlists, sorting, suggestions), channels with tabs, playlists, related videos,
+- search (videos, channels, playlists, sorting, suggestions; a YouTube link or a bare video, channel or playlist ID opens it directly), channels with tabs, playlists, related videos,
   comments with replies, chapters and clickable timestamps, captions, live streams;
 - subscriptions with a feed of new videos, history with "continue watching", watch later, liked, your own
   playlists, saved YouTube playlists, a home page built from subscriptions and videos related to your history —

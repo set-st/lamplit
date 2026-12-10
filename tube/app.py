@@ -673,9 +673,17 @@ def p_search(h, s, qs):
     q = qs.get('q', '').strip()
     if not q:
         return redirect(P)
-    m = re.search(r'(?:youtube\.com/(?:watch\?v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{11})', q)
+    m = re.search(r'(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/|v/)|youtu\.be/)([\w-]{11})', q)
     if m:
         return redirect(P + 'watch?v=' + m.group(1))
+    # a bare code: video (11 characters, checked: it can be an ordinary word), channel or playlist
+    m = re.match(r'^(?:v=)?([\w-]{11})$', q)
+    if m and yt.video_exists(m.group(1), *hlg(s)):
+        return redirect(P + 'watch?v=' + m.group(1))
+    if re.match(r'^UC[\w-]{22}$', q):
+        return redirect(P + 'channel/' + q)
+    if re.match(r'^(?:PL|OLAK5uy_|UU|FL|LL|RD)[\w-]{10,}$', q):
+        return redirect(P + 'playlist?list=' + q)
     m = re.search(r'youtube\.com/(?:playlist\?list=|watch\?.*list=)([\w-]+)', q)
     if m:
         return redirect(P + 'playlist?list=' + m.group(1))

@@ -428,6 +428,14 @@ def resolve(url, hl='uk', gl='UA'):
     return None
 
 
+def video_exists(vid, hl='uk', gl='UA'):
+    """True if vid is the ID of a real video (a search for an 11-letter word must stay a search)."""
+    try:
+        return bool(find1(innertube('next', {'videoId': vid}, hl, gl), 'videoPrimaryInfoRenderer'))
+    except Exception:
+        return False
+
+
 def playlist(pid, cont=None, hl='uk', gl='UA'):
     if cont:
         d = innertube('browse', {'continuation': cont}, hl, gl)
