@@ -5,7 +5,7 @@
 A home media server for your own movies, music, books and videos: **Movies**, **Music**, **Books** (a library and
 EPUB reader) and **Tube** (a YouTube client). They work in **any** browser, including very old devices (tested on an
 iPad mini 1 with iOS 8.4.1 and Safari 8), and in the Lamplit apps for [Android and Android TV](docs/android.md) and
-[Linux desktops](docs/desktop.md). Plus a **Home Assistant wall panel** for the same kind of old tablet.
+[Linux, Windows and macOS desktops](docs/desktop.md). Plus a **Home Assistant wall panel** for the same kind of old tablet.
 
 Everything runs with one command via Docker Compose on a home Linux server; its start page shows the sections and
 offers the apps for download.
@@ -21,7 +21,8 @@ offers the apps for download.
 - the four sections as cards; a section that does not run on the server is greyed out ("not running on the server":
   the page tries to load its icon);
 - the apps to download, with versions and sizes: the Android app (the APK, with its address to type on a TV) and the
-  Linux desktop app (AppImage, Arch/Manjaro package, deb, rpm); Windows and macOS are "coming soon";
+  desktop app for Linux (AppImage, Arch/Manjaro package, deb, rpm), Windows (an installer) and macOS (a dmg for Intel
+  and Apple silicon), with install hints for the unsigned Windows and macOS builds;
 - the grid button in the header of every section opens a menu of Movies, Music, Books and Tube (a section that does not
   run is greyed out) with "All sections and apps" → the start page; inside the apps it is hidden (they have their own tabs).
 
@@ -104,16 +105,17 @@ offers the apps for download.
   MusicBrainz and Wikidata), lyrics from `.lrc` files or LRCLIB — no keys needed;
 - FLAC and other formats old browsers cannot play are turned into MP3 once and cached.
 
-**Desktop app** (`desktop/`): Lamplit for Linux, the sections of the server in one window ([how it works](docs/desktop.md))
+**Desktop app** (`desktop/`): Lamplit for Linux, Windows and macOS, the sections of the server in one window ([how it works](docs/desktop.md))
 - Electron; a rail of tabs on the left (Movies, Music, Books, Tube), each tab keeps its page; the rail hides while a
   book is read and during full-screen video;
 - the first start asks for the server's address (its root, `http://<server>:8080/`) and checks it; only the sections
   that run on the server get a tab, and each can be turned off;
 - AppImage (updates itself from the server), Arch/Manjaro package, deb and rpm (the app downloads the new one and shows
-  the command that installs it); built by GitHub Actions and offered on the start page, not published in the AUR or
-  other repositories;
+  the command that installs it), a Windows installer (per user, no administrator; the app runs the new one, which
+  replaces it) and a universal macOS dmg (the app opens the new one to drag into Applications); built by GitHub
+  Actions and offered on the start page, not published in the AUR, the stores or other repositories;
 - keys: F11 full screen, Ctrl+1…4 tabs, Alt+← / Alt+→ back and forward, Ctrl+R reload, Ctrl+= / Ctrl+- zoom,
-  Ctrl+, settings.
+  Ctrl+, settings (on macOS Cmd works as Ctrl).
 
 **Home Assistant panel for an old iPad**
 - `vnc-panel`: Chromium in kiosk mode on a virtual screen + a VNC server. The iPad connects with any VNC
@@ -194,7 +196,7 @@ newest builds there (both scripts need the GitHub CLI, `gh`, logged in to the re
 
 ```sh
 tools/fetch-android-apk.sh     # Android → apps-data/android/lamplit.apk and its version
-tools/fetch-desktop-app.sh     # Linux (artifact desktop-linux) → apps-data/desktop/: AppImage, pacman, deb, rpm
+tools/fetch-desktop-app.sh     # desktop-linux, -windows, -macos → apps-data/desktop/: AppImage, pacman, deb, rpm, exe, dmg
 ```
 
 Both end with `tools/apps-index.py`, which writes `apps-data/apps.json`: the apps with their versions, files and sizes.
@@ -243,7 +245,7 @@ Data (not part of the repository):
 | `tube-data/` | `profiles.json` + `users/` (profiles: subscriptions, history, lists), `cookies/` (optional YouTube sign-in per profile), `cache/` (videos, size-limited), `saved/` (videos saved on the server), `img/` (thumbnails) |
 | `media-data/` | `config.json` (sources, cache folder), `media.db` (files, folders), `thumbs/` (preview frames), `cache/` (transcoded segments), `subs/`, `profiles.json` + `users/` (positions) |
 | `music-data/` | `config.json` (library folder), `music.db`, `art/` (covers, photos), `cache/` (MP3 for old browsers), `bluetooth/` (pairings), `out/` (socket of `music-out`) |
-| `apps-data/` | the apps the server offers: `android/lamplit.apk` + `version`, `desktop/` (Linux builds + `version`), `apps.json` (`/api/ping`) |
+| `apps-data/` | the apps the server offers: `android/lamplit.apk` + `version`, `desktop/` (Linux, Windows and macOS builds + `version`), `apps.json` (`/api/ping`) |
 | `data/` | browser profile of Browservice |
 
 ## Configuration
@@ -395,7 +397,7 @@ use `--force-recreate` rather than `nginx -s reload`.
 | Delivery | Docker Compose, nginx 1.27 as the single entry point, Let's Encrypt certificates (certbot with Cloudflare DNS) |
 | Server panel | [`./manage`](#control-panel): Rust + [Ratatui](https://ratatui.rs/), one static (musl) binary built by GitHub Actions; `tools/manage.sh` in bash behind it |
 | Android | [Movies app](docs/android.md): Kotlin + WebView for Android TV / Google TV and phones, minSdk 21, built and signed by GitHub Actions |
-| Desktop | [Lamplit for Linux](docs/desktop.md): Electron + electron-builder (AppImage, deb, rpm, pacman), built by GitHub Actions |
+| Desktop | [Lamplit for Linux, Windows and macOS](docs/desktop.md): Electron + electron-builder (AppImage, deb, rpm, pacman, NSIS, dmg), built by GitHub Actions |
 
 ## Security
 

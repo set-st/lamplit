@@ -43,8 +43,8 @@
     k_pacman: ['Arch, Manjaro', 'Arch, Manjaro', 'Arch, Manjaro'],
     k_deb: ['Debian, Ubuntu, Mint', 'Debian, Ubuntu, Mint', 'Debian, Ubuntu, Mint'],
     k_rpm: ['Fedora, openSUSE', 'Fedora, openSUSE', 'Fedora, openSUSE'],
-    k_exe: ['Windows', 'Windows', 'Windows'],
-    k_dmg: ['macOS', 'macOS', 'macOS']
+    k_exe: ['Інсталятор', 'Installer', 'Установщик'],
+    k_dmg: ['Intel і Apple M', 'Intel and Apple M', 'Intel и Apple M']
   };
   function t(k) { return (T[k] || [k, k, k])[I]; }
   function $(id) { return document.getElementById(id); }

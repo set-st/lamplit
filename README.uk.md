@@ -5,7 +5,7 @@
 Домашній медіасервер для ваших фільмів, музики, книг і відео: **Фільми**, **Музика**, **Книги** (бібліотека й читалка
 EPUB) і **Tube** (клієнт YouTube). Вони працюють у **будь-якому** браузері, зокрема на дуже старих пристроях
 (перевірено на iPad mini 1 з iOS 8.4.1 і Safari 8), і в додатках Lamplit для [Android і Android TV](docs/android.uk.md)
-та [Linux-комп'ютерів](docs/desktop.uk.md). А також **настінна панель Home Assistant** для такого ж старого планшета.
+та [комп'ютерів з Linux, Windows і macOS](docs/desktop.uk.md). А також **настінна панель Home Assistant** для такого ж старого планшета.
 
 Усе запускається однією командою через Docker Compose на домашньому Linux-сервері; його стартова сторінка показує
 розділи й пропонує завантажити додатки.
@@ -21,7 +21,8 @@ EPUB) і **Tube** (клієнт YouTube). Вони працюють у **буд�
 - чотири розділи картками; розділ, який не запущено на сервері, сірий («не запущено на сервері»: сторінка пробує
   завантажити його значок);
 - додатки для завантаження з версіями й розмірами: додаток для Android (APK і його адреса, щоб набрати на телевізорі)
-  і десктопний додаток для Linux (AppImage, пакет для Arch/Manjaro, deb, rpm); Windows і macOS — «Скоро»;
+  і десктопний додаток для Linux (AppImage, пакет для Arch/Manjaro, deb, rpm), Windows (інсталятор) і macOS (dmg для
+  Intel і Apple silicon), з підказками щодо встановлення непідписаних збірок для Windows і macOS;
 - кнопка-сітка в шапці кожного розділу відкриває меню з Фільмами, Музикою, Книгами й Tube (розділ, який не працює,
   сірий) і «Усі розділи й додатки» → стартова сторінка; у додатках її приховано (там свої вкладки).
 
@@ -105,16 +106,18 @@ EPUB) і **Tube** (клієнт YouTube). Вони працюють у **буд�
   MusicBrainz і Wikidata), тексти — з файлів `.lrc` або LRCLIB, без жодних ключів;
 - FLAC та інші формати, які старі браузери не грають, один раз перетворюються на MP3 і кешуються.
 
-**Десктопний додаток** (`desktop/`): Lamplit для Linux, розділи сервера в одному вікні ([як це працює](docs/desktop.uk.md))
+**Десктопний додаток** (`desktop/`): Lamplit для Linux, Windows і macOS, розділи сервера в одному вікні ([як це працює](docs/desktop.uk.md))
 - Electron; ліворуч панель вкладок (Фільми, Музика, Книги, Tube), кожна вкладка зберігає свою сторінку; панель
   ховається, поки читаєте книгу, і під час відео на весь екран;
 - під час першого запуску питає адресу сервера (його корінь, `http://<сервер>:8080/`) і перевіряє її; вкладку
   отримують лише розділи, що працюють на сервері, і кожну можна вимкнути;
 - AppImage (оновлюється із сервера сам), пакет для Arch/Manjaro, deb і rpm (додаток завантажує новий і показує
-  команду, яка його встановить); збирається на GitHub Actions і пропонується на стартовій сторінці, в AUR чи інших
-  репозиторіях не публікується;
+  команду, яка його встановить), інсталятор для Windows (для користувача, без адміністратора; додаток запускає новий,
+  а той його замінює) і універсальний dmg для macOS (додаток відкриває новий, щоб перетягнути в «Програми»);
+  збирається на GitHub Actions і пропонується на стартовій сторінці, в AUR, магазинах чи інших репозиторіях не
+  публікується;
 - клавіші: F11 — на весь екран, Ctrl+1…4 — вкладки, Alt+← / Alt+→ — назад і вперед, Ctrl+R — оновити, Ctrl+= / Ctrl+- —
-  масштаб, Ctrl+, — налаштування.
+  масштаб, Ctrl+, — налаштування (у macOS Cmd працює як Ctrl).
 
 **Панель Home Assistant для старого iPad**
 - `vnc-panel`: Chromium у режимі кіоску на віртуальному екрані + VNC-сервер. iPad підключається будь-яким
@@ -195,7 +198,7 @@ docker compose up -d --build proxy reader fb2-converter
 
 ```sh
 tools/fetch-android-apk.sh     # Android → apps-data/android/lamplit.apk і його версія
-tools/fetch-desktop-app.sh     # Linux (артефакт desktop-linux) → apps-data/desktop/: AppImage, pacman, deb, rpm
+tools/fetch-desktop-app.sh     # desktop-linux, -windows, -macos → apps-data/desktop/: AppImage, pacman, deb, rpm, exe, dmg
 ```
 
 Обидва наприкінці запускають `tools/apps-index.py`, який пише `apps-data/apps.json`: додатки з версіями, файлами й
@@ -244,7 +247,7 @@ scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 | `tube-data/` | `profiles.json` + `users/` (профілі: підписки, історія, списки), `cookies/` (необов'язковий вхід у YouTube для кожного профілю), `cache/` (відео, з обмеженням розміру), `saved/` (відео, збережені на сервері), `img/` (мініатюри) |
 | `media-data/` | `config.json` (джерела, папка кешу), `media.db` (файли, папки), `thumbs/` (кадри-прев'ю), `cache/` (перекодовані сегменти), `subs/`, `profiles.json` + `users/` (позиції) |
 | `music-data/` | `config.json` (папка медіатеки), `music.db`, `art/` (обкладинки, фото), `cache/` (MP3 для старих браузерів), `bluetooth/` (пари пристроїв), `out/` (сокет `music-out`) |
-| `apps-data/` | додатки, які пропонує сервер: `android/lamplit.apk` + `version`, `desktop/` (збірки для Linux + `version`), `apps.json` (`/api/ping`) |
+| `apps-data/` | додатки, які пропонує сервер: `android/lamplit.apk` + `version`, `desktop/` (збірки для Linux, Windows і macOS + `version`), `apps.json` (`/api/ping`) |
 | `data/` | профіль браузера Browservice |
 
 ## Налаштування
@@ -397,7 +400,7 @@ docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -
 | Доставка | Docker Compose, nginx 1.27 як єдина точка входу, сертифікати Let's Encrypt (certbot через DNS Cloudflare) |
 | Панель сервера | [`./manage`](#панель-керування): Rust + [Ratatui](https://ratatui.rs/), один статичний (musl) бінарний файл, зібраний GitHub Actions; за ним `tools/manage.sh` на bash |
 | Android | [Застосунок Фільми](docs/android.uk.md): Kotlin + WebView для Android TV / Google TV і телефонів, minSdk 21, збирання й підпис на GitHub Actions |
-| Комп'ютер | [Lamplit для Linux](docs/desktop.uk.md): Electron + electron-builder (AppImage, deb, rpm, pacman), збирання на GitHub Actions |
+| Комп'ютер | [Lamplit для Linux, Windows і macOS](docs/desktop.uk.md): Electron + electron-builder (AppImage, deb, rpm, pacman, NSIS, dmg), збирання на GitHub Actions |
 
 ## Безпека
 
