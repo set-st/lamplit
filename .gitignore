@@ -41,5 +41,5 @@ tui/target/
 desktop/node_modules/
 desktop/dist/
 
-# graphify code graph (built locally, served at /graph/)
+# graphify code graph (built locally, for the coding agent)
 graphify-out/
