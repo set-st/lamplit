@@ -44,6 +44,7 @@ services:
       - ./apps-data:/srv/apps:ro               # the apps to download (/apps/) and their versions (/api/ping)
       - ./books:/srv/books:ro
       - ./export:/srv/export:ro
+      - ./graphify-out:/srv/graph:ro           # the code graph of this repo (/graph/, graphify; for computers)
       - ./music-data/out:/run/music-out        # music-out's unix socket
 
   # Renews the Let's Encrypt certificate of the https address (DNS check through Cloudflare); see tools/cert.sh.

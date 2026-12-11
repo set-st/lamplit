@@ -1,0 +1,2 @@
+# graphify: skip vendored minified libraries
+*.min.js

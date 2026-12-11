@@ -40,3 +40,6 @@ tui/target/
 # Desktop app: dependencies and build output
 desktop/node_modules/
 desktop/dist/
+
+# graphify code graph (built locally, served at /graph/)
+graphify-out/

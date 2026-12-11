@@ -206,7 +206,7 @@ do_https() {
 # ---------------------------------------------------------------- actions
 # a fresh clone: the folders the services mount (else docker makes them root-owned) and .env from the example
 first_run() {
-  mkdir -p books export certs/tls certs/letsencrypt 2>/dev/null
+  mkdir -p books export graphify-out certs/tls certs/letsencrypt 2>/dev/null
   [ -f .env ] || { cp .env.example .env && warn "created .env from .env.example: check it (HA_URL, MEDIA_SOURCES, …)"; }
 }
 do_up() { first_run; if [ $# -eq 0 ]; then $DC up -d; else $DC --profile '*' up -d "$@"; fi; }
