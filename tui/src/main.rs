@@ -173,7 +173,12 @@ enum Msg {
     Log(String, String),
     Plan(Vec<String>),
     Https(Vec<String>),
-    Auth(Vec<String>),
+    Auth(AuthData),
+}
+
+struct AuthData {
+    info: Vec<String>,
+    users: Vec<String>,
 }
 
 /// Each line of `r` (invalid UTF-8 replaced, so one odd byte does not stop the reading and leave the writer blocked
@@ -263,27 +268,122 @@ enum Pane {
 
 enum Popup {
     None,
-    Help,
-    Confirm { title: String, lines: Vec<String>, args: Vec<String> },
-    Https { lines: Vec<String> },
-    Input { what: Ask, value: String },
-    Auth { lines: Vec<String> },
-    AuthInput { step: AuthStep, value: String },
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Ask {
-    Token,
-    Name,
+    Help { scroll: usize },
+    Confirm { title: String, lines: Vec<String>, args: Vec<String>, choice: usize },   // 0: Yes, 1: No
+    Https { lines: Vec<String>, selected: usize },
+    Auth { info: Vec<String>, users: Vec<String>, selected: usize },
+    Form(FormState),
 }
 
 #[derive(Clone)]
-enum AuthStep {
-    AddLogin,
-    AddPass(String),
-    SetLogin,
-    SetPass(String),
-    DelLogin,
+struct Field {
+    label: String,
+    value: String,
+    cursor: usize,     // in chars
+    secret: bool,
+    max: usize,
+    allow_space: bool,
+}
+
+impl Field {
+    fn new(label: &str, value: &str, secret: bool, max: usize, allow_space: bool) -> Field {
+        Field { label: label.into(), value: value.into(), cursor: value.chars().count(), secret, max, allow_space }
+    }
+
+    fn insert(&mut self, c: char) {
+        if self.value.chars().count() >= self.max || (!self.allow_space && c.is_whitespace()) || c.is_control() {
+            return;
+        }
+        let mut chars: Vec<char> = self.value.chars().collect();
+        chars.insert(self.cursor, c);
+        self.cursor += 1;
+        self.value = chars.into_iter().collect();
+    }
+
+    fn backspace(&mut self) {
+        if self.cursor == 0 {
+            return;
+        }
+        let mut chars: Vec<char> = self.value.chars().collect();
+        self.cursor -= 1;
+        chars.remove(self.cursor);
+        self.value = chars.into_iter().collect();
+    }
+
+    fn delete(&mut self) {
+        let mut chars: Vec<char> = self.value.chars().collect();
+        if self.cursor < chars.len() {
+            chars.remove(self.cursor);
+            self.value = chars.into_iter().collect();
+        }
+    }
+
+    fn left(&mut self) { self.cursor = self.cursor.saturating_sub(1); }
+    fn right(&mut self) { self.cursor = (self.cursor + 1).min(self.value.chars().count()); }
+    fn home(&mut self) { self.cursor = 0; }
+    fn end(&mut self) { self.cursor = self.value.chars().count(); }
+    fn clear(&mut self) { self.value.clear(); self.cursor = 0; }
+
+    fn shown(&self) -> String {
+        let chars: Vec<char> = self.value.chars().collect();
+        let mut out = String::new();
+        for (i, c) in chars.iter().enumerate() {
+            if i == self.cursor {
+                out.push('▏');
+            }
+            out.push(if self.secret { '•' } else { *c });
+        }
+        if self.cursor >= chars.len() {
+            out.push('▏');
+        }
+        out
+    }
+}
+
+#[derive(Clone)]
+enum FormKind {
+    HttpsToken,
+    HttpsIssue,
+    AuthAdd,
+    AuthSet,
+}
+
+#[derive(Clone)]
+struct FormState {
+    title: String,
+    intro: Vec<String>,
+    fields: Vec<Field>,
+    focus: usize,
+    error: String,
+    kind: FormKind,
+}
+
+fn valid_login(s: &str) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty() && b.len() <= 64 && b[0].is_ascii_alphanumeric()
+        && b.iter().all(|c| c.is_ascii_alphanumeric() || matches!(*c, b'.' | b'_' | b'@' | b'+' | b'-'))
+}
+
+fn normalize_host(s: &str) -> Result<String, String> {
+    let h = s.trim().to_ascii_lowercase();
+    if h.len() < 3 || h.len() > 253 || !h.contains('.') || h.starts_with('.') || h.ends_with('.')
+        || h.contains("..") || !h.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'-') {
+        return Err("a name like media.example.com is needed (letters, digits, dots, hyphens)".into());
+    }
+    Ok(h)
+}
+
+fn validate_password(p1: &str, p2: &str) -> Result<(), String> {
+    if p1.is_empty() {
+        return Err("the password is empty".into());
+    }
+    if p1.chars().count() < 6 {
+        return Err("the password is too short (at least 6 characters)".into());
+    }
+    if p1 != p2 {
+        return Err("the passwords do not match".into());
+    }
+    Ok(())
 }
 
 struct App {
@@ -438,24 +538,27 @@ impl App {
                     body.push(String::new());
                     body.push(format!("▲ {}", n));
                 }
-                self.popup = Popup::Confirm { title: "Deploy from git".into(), lines: body, args: vec!["-y".into(), "deploy".into()] };
+                self.popup = Popup::Confirm { title: "Deploy from git".into(), lines: body, args: vec!["-y".into(), "deploy".into()], choice: 0 };
             }
             Msg::Https(lines) => {
-                if let Popup::Https { .. } = self.popup {
-                    self.popup = Popup::Https { lines };
+                if let Popup::Https { lines: cur, selected } = &mut self.popup {
+                    *cur = lines;
+                    *selected = (*selected).min(3);
                 }
             }
-            Msg::Auth(lines) => {
-                if let Popup::Auth { .. } = self.popup {
-                    self.popup = Popup::Auth { lines };
+            Msg::Auth(data) => {
+                if let Popup::Auth { info, users, selected } = &mut self.popup {
+                    *info = data.info;
+                    *users = data.users;
+                    *selected = (*selected).min(users.len().saturating_sub(1));
                 }
             }
         }
     }
 
-    /// The https window: what tools/manage.sh https status says, then t / i / r.
+    /// The https window: what tools/manage.sh https status says, then the actions chosen with ↑↓ / Enter.
     fn open_https(&mut self) {
-        self.popup = Popup::Https { lines: vec!["checking…".into()] };
+        self.popup = Popup::Https { lines: vec!["checking…".into()], selected: 0 };
         let (root, tx) = (self.root.clone(), self.tx.clone());
         thread::spawn(move || {
             let out = run(&root, "bash", &["tools/manage.sh", "https", "status"]);
@@ -463,13 +566,27 @@ impl App {
         });
     }
 
-    /// The login form window: tools/manage.sh auth status (users, state), then a / p / d / o / e / g.
+    /// The login form window: tools/manage.sh auth status, users selectable with ↑↓, forms for add / password.
     fn open_auth(&mut self) {
-        self.popup = Popup::Auth { lines: vec!["checking…".into()] };
+        self.popup = Popup::Auth { info: vec!["checking…".into()], users: Vec::new(), selected: 0 };
         let (root, tx) = (self.root.clone(), self.tx.clone());
         thread::spawn(move || {
             let out = run(&root, "bash", &["tools/manage.sh", "auth", "status"]);
-            let _ = tx.send(Msg::Auth(out.lines().map(strip_ansi).collect()));
+            let mut info = Vec::new();
+            let mut users = Vec::new();
+            for line in out.lines() {
+                let line = strip_ansi(line);
+                let t = line.trim();
+                if t.is_empty() {
+                    continue;
+                }
+                if let Some(u) = line.trim_end().strip_prefix("  - ") {
+                    users.push(u.trim().to_string());
+                } else {
+                    info.push(t.to_string());
+                }
+            }
+            let _ = tx.send(Msg::Auth(AuthData { info, users }));
         });
     }
 
@@ -493,146 +610,268 @@ impl App {
     }
 
     fn confirm(&mut self, title: &str, text: &str, args: &[&str]) {
-        self.popup = Popup::Confirm { title: title.into(), lines: vec![text.into()], args: args.iter().map(|s| s.to_string()).collect() };
+        self.popup = Popup::Confirm {
+            title: title.into(),
+            lines: vec![text.into()],
+            args: args.iter().map(|s| s.to_string()).collect(),
+            choice: 0,
+        };
+    }
+
+    fn auth_form(set: bool, login: Option<String>) -> FormState {
+        let login = login.unwrap_or_default();
+        let filled = !login.is_empty();
+        FormState {
+            title: if set { "Change password".into() } else { "Add user".into() },
+            intro: vec![if set {
+                "A new password of at least 6 characters; other sessions of this login end.".into()
+            } else {
+                "A login for the sign-in form; password at least 6 characters.".into()
+            }],
+            fields: vec![
+                Field::new("Login", &login, false, 64, false),
+                Field::new("Password", "", true, 128, true),
+                Field::new("Repeat password", "", true, 128, true),
+            ],
+            focus: if set && filled { 1 } else { 0 },
+            error: String::new(),
+            kind: if set { FormKind::AuthSet } else { FormKind::AuthAdd },
+        }
+    }
+
+    fn https_form(&self, token: bool) -> FormState {
+        if token {
+            FormState {
+                title: "Cloudflare API token".into(),
+                intro: vec!["Paste the token (Cloudflare → My Profile → API Tokens → “Edit zone DNS”):".into()],
+                fields: vec![Field::new("Token", "", true, 512, false)],
+                focus: 0,
+                error: String::new(),
+                kind: FormKind::HttpsToken,
+            }
+        } else {
+            FormState {
+                title: "HTTPS certificate".into(),
+                intro: vec!["The name, e.g. media.example.com (its domain must be in Cloudflare):".into()],
+                fields: vec![Field::new("Host name", &self.https_name(), false, 253, false)],
+                focus: 0,
+                error: String::new(),
+                kind: FormKind::HttpsIssue,
+            }
+        }
     }
 
     /// One key; false when the panel should close.
     fn key(&mut self, code: KeyCode, mods: KeyModifiers) -> bool {
-        if let Popup::AuthInput { step, value } = &mut self.popup {
-            let step = step.clone();
-            let secret = matches!(step, AuthStep::AddPass(_) | AuthStep::SetPass(_));
-            match code {
-                KeyCode::Esc => self.popup = Popup::None,
-                KeyCode::Backspace => {
-                    value.pop();
-                }
-                KeyCode::Char('u') if mods.contains(KeyModifiers::CONTROL) => value.clear(),
-                KeyCode::Char(c) if !c.is_control() && (secret || !c.is_whitespace())
-                    && value.chars().count() < if secret { 128 } else { 64 } => value.push(c),
-                KeyCode::Enter => {
-                    let v = value.clone();
-                    if secret {
-                        if v.is_empty() {
-                            return true;
-                        }
-                        let (login, title, args) = match step {
-                            AuthStep::AddPass(login) => (login.clone(), format!("auth add {}", login), vec!["auth".into(), "add".into(), login]),
-                            AuthStep::SetPass(login) => (login.clone(), format!("auth set {}", login), vec!["auth".into(), "set".into(), login]),
-                            _ => unreachable!(),
-                        };
-                        let _ = login;
-                        self.popup = Popup::None;
-                        let a: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-                        self.action_with(&title, &a, Some(format!("{}\n{}", v, v)));
-                    } else {
-                        let v = v.trim().to_string();
-                        if v.is_empty() {
-                            return true;
-                        }
-                        match step {
-                            AuthStep::AddLogin => self.popup = Popup::AuthInput { step: AuthStep::AddPass(v), value: String::new() },
-                            AuthStep::SetLogin => self.popup = Popup::AuthInput { step: AuthStep::SetPass(v), value: String::new() },
-                            AuthStep::DelLogin => {
-                                self.popup = Popup::Confirm {
-                                    title: "Delete user".into(),
-                                    lines: vec![format!("Delete login '{}'? Its browser sessions are signed out.", v)],
-                                    args: vec!["auth".into(), "del".into(), v],
-                                };
-                                return true;
-                            }
-                            _ => self.popup = Popup::None,
-                        }
-                    }
-                }
-                _ => {}
-            }
-            return true;
+        let popup = std::mem::replace(&mut self.popup, Popup::None);
+        match popup {
+            Popup::None => self.key_main(code, mods),
+            Popup::Help { scroll } => self.key_help(code, scroll),
+            Popup::Confirm { title, lines, args, choice } => self.key_confirm(code, title, lines, args, choice),
+            Popup::Https { lines, selected } => self.key_https(code, lines, selected),
+            Popup::Auth { info, users, selected } => self.key_auth(code, info, users, selected),
+            Popup::Form(form) => self.key_form(code, mods, form),
         }
-        if let Popup::Auth { .. } = &self.popup {
-            match code {
-                KeyCode::Char('a') => self.popup = Popup::AuthInput { step: AuthStep::AddLogin, value: String::new() },
-                KeyCode::Char('p') => self.popup = Popup::AuthInput { step: AuthStep::SetLogin, value: String::new() },
-                KeyCode::Char('d') => self.popup = Popup::AuthInput { step: AuthStep::DelLogin, value: String::new() },
-                KeyCode::Char('o') => {
-                    self.popup = Popup::Confirm {
-                        title: "Login form".into(),
-                        lines: vec!["Turn the login form off? The accounts stay in certs/tls/auth-users.json.".into()],
-                        args: vec!["auth".into(), "off".into()],
-                    };
-                }
-                KeyCode::Char('e') => {
-                    self.popup = Popup::None;
-                    self.action("auth on", &["auth", "on"]);
-                }
-                KeyCode::Char('g') => self.open_auth(),
-                _ => self.popup = Popup::None,
-            }
-            return true;
+    }
+
+    fn key_help(&mut self, code: KeyCode, scroll: usize) -> bool {
+        let next = match code {
+            KeyCode::Up | KeyCode::Char('k') => Some(scroll.saturating_sub(1)),
+            KeyCode::Down | KeyCode::Char('j') => Some(scroll.saturating_add(1)),
+            KeyCode::PageUp => Some(scroll.saturating_sub(10)),
+            KeyCode::PageDown => Some(scroll.saturating_add(10)),
+            _ => None,
+        };
+        if let Some(scroll) = next {
+            self.popup = Popup::Help { scroll };
         }
-        if let Popup::Input { what, value } = &mut self.popup {
-            let what = *what;
-            match code {
-                KeyCode::Esc => self.popup = Popup::None,
-                KeyCode::Backspace => {
-                    value.pop();
-                }
-                KeyCode::Char('u') if mods.contains(KeyModifiers::CONTROL) => value.clear(),
-                KeyCode::Char(c) if !c.is_whitespace() && value.chars().count() < 200 => value.push(c),
-                KeyCode::Enter => {
-                    let v = value.trim().to_string();
-                    if v.is_empty() {
-                        return true;
-                    }
-                    self.popup = Popup::None;
-                    if what == Ask::Token {
-                        self.action_with("https token", &["https", "token"], Some(v));
-                    } else {
-                        let v = v.to_lowercase();
-                        let lines = vec![
-                            format!("Get a certificate for {}?", v),
-                            String::new(),
-                            format!("  1. Cloudflare DNS: an A record {} → this server (DNS only),", v),
-                            "     made only when there is none; an existing one is left as it is.".into(),
-                            "  2. Let's Encrypt certificate through a DNS check (about a minute).".into(),
-                            "  3. nginx gets https; COMPOSE_PROFILES=https in .env, so the".into(),
-                            "     certbot service starts and renews it from now on.".into(),
-                        ];
-                        self.popup = Popup::Confirm { title: "HTTPS".into(), lines, args: vec!["https".into(), "issue".into(), v] };
-                    }
-                }
-                _ => {}
+        true
+    }
+
+    fn key_confirm(&mut self, code: KeyCode, title: String, lines: Vec<String>, args: Vec<String>, choice: usize) -> bool {
+        let mut choice = choice.min(1);
+        match code {
+            KeyCode::Left | KeyCode::Right | KeyCode::Tab | KeyCode::BackTab => {
+                choice = 1 - choice;
+                self.popup = Popup::Confirm { title, lines, args, choice };
             }
-            return true;
-        }
-        if let Popup::Https { .. } = &self.popup {
-            match code {
-                KeyCode::Char('t') => self.popup = Popup::Input { what: Ask::Token, value: String::new() },
-                KeyCode::Char('i') => self.popup = Popup::Input { what: Ask::Name, value: self.https_name() },
-                KeyCode::Char('r') => {
-                    self.popup = Popup::None;
-                    self.action("https renew", &["https", "renew"]);
-                }
-                KeyCode::Char('g') => self.open_https(),
-                _ => self.popup = Popup::None,
+            KeyCode::Char('y') | KeyCode::Char('Y') => {
+                let a: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+                self.action(&title, &a);
             }
-            return true;
-        }
-        if let Popup::Confirm { args, title, .. } = &self.popup {
-            match code {
-                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
-                    let (args, title) = (args.clone(), title.clone());
-                    self.popup = Popup::None;
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {}
+            KeyCode::Enter => {
+                if choice == 0 {
                     let a: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
                     self.action(&title, &a);
                 }
-                _ => self.popup = Popup::None,
             }
-            return true;
+            _ => self.popup = Popup::Confirm { title, lines, args, choice },
         }
-        if let Popup::Help = self.popup {
-            self.popup = Popup::None;
-            return true;
+        true
+    }
+
+    fn key_https(&mut self, code: KeyCode, lines: Vec<String>, selected: usize) -> bool {
+        let selected = selected.min(3);
+        let restore = |this: &mut App, selected: usize, lines: Vec<String>| {
+            this.popup = Popup::Https { lines, selected };
+        };
+        match code {
+            KeyCode::Esc | KeyCode::Char('q') => {}
+            KeyCode::Up | KeyCode::Char('k') => restore(self, if selected == 0 { 3 } else { selected - 1 }, lines),
+            KeyCode::Down | KeyCode::Char('j') => restore(self, if selected >= 3 { 0 } else { selected + 1 }, lines),
+            KeyCode::Char('t') => self.popup = Popup::Form(self.https_form(true)),
+            KeyCode::Char('i') => self.popup = Popup::Form(self.https_form(false)),
+            KeyCode::Char('r') => self.action("https renew", &["https", "renew"]),
+            KeyCode::Char('g') => self.open_https(),
+            KeyCode::Enter => match selected {
+                0 => self.popup = Popup::Form(self.https_form(true)),
+                1 => self.popup = Popup::Form(self.https_form(false)),
+                2 => self.action("https renew", &["https", "renew"]),
+                _ => self.open_https(),
+            },
+            _ => restore(self, selected, lines),
         }
+        true
+    }
+
+    fn key_auth(&mut self, code: KeyCode, info: Vec<String>, users: Vec<String>, selected: usize) -> bool {
+        let selected = selected.min(users.len().saturating_sub(1));
+        let login_of = |i: usize| -> String {
+            users.get(i).and_then(|u| u.split_whitespace().next()).unwrap_or("").to_string()
+        };
+        let restore = |this: &mut App, selected: usize, info: Vec<String>, users: Vec<String>| {
+            this.popup = Popup::Auth { info, users, selected };
+        };
+        match code {
+            KeyCode::Esc | KeyCode::Char('q') => {}
+            KeyCode::Up | KeyCode::Char('k') => {
+                let s = if users.is_empty() { 0 } else if selected == 0 { users.len() - 1 } else { selected - 1 };
+                restore(self, s, info, users);
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                let s = if users.is_empty() { 0 } else if selected + 1 >= users.len() { 0 } else { selected + 1 };
+                restore(self, s, info, users);
+            }
+            KeyCode::Char('a') => self.popup = Popup::Form(Self::auth_form(false, None)),
+            KeyCode::Char('p') | KeyCode::Enter => {
+                let login = login_of(selected);
+                if login.is_empty() {
+                    self.popup = Popup::Form(Self::auth_form(false, None));
+                } else {
+                    self.popup = Popup::Form(Self::auth_form(true, Some(login)));
+                }
+            }
+            KeyCode::Char('d') => {
+                let login = login_of(selected);
+                if login.is_empty() {
+                    restore(self, selected, info, users);
+                } else {
+                    self.popup = Popup::Confirm {
+                        title: "Delete user".into(),
+                        lines: vec![format!("Delete login '{}'? Its browser sessions are signed out.", login)],
+                        args: vec!["auth".into(), "del".into(), login],
+                        choice: 1,
+                    };
+                }
+            }
+            KeyCode::Char('o') => {
+                self.popup = Popup::Confirm {
+                    title: "Login form".into(),
+                    lines: vec!["Turn the login form off? The accounts stay in certs/tls/auth-users.json.".into()],
+                    args: vec!["auth".into(), "off".into()],
+                    choice: 1,
+                };
+            }
+            KeyCode::Char('e') => self.action("auth on", &["auth", "on"]),
+            KeyCode::Char('g') => self.open_auth(),
+            _ => restore(self, selected, info, users),
+        }
+        true
+    }
+
+    fn key_form(&mut self, code: KeyCode, mods: KeyModifiers, mut form: FormState) -> bool {
+        let n = form.fields.len();
+        let edited = matches!(code, KeyCode::Backspace | KeyCode::Delete | KeyCode::Char(_) | KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End);
+        match code {
+            KeyCode::Esc => return true,
+            KeyCode::Tab | KeyCode::Down => form.focus = (form.focus + 1) % n,
+            KeyCode::BackTab | KeyCode::Up => form.focus = (form.focus + n - 1) % n,
+            KeyCode::Left => form.fields[form.focus].left(),
+            KeyCode::Right => form.fields[form.focus].right(),
+            KeyCode::Home => form.fields[form.focus].home(),
+            KeyCode::End => form.fields[form.focus].end(),
+            KeyCode::Backspace => form.fields[form.focus].backspace(),
+            KeyCode::Delete => form.fields[form.focus].delete(),
+            KeyCode::Char('u') if mods.contains(KeyModifiers::CONTROL) => form.fields[form.focus].clear(),
+            KeyCode::Char(c) if !c.is_control() => form.fields[form.focus].insert(c),
+            KeyCode::Enter => {
+                form.error.clear();
+                let kind = form.kind.clone();
+                match kind {
+                    FormKind::HttpsToken => {
+                        let token = form.fields[0].value.trim().to_string();
+                        if token.is_empty() {
+                            form.error = "the token is empty".into();
+                        } else {
+                            self.action_with("https token", &["https", "token"], Some(token));
+                            return true;
+                        }
+                    }
+                    FormKind::HttpsIssue => match normalize_host(&form.fields[0].value) {
+                        Err(e) => form.error = e,
+                        Ok(host) => {
+                            let lines = vec![
+                                format!("Get a certificate for {}?", host),
+                                String::new(),
+                                format!("  1. Cloudflare DNS: an A record {} → this server (DNS only),", host),
+                                "     made only when there is none; an existing one is left as it is.".into(),
+                                "  2. Let's Encrypt certificate through a DNS check (about a minute).".into(),
+                                "  3. nginx gets https; COMPOSE_PROFILES=https in .env, so the".into(),
+                                "     certbot service starts and renews it from now on.".into(),
+                            ];
+                            self.popup = Popup::Confirm {
+                                title: "HTTPS".into(),
+                                lines,
+                                args: vec!["https".into(), "issue".into(), host],
+                                choice: 0,
+                            };
+                            return true;
+                        }
+                    },
+                    FormKind::AuthAdd | FormKind::AuthSet => {
+                        let login = form.fields[0].value.trim().to_string();
+                        let p1 = form.fields[1].value.clone();
+                        let p2 = form.fields[2].value.clone();
+                        if !valid_login(&login) {
+                            form.error = "login: 1..64 letters, digits, . _ @ + - (starts with a letter or digit)".into();
+                        } else {
+                            match validate_password(&p1, &p2) {
+                                Err(e) => form.error = e,
+                                Ok(()) => {
+                                    let set = matches!(kind, FormKind::AuthSet);
+                                    if set {
+                                        self.action_with(&format!("auth set {}", login), &["auth", "set", &login], Some(format!("{}\n{}", p1, p2)));
+                                    } else {
+                                        self.action_with(&format!("auth add {}", login), &["auth", "add", &login], Some(format!("{}\n{}", p1, p2)));
+                                    }
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        if edited && !form.error.is_empty() {
+            form.error.clear();
+        }
+        self.popup = Popup::Form(form);
+        true
+    }
+
+    fn key_main(&mut self, code: KeyCode, mods: KeyModifiers) -> bool {
         let svc = self.selected().map(|s| s.name.clone()).unwrap_or_default();
         let n = self.svcs.len();
         match code {
@@ -677,7 +916,7 @@ impl App {
             KeyCode::PageDown => self.back = self.back.saturating_sub(15),
             KeyCode::Home => self.back = usize::MAX / 2,
             KeyCode::End => self.back = 0,
-            KeyCode::Char('?') | KeyCode::F(1) => self.popup = Popup::Help,
+            KeyCode::Char('?') | KeyCode::F(1) => self.popup = Popup::Help { scroll: 0 },
             _ => {}
         }
         true
@@ -799,122 +1038,245 @@ fn draw(f: &mut Frame, app: &mut App) {
     }
     f.render_widget(p, right);
 
-    // keys
-    let k = |key: &'static str, what: &'static str| {
-        vec![Span::styled(format!(" {} ", key), Style::new().fg(Color::Black).bg(Color::DarkGray)), Span::raw(format!(" {}  ", what))]
-    };
-    let mut keys = Vec::new();
-    for (a, b) in [("↑↓", "select"), ("r", "restart"), ("u", "start"), ("s", "stop"), ("b", "rebuild"), ("l", "logs"), ("d", "deploy"),
-                   ("A", "start all"), ("p", "APK"), ("h", "https"), ("a", "logins"), ("?", "help"), ("q", "quit")] {
-        keys.extend(k(a, b));
-    }
-    f.render_widget(Paragraph::new(Line::from(keys)), foot);
+    draw_footer(f, foot);
 
     // pop-ups
     match &app.popup {
         Popup::None => {}
-        Popup::Help => {
-            let text = vec![
-                "↑ ↓ / j k     choose a service",
-                "r / Enter     restart it (mounted code: enough after editing reader/, tube/, media/, music/)",
+        Popup::Help { scroll } => {
+            let raw = [
+                "↑ ↓ / j k     choose a service in the list",
+                "r / Enter     restart the selected service (enough after editing mounted code)",
                 "u             start it          s   stop it (asks)",
-                "b             build its image again and recreate it (after a Dockerfile change; asks)",
+                "b             build its image again and recreate the container (asks)",
                 "A             start all default services",
                 "d             deploy from git: new commits and a plan, then pull and apply (asks)",
                 "p             fetch the newest Android APK (GitHub CLI)",
                 "T             run the Python tests (tests/, in a throwaway container)",
-                "h             https: token, certificate, DNS name (t token, i issue, r renew, g refresh)",
-                "a             login form of the https name: users and passwords (a add, p password, d delete, o off, e on, g refresh)",
+                "h             https: ↑↓ choose an action, Enter go (t token, i issue, r renew, g refresh)",
+                "a             login form: ↑↓ choose a user, Enter/p password, a add, d delete, o off, e on, g refresh",
                 "l / Tab       follow the logs of the selected service / back to the output",
-                "PgUp PgDn     scroll the pane      Home End   to the start / the end",
-                "q / Esc       quit",
+                "PgUp PgDn     scroll the pane / a popup      Home End   start / end of the output",
+                "q / Esc       close a popup / quit the panel",
+                "",
+                "In forms:     Tab or ↑ ↓ move between fields; ← → Home End move the cursor;",
+                "              Backspace Delete Ctrl+U edit; Enter submits; Esc cancels with no changes.",
+                "In confirm:   ← → choose Yes/No, Enter runs it, y / n are shortcuts.",
                 "",
                 "Every action runs tools/manage.sh, so the same works from the command line:",
                 "tools/manage.sh status | restart svc | rebuild svc | deploy -y | logs svc | https | auth",
             ];
-            popup(f, "Keys", text.into_iter().map(String::from).collect(), Color::Cyan, "any key closes");
+            let lines: Vec<Line<'static>> = raw.iter().enumerate().map(|(i, t)| {
+                let st = if i >= raw.len() - 2 { Style::new().fg(Color::Cyan) } else if t.starts_with("In ") { Style::new().fg(Color::Yellow) } else { Style::new().fg(Color::Gray) };
+                Line::styled((*t).to_string(), st)
+            }).collect();
+            popup_lines(f, "Keys", lines, Color::Cyan, "↑↓ / PgUp PgDn: scroll   any other key closes", *scroll);
         }
-        Popup::Confirm { title, lines, .. } => popup(f, title, lines.clone(), Color::Yellow, "y / Enter: yes   any other key: no"),
-        Popup::Https { lines } => {
-            let mut body = lines.clone();
-            body.push(String::new());
-            body.push("t  save a Cloudflare API token (template “Edit zone DNS”)".into());
-            body.push("i  get a certificate for a name (makes the DNS record)".into());
-            body.push("r  renew now if due        g  check again".into());
-            body.push(String::new());
-            body.push("Step by step: README.md, “HTTPS (optional)”.".into());
-            popup(f, "HTTPS", body, Color::Cyan, "t / i / r / g   any other key closes");
-        }
-        Popup::Auth { lines } => {
-            let mut body = lines.clone();
-            body.push(String::new());
-            body.push("a  add a user (login and hidden password, at least 6 characters)".into());
-            body.push("p  change a password        d  delete a user".into());
-            body.push("o  turn the login form off (accounts stay)    e  turn it on".into());
-            body.push("g  check again".into());
-            body.push(String::new());
-            body.push("Accounts: certs/tls/auth-users.json (PBKDF2 hashes only).".into());
-            popup(f, "Login form", body, Color::Cyan, "a / p / d / o / e / g   any other key closes");
-        }
-        Popup::AuthInput { step, value } => {
-            let secret = matches!(step, AuthStep::AddPass(_) | AuthStep::SetPass(_));
-            let (title, prompt, shown) = match step {
-                AuthStep::AddLogin => (
-                    "Add user".to_string(),
-                    "Login (letters, digits, . _ @ + -; starts with a letter or digit):".to_string(),
-                    value.clone(),
-                ),
-                AuthStep::AddPass(login) => (
-                    format!("Password · {}", login),
-                    format!("Password for {} (input hidden, at least 6 characters):", login),
-                    "•".repeat(value.chars().count()),
-                ),
-                AuthStep::SetLogin => (
-                    "Change password".to_string(),
-                    "Login whose password to change:".to_string(),
-                    value.clone(),
-                ),
-                AuthStep::SetPass(login) => (
-                    format!("Password · {}", login),
-                    format!("New password for {} (input hidden, at least 6 characters):", login),
-                    "•".repeat(value.chars().count()),
-                ),
-                AuthStep::DelLogin => (
-                    "Delete user".to_string(),
-                    "Login to delete:".to_string(),
-                    value.clone(),
-                ),
+        Popup::Confirm { title, lines, choice, .. } => {
+            let mut out: Vec<Line<'static>> = lines.iter().map(|l| Line::styled(l.clone(), Style::new().fg(Color::Gray))).collect();
+            out.push(Line::from(""));
+            let button = |label: &str, on: bool| {
+                if on {
+                    Span::styled(format!(" {} ", label), Style::new().fg(Color::Black).bg(Color::Yellow).add_modifier(Modifier::BOLD))
+                } else {
+                    Span::styled(format!(" {} ", label), Style::new().fg(Color::Gray).bg(Color::Rgb(45, 45, 45)))
+                }
             };
-            let _ = secret;
-            popup(f, &title, vec![prompt, String::new(), format!("› {}▏", shown)], Color::Yellow, "Enter: go   Esc: cancel   Ctrl+U: clear");
+            out.push(Line::from(vec![Span::raw(" "), button("Yes", *choice == 0), Span::raw("    "), button("No", *choice == 1)]));
+            popup_lines(f, title, out, Color::Yellow, "←/→: choose   Enter: go   Esc: no   (y / n)", 0);
         }
-        Popup::Input { what, value } => {
-            let (title, prompt, shown) = match what {
-                Ask::Token => (
-                    "Cloudflare API token",
-                    "Paste the token (Cloudflare → My Profile → API Tokens → “Edit zone DNS”):",
-                    "•".repeat(value.chars().count()),
-                ),
-                Ask::Name => ("Certificate", "The name, e.g. media.example.com (its domain must be in Cloudflare):", value.clone()),
-            };
-            popup(f, title, vec![prompt.into(), String::new(), format!("› {}▏", shown)], Color::Yellow, "Enter: go   Esc: cancel   Ctrl+U: clear");
+        Popup::Https { lines, selected } => {
+            let mut out: Vec<Line<'static>> = lines.iter().map(|l| {
+                let st = if l.starts_with('✔') { Style::new().fg(Color::Green) } else if l.starts_with('▲') { Style::new().fg(Color::Yellow) } else { Style::new().fg(Color::Gray) };
+                Line::styled(l.clone(), st)
+            }).collect();
+            out.push(Line::from(""));
+            let actions = [
+                ("t", "save a Cloudflare API token (template “Edit Zone DNS”)"),
+                ("i", "get a certificate for a name (makes the DNS record)"),
+                ("r", "renew now if due"),
+                ("g", "check again"),
+            ];
+            for (i, (key, label)) in actions.iter().enumerate() {
+                let on = i == *selected;
+                let st = if on { Style::new().fg(Color::White).bg(Color::Rgb(30, 60, 70)).add_modifier(Modifier::BOLD) } else { Style::new().fg(Color::Gray) };
+                out.push(Line::styled(format!(" {} {}  {}", if on { "▶" } else { " " }, key, label), st));
+            }
+            out.push(Line::from(""));
+            out.push(Line::styled("Step by step: README.md, “HTTPS (optional)”.", Style::new().fg(Color::DarkGray)));
+            popup_lines(f, "HTTPS", out, Color::Cyan, "↑↓: action   Enter / shortcut: go   Esc: close", *selected);
         }
+        Popup::Auth { info, users, selected } => {
+            let mut out: Vec<Line<'static>> = info.iter().map(|l| {
+                let st = if l.starts_with('✔') { Style::new().fg(Color::Green) } else if l.starts_with('▲') { Style::new().fg(Color::Yellow) } else if l.starts_with('✖') { Style::new().fg(Color::LightRed) } else { Style::new().fg(Color::Gray) };
+                Line::styled(l.clone(), st)
+            }).collect();
+            let sel = (*selected).min(users.len().saturating_sub(1));
+            out.push(Line::from(""));
+            out.push(Line::styled(format!(" Users ({}):", users.len()), Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD)));
+            if users.is_empty() {
+                out.push(Line::styled("   no users yet — press a to add one", Style::new().fg(Color::DarkGray)));
+            } else {
+                let win = 5usize;
+                let start = if users.len() <= win { 0 } else { sel.saturating_sub(win / 2).min(users.len() - win) };
+                for i in start..(start + win).min(users.len()) {
+                    let full = &users[i];
+                    let mut parts = full.splitn(2, char::is_whitespace);
+                    let login = parts.next().unwrap_or("");
+                    let rest = parts.next().unwrap_or("").trim();
+                    let on = i == sel;
+                    let st = if on { Style::new().fg(Color::White).bg(Color::Rgb(30, 60, 70)).add_modifier(Modifier::BOLD) } else { Style::new().fg(Color::White) };
+                    let spans = vec![
+                        Span::styled(format!(" {} ", if on { "▶" } else { " " }), Style::new().fg(Color::Cyan)),
+                        Span::styled(format!("{:<16}", login), st),
+                        Span::styled(if rest.is_empty() { String::new() } else { format!("({})", rest.trim_matches(|c| c == '(' || c == ')')) }, st),
+                    ];
+                    out.push(Line::from(spans));
+                }
+                if users.len() > win {
+                    out.push(Line::styled(format!("   {}/{}  (↑↓)", sel + 1, users.len()), Style::new().fg(Color::DarkGray)));
+                }
+            }
+            out.push(Line::from(""));
+            out.push(Line::styled(" Enter/p: change password   a: add user   d: delete user", Style::new().fg(Color::Gray)));
+            out.push(Line::styled(" o: turn off (accounts stay)   e: turn on   g: refresh", Style::new().fg(Color::Gray)));
+            popup_lines(f, "Login form", out, Color::Cyan, "↑↓: user   Enter: change   a: add   d: del   o/e: off/on   Esc", 0);
+        }
+        Popup::Form(form) => draw_form(f, form),
     }
 }
 
-fn popup(f: &mut Frame, title: &str, lines: Vec<String>, accent: Color, hint: &str) {
+fn draw_footer(f: &mut Frame, area: Rect) {
+    let width = area.width as usize;
+    let all: [(&str, &str); 14] = [
+        ("↑↓", "select"), ("r", "restart"), ("u", "start"), ("s", "stop"), ("b", "rebuild"), ("l", "logs"), ("d", "deploy"),
+        ("A", "start all"), ("p", "APK"), ("T", "tests"), ("h", "https"), ("a", "logins"), ("?", "keys"), ("q", "quit"),
+    ];
+    let chip = |k: &str, l: &str| k.chars().count() + 1 + l.chars().count() + 2;
+    let mut chosen = [false; 14];
+    let mut total = 0usize;
+    for i in [12usize, 13] {
+        chosen[i] = true;
+        total += chip(all[i].0, all[i].1);
+    }
+    for i in [0usize, 1, 5, 6, 10, 11, 2, 3, 4, 7, 8, 9] {
+        let c = chip(all[i].0, all[i].1);
+        if total + c <= width {
+            chosen[i] = true;
+            total += c;
+        }
+    }
+    if total > width {
+        chosen = [false; 14];
+        chosen[12] = true;
+        if chip(all[12].0, all[12].1) + chip(all[13].0, all[13].1) <= width {
+            chosen[13] = true;
+        }
+    }
+    let mut spans = Vec::new();
+    for (i, (key, label)) in all.iter().enumerate() {
+        if !chosen[i] {
+            continue;
+        }
+        spans.push(Span::styled((*key).to_string(), Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD)));
+        spans.push(Span::styled(format!(" {}  ", label), Style::new().fg(Color::Gray)));
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn draw_form(f: &mut Frame, form: &FormState) {
     let area = f.area();
-    let w = (lines.iter().map(|l| l.chars().count()).max().unwrap_or(20) as u16 + 6).clamp(30, area.width.saturating_sub(4));
-    let h = (lines.len() as u16 + 4).min(area.height.saturating_sub(2));
-    let r = Rect { x: area.x + (area.width.saturating_sub(w)) / 2, y: area.y + (area.height.saturating_sub(h)) / 2, width: w, height: h };
+    let maxw = area.width.saturating_sub(4).max(20);
+    let w = maxw.min(68).max(36.min(maxw));
+    let inner = form.intro.len() + 1 + form.fields.len() * 3 + 1;
+    let h = (inner as u16 + 2).min(area.height.saturating_sub(2)).max(3.min(area.height));
+    let r = Rect {
+        x: area.x + (area.width.saturating_sub(w)) / 2,
+        y: area.y + (area.height.saturating_sub(h)) / 2,
+        width: w,
+        height: h,
+    };
     f.render_widget(Clear, r);
-    let body: Vec<Line> = std::iter::once(Line::from(""))
-        .chain(lines.into_iter().map(|l| Line::from(format!(" {}", l))))
-        .collect();
+    f.render_widget(
+        border(&form.title, Color::Yellow)
+            .title_bottom(Line::from(" Tab/↑↓: field  Enter: submit  Esc: cancel ").alignment(Alignment::Right)),
+        r,
+    );
+    let x = r.x + 1;
+    let iw = r.width.saturating_sub(2);
+    let bottom = r.y + r.height.saturating_sub(1);
+    let mut y = r.y + 1;
+    for line in &form.intro {
+        if y >= bottom {
+            return;
+        }
+        f.render_widget(
+            Paragraph::new(Line::styled(format!(" {}", line), Style::new().fg(Color::Gray))).wrap(Wrap { trim: false }),
+            Rect { x, y, width: iw, height: 1 },
+        );
+        y += 1;
+    }
+    if y < bottom {
+        y += 1;
+    }
+    for (i, field) in form.fields.iter().enumerate() {
+        if y + 3 > bottom {
+            break;
+        }
+        let focused = i == form.focus;
+        let b = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(if focused { Color::Cyan } else { Color::DarkGray }))
+            .title(Span::styled(
+                format!(" {}{} ", if focused { "▸ " } else { "" }, field.label),
+                if focused { Style::new().fg(Color::White).add_modifier(Modifier::BOLD) } else { Style::new().fg(Color::Gray) },
+            ));
+        f.render_widget(Paragraph::new(format!(" {}", field.shown())).block(b), Rect { x, y, width: iw, height: 3 });
+        y += 3;
+    }
+    if !form.error.is_empty() && y < bottom {
+        f.render_widget(
+            Paragraph::new(Line::styled(format!(" ✖ {}", form.error), Style::new().fg(Color::LightRed))),
+            Rect { x, y, width: iw, height: 1 },
+        );
+    }
+}
+
+fn popup_lines(f: &mut Frame, title: &str, lines: Vec<Line<'static>>, accent: Color, hint: &str, scroll: usize) {
+    let area = f.area();
+    let content_w = lines
+        .iter()
+        .map(|l| l.spans.iter().map(|s| s.content.chars().count()).sum::<usize>())
+        .max()
+        .unwrap_or(20) as u16;
+    let maxw = area.width.saturating_sub(4).max(16);
+    let w = (content_w + 6).clamp(30.min(maxw), maxw);
+    let page_h = area.height.saturating_sub(5).max(1) as usize;
+    let total = lines.len();
+    let scroll = scroll.min(total.saturating_sub(page_h));
+    let h = ((total.saturating_sub(scroll).min(page_h)) as u16 + 4).min(area.height.saturating_sub(2)).max(3.min(area.height));
+    let r = Rect {
+        x: area.x + (area.width.saturating_sub(w)) / 2,
+        y: area.y + (area.height.saturating_sub(h)) / 2,
+        width: w,
+        height: h,
+    };
+    f.render_widget(Clear, r);
+    let take = h.saturating_sub(3) as usize;
+    let mut body: Vec<Line> = vec![Line::from("")];
+    for line in lines.into_iter().skip(scroll).take(take) {
+        let mut spans = vec![Span::raw(" ")];
+        spans.extend(line.spans);
+        body.push(Line::from(spans));
+    }
+    let mut bottom = hint.to_string();
+    if total > page_h {
+        bottom.push_str(&format!("  {}-{}/{}", scroll + 1, (scroll + take).min(total), total));
+    }
     f.render_widget(
         Paragraph::new(body)
             .wrap(Wrap { trim: false })
-            .block(border(title, accent).title_bottom(Line::from(format!(" {} ", hint)).alignment(Alignment::Right))),
+            .block(border(title, accent).title_bottom(Line::from(format!(" {} ", bottom)).alignment(Alignment::Right))),
         r,
     );
 }
