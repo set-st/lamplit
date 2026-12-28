@@ -2,10 +2,11 @@
 
 **English** · [Українська](README.uk.md)
 
-A home media server for your own movies, music, books and videos: **Movies**, **Music**, **Books** (a library and
-EPUB reader) and **Tube** (a YouTube client). They work in **any** browser, including very old devices (tested on an
-iPad mini 1 with iOS 8.4.1 and Safari 8), and in the Lamplit apps for [Android and Android TV](docs/android.md) and
-[Linux, Windows and macOS desktops](docs/desktop.md). Plus a **Home Assistant wall panel** for the same kind of old tablet.
+A home media server for your own movies, music, books and videos, and for sharing links between your devices:
+**Movies**, **Music**, **Books** (a library and EPUB reader), **Tube** (a YouTube client) and **Links** (a list shared
+by the Chrome and Firefox extensions of every device). They work in **any** browser, including very old devices
+(tested on an iPad mini 1 with iOS 8.4.1 and Safari 8), and in the Lamplit apps for [Android and Android TV](docs/android.md)
+and [Linux, Windows and macOS desktops](docs/desktop.md). Plus a **Home Assistant wall panel** for the same kind of old tablet.
 
 Everything runs with one command via Docker Compose on a home Linux server; its start page shows the sections and
 offers the apps for download.
@@ -21,13 +22,14 @@ offers the apps for download.
 **Start page** (`/`, `/start/`)
 - the root of the server: the wall panel while Browservice runs, otherwise the start page (`nginx/home/`, static files
   served by nginx, so it opens whichever services run);
-- the four sections as cards; a section that does not run on the server is greyed out ("not running on the server":
+- the five sections as cards; a section that does not run on the server is greyed out ("not running on the server":
   the page tries to load its icon);
 - the apps to download, with versions and sizes: the Android app (the APK, with its address to type on a TV) and the
   desktop app for Linux (AppImage, Arch/Manjaro package, deb, rpm), Windows (an installer) and macOS (a dmg for Intel
   and Apple silicon), with install hints for the unsigned Windows and macOS builds;
-- the grid button in the header of every section opens a menu of Movies, Music, Books and Tube (a section that does not
-  run is greyed out) with "All sections and apps" → the start page; inside the apps it is hidden (they have their own tabs).
+- the grid button in the header of every section opens a menu of Movies, Music, Books, Tube and Links (a section that
+  does not run is greyed out) with "All sections and apps" → the start page; inside the apps it is hidden (they have
+  their own tabs).
 - a thin red loading bar along the top edge in every section (as on YouTube, `nginx/home/progress.js`): on every
   action of the user (at once, for at least 0.4 s), while a page or the pictures of its first screen load, until a
   track or video the user started or moved plays, and while a server job the user started runs (library rescans,
@@ -106,6 +108,25 @@ offers the apps for download.
   the same pages, signed and built on GitHub Actions, updating itself from the server; tabs at the bottom open
   Movies, Music, Books and Tube (those running on the server; each can be turned off). Settings offer the APK and, under "All apps", the start page.
 
+**Links** (`/links/`): links shared between your devices, with users, groups and extensions for Chrome and Firefox ([how it works](docs/links.md))
+- **users** (profiles without passwords, like the other sections of Lamplit) — each has their own collection of links
+  and their own groups; pick, add, rename or delete them on `/links/who` (the last user stays); the chosen user is
+  remembered in the browser and switched with the chips above the list;
+- **groups of links** per user: All / each group with its count / No group on the page; groups are created, renamed and
+  deleted on their own page `/links/groups` (the links of a deleted group stay without a group); a link is added into
+  the chosen group or moved to another one with the select next to it;
+- the web page on the server: add a link, search, filter by group, open and delete; interface languages Ukrainian,
+  English and Russian; it works in any browser, including old iPads, and without JavaScript;
+- the **Chrome and Firefox extensions** (`chrome-extension/`, `firefox-extension/`): choose the collection (user) and
+  the group (both can be created in the popup with `+`), press "Share current tab" — the page's address and title are
+  sent in one click; the recent links of that user are listed with the group, source device and a delete button; the
+  server address, device name, collection and group are remembered in the extension;
+- every device sees the same collections — the server keeps them in `link-exchange-data/links.json`; a URL shared
+  again moves to the top of that user's collection, only `http://` and `https://` links are accepted, each user keeps
+  the last 500; the `/links/extensions` page has installation instructions and downloads for both extensions (and the
+  phone option: on Chrome for Android the page installs as a PWA with a Share menu target over the https address),
+  and the Links tab of the desktop app works too.
+
 **Music** (`/music/`): your music folder in the manner of Google Play Music, played in the browser or on devices in the network: Google Cast, AirPlay, Squeezebox players, Bluetooth speakers ([how it works](docs/music.md))
 - home with "Mix for me", recently played and added, your artists; artists, albums, songs, genres, search;
 - a player that keeps playing while you browse, with a queue, shuffle, repeat and a now-playing view with synced lyrics;
@@ -114,7 +135,7 @@ offers the apps for download.
 - FLAC and other formats old browsers cannot play are turned into MP3 once and cached.
 
 **Desktop app** (`desktop/`): Lamplit for Linux, Windows and macOS, the sections of the server in one window ([how it works](docs/desktop.md))
-- Electron; a rail of tabs on the left (Movies, Music, Books, Tube), each tab keeps its page; the rail hides while a
+- Electron; a rail of tabs on the left (Movies, Music, Books, Tube, Links), each tab keeps its page; the rail hides while a
   book is read and during full-screen video;
 - the first start asks for the server's address (its root, `http://<server>:8080/`) and checks it; only the sections
   that run on the server get a tab, and each can be turned off;
@@ -122,7 +143,7 @@ offers the apps for download.
   the command that installs it), a Windows installer (per user, no administrator; the app runs the new one, which
   replaces it) and a universal macOS dmg (the app opens the new one to drag into Applications); built by GitHub
   Actions and offered on the start page, not published in the AUR, the stores or other repositories;
-- keys: F11 full screen, Ctrl+1…4 tabs, Alt+← / Alt+→ back and forward, Ctrl+R reload, Ctrl+= / Ctrl+- zoom,
+- keys: F11 full screen, Ctrl+1…5 tabs, Alt+← / Alt+→ back and forward, Ctrl+R reload, Ctrl+= / Ctrl+- zoom,
   Ctrl+, settings (on macOS Cmd works as Ctrl).
 
 **Home Assistant panel for an old iPad**
@@ -189,6 +210,7 @@ docker compose up -d --build
 - YouTube client: `http://<server>:8080/tube/`
 - Movies: `http://<server>:8080/movies/`
 - Music: `http://<server>:8080/music/`
+- Links: `http://<server>:8080/links/` (and the extensions in `chrome-extension/`, `firefox-extension/`; see [docs/links.md](docs/links.md))
 - Panel: VNC at `<server>:5900` (no password)
 - Web browser: VNC at `<server>:5901` (no password)
 
@@ -256,6 +278,32 @@ so Let's Encrypt sends no expiry warnings; the panel's HTTPS line shows the days
   creates the folders first anyway.
 - `certs/` is not in git (it holds the token and the keys); copy it when you move the server.
 
+## Login form for the https address (optional)
+
+By default Lamplit has no passwords on the home network. If the server has an https name (`tools/cert.sh`), all
+projects opened via that name can be put behind one sign-in form: every request to the https name needs the signed
+`lamplit_session` cookie, and without it the login page is shown in place of the requested page (the address in the
+browser stays; after signing in the page opens). LAN addresses (the server's IP, `.local`/`.lan` names) stay
+passwordless; plain `http://` to the https name redirects to `https://`.
+
+```sh
+tools/manage.sh auth set [LOGIN]      # asks the password twice (hidden); or: printf 'pass\npass\n' | … auth set LOGIN
+tools/manage.sh auth                  # status: login, protected hosts, service
+tools/manage.sh auth off              # remove the login form (all addresses open again)
+```
+
+- The password is stored only as a PBKDF2-SHA256 hash (`AUTH_USER`, `AUTH_PASSWORD_HASH` in `.env`, not in git); a new
+  password signs out every browser. Sessions last `AUTH_TTL_HOURS` (default 720 = 30 days). The cookie is HttpOnly,
+  Secure and SameSite=None, so the link exchange extensions in the same browser profile can use the site login. After
+  10 failed attempts from one address in 5 minutes the form answers 429. Interface: Ukrainian, English, Russian.
+- The login form comes from the small `auth/` service (`lamplit-auth`, port 8091, internal); nginx checks it with
+  `auth_request` on every request and proxies `/__login` (the form), `/__logout` and the check. Without `AUTH_USER` /
+  `AUTH_PASSWORD_HASH` the service lets everything through, so the gate is off by default.
+- The gate covers every path of the https name (all sections, `/api/ping`, `/apps/`, the link API). The Android app,
+  scripts and the extensions can keep using the LAN address (open, no login), or the extensions work with the cookie
+  after you sign in on the site in that browser. The PWA at `https://<name>/links/` signs in with the same form; the
+  logout link is `/__logout` and also in the start page footer.
+
 ## Apps for Android and desktops
 
 The apps are not in any store: GitHub Actions builds them, and the server offers them on its start page. To put the
@@ -300,9 +348,11 @@ scp "Book.fb2" user@server:lamplit/books/"Author Name"/
 | `media` | (8096) | local movie library — `media/`, Python stdlib + Jinja2 + GuessIt + FFmpeg (VA-API); [details](docs/movies.md) |
 | `music` | (8097) | home music library — `music/`, Python stdlib + Jinja2 + Mutagen + FFmpeg; [details](docs/music.md) |
 | `music-out` | host network | music on Google Cast, AirPlay, Squeezebox (port 3483) and Bluetooth devices |
+| `link-exchange` | (8098) | links shared between devices — `/links/` and the Chrome/Firefox extensions; `link-exchange/`, Python stdlib + Jinja2; [details](docs/links.md) |
+| `auth` | (8091) | the sign-in form for the https name(s) — `auth/`, Python stdlib; set a login with `tools/manage.sh auth set`; cookie sessions, off until configured |
 | `browservice` | (8080) | optional image-based panel for old Safari, `panel` profile |
 
-The `reader`, `tube`, `media` and `music` services have a healthcheck (`docker compose ps` shows `healthy` or `unhealthy`).
+The `reader`, `tube`, `media`, `music` and `link-exchange` services have a healthcheck (`docker compose ps` shows `healthy` or `unhealthy`).
 
 Data (not part of the repository):
 
@@ -316,6 +366,7 @@ Data (not part of the repository):
 | `tube-data/` | `profiles.json` + `users/` (profiles: subscriptions, history, lists), `cookies/` (optional YouTube sign-in per profile), `cache/` (videos, size-limited), `saved/` (videos saved on the server), `img/` (thumbnails) |
 | `media-data/` | `config.json` (sources, cache folder), `media.db` (files, folders), `thumbs/` (preview frames), `cache/` (transcoded segments), `subs/`, `profiles.json` + `users/` (positions) |
 | `music-data/` | `config.json` (library folder), `music.db`, `art/` (covers, photos), `cache/` (MP3 for old browsers), `bluetooth/` (pairings), `outputs.json` (state of the network devices), `out/` (socket of `music-out`) |
+| `link-exchange-data/` | `links.json` — users (collections), their groups and links (the last 500 per user) |
 | `apps-data/` | the apps the server offers: `android/lamplit.apk` + `version`, `desktop/` (Linux, Windows and macOS builds + `version`), `apps.json` (`/api/ping`) |
 | `data/` | browser profile of Browservice |
 
@@ -344,6 +395,9 @@ Data (not part of the repository):
 | `MUSIC_HOST_DIR` | `/media` | host folder (read-only) in which the music library folder is chosen (in its Settings) |
 | `MUSIC_ROOT` | `/host/blackbox_music` | first start only: the music library folder inside the container (`/host/…` = inside `MUSIC_HOST_DIR`); then Settings |
 | `MUSIC_RESCAN_HOURS` | `6` | how often the music library is rescanned (hours) |
+| `AUTH_USER` | — | login of the sign-in form for the https name(s); set by `tools/manage.sh auth set`, empty = gate off |
+| `AUTH_PASSWORD_HASH` | — | PBKDF2-SHA256 hash of that login's password (no plaintext), written by `tools/manage.sh auth set` |
+| `AUTH_TTL_HOURS` | `720` | how long a sign-in cookie is valid (hours) |
 
 Reader appearance is configured inside the reader and stored in a cookie per profile and device (`rs_<profile>`).
 Defaults, fonts and themes are in `reader/prefs.py` (`SPEC`, `FONTS`, `THEMES`).
@@ -435,6 +489,7 @@ tools/manage.sh apk                    # fetch the newest Android APK (needs gh)
 tools/manage.sh desktop                # fetch the newest desktop app (needs gh)
 tools/manage.sh test [args]            # the Python tests in a container (tools/test.sh)
 tools/manage.sh https                  # https: status | token | issue NAME [IP] | renew (see HTTPS)
+tools/manage.sh auth                   # sign-in form for the https name: status | set [LOGIN] | off
 ```
 
 Changing the panel: edit `tui/src/main.rs` and push; the "Server panel" workflow builds the binary and commits
@@ -468,13 +523,14 @@ use `--force-recreate` rather than `nginx -s reload`.
 - `tools/fetch-android-apk.sh`, `tools/fetch-desktop-app.sh`, `tools/apps-index.py` — put the newest app builds into
   `apps-data/` and list them for the start page ([Apps](#apps-for-android-and-desktops)).
 - `tools/test.sh [pytest args]` — the Python tests in a throwaway container ([Development and tests](#development-and-tests)).
+- `tools/manage.sh auth` — the sign-in form for the https name(s): `status`, `set [LOGIN]` (password asked hidden), `off` ([Login form](#login-form-for-the-https-address-optional)).
 - `tools/md2pdf.py` — Markdown → PDF using Chromium from the panel image (nothing to install on the server).
 - `tools/cert.sh NAME` — https with a Let's Encrypt certificate through a Cloudflare DNS check, without opening the
   server to the internet; step by step in [HTTPS (optional)](#https-optional).
 
 ## Development and tests
 
-`tools/test.sh [pytest arguments]` runs the Python tests in `tests/` in a throwaway Docker container. The image (`tests/Dockerfile`) holds the packages of the four Python services (reader, music, media, tube) and pytest. Example: `tools/test.sh tests/test_reader_store.py -q`. `tools/manage.sh test` and the panel's `T` key run the same.
+`tools/test.sh [pytest arguments]` runs the Python tests in `tests/` in a throwaway Docker container. The image (`tests/Dockerfile`) holds the packages of the Python services (reader, music, media, tube, link-exchange, auth) and pytest. Example: `tools/test.sh tests/test_reader_store.py -q`. `tools/manage.sh test` and the panel's `T` key run the same.
 
 ## Technologies
 
@@ -493,15 +549,18 @@ use `--force-recreate` rather than `nginx -s reload`.
 
 ## Security
 
-Lamplit is a project for a private home network; it was never meant to be published on the internet. There is no
-authentication: anyone who reaches the server can use every section, change settings and profiles, delete data and
-start downloads. Do not forward any of its ports on the router (8080, 443, 5900, 5901, 3483, 6000–6031) and do not put
-it behind a public proxy or tunnel; for access from outside use a VPN into the home network (e.g. WireGuard or
-Tailscale). The https address made by `tools/cert.sh` stays local as well: its DNS name points to the server's LAN
-address and the certificate is issued through a DNS check, so no port is opened to the internet. Anyone on the network who connects to 5901 gets the web browser
-with all sites you are logged in to.
+Lamplit is a project for a private home network; it was never meant to be published on the internet. By default
+there is no authentication on the local network: anyone who reaches the server by its IP or `.local` name can use
+every section, change settings and profiles, delete data and start downloads. The optional sign-in form
+([Login form for the https address](#login-form-for-the-https-address-optional)) protects every project when opened
+through the https name (the server's own domain), but it is not a substitute for keeping the server off the internet:
+do not forward any of its ports on the router (8080, 443, 5900, 5901, 3483, 6000–6031) and do not put it behind a
+public proxy or tunnel; for access from outside use a VPN into the home network (e.g. WireGuard or Tailscale). The
+https address made by `tools/cert.sh` stays local as well: its DNS name points to the server's LAN address and the
+certificate is issued through a DNS check, so no port is opened to the internet. Anyone on the network who connects to
+5901 gets the web browser with all sites you are logged in to.
 
-Web pages of other sites open in your browser get no access either: nginx answers only to the server's own names. A Host name is accepted when it is an IP address, `localhost`, a one-word name, a name ending in `.local`, `.lan`, `.home`, `.home.arpa` or `.internal`, or the https name that `tools/cert.sh` writes to `certs/tls/https.hosts` (add any other name you use there, one `name 0;` per line); any other name gets 403. Requests that change something (POST and the like) from a page of another site (its Origin or Referer) get 403 too; requests without these headers (the apps, curl, players) pass.
+Web pages of other sites open in your browser get no access either: nginx answers only to the server's own names. A Host name is accepted when it is an IP address, `localhost`, a one-word name, a name ending in `.local`, `.lan`, `.home`, `.home.arpa` or `.internal`, or the https name that `tools/cert.sh` writes to `certs/tls/https.hosts` (add any other name you use there, one `name 0;` per line); any other name gets 403. Requests that change something (POST and the like) from a page of another site (its Origin or Referer) get 403 too; requests without these headers (the apps, curl, players) pass. The only exception is the link exchange's Chrome/Firefox extensions: their origin may change only `/links/api/`; their links are stored on the server without passwords, like everything else in Lamplit.
 
 Book files are untrusted: the reader keeps only an allowlist of HTML tags and attributes (scripts, inline SVG and MathML and unsafe links are removed) and serves other files of a book as downloads unless they are images, fonts or CSS. API keys saved in Movies' Settings are not shown again (only their last 4 characters).
 

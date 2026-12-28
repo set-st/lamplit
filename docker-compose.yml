@@ -240,3 +240,54 @@ services:
       timeout: 5s
       retries: 3
       start_period: 60s
+
+  # Single sign-in form for the https host name(s): nginx asks it about the session cookie (auth_request); without
+  # AUTH_USER / AUTH_PASSWORD_HASH it lets everything through. Set a login with tools/manage.sh auth set (see README).
+  auth:
+    build: ./auth
+    image: lamplit-auth:local
+    container_name: lamplit-auth
+    restart: unless-stopped
+    expose:
+      - "8091"
+    command: ["python3", "-u", "/app/app.py"]
+    environment:
+      - AUTH_USER=${AUTH_USER:-}
+      - AUTH_PASSWORD_HASH=${AUTH_PASSWORD_HASH:-}
+      - AUTH_TTL_HOURS=${AUTH_TTL_HOURS:-720}
+      - AUTH_HOSTS_FILE=/tls/https.hosts
+    volumes:
+      - ./auth:/app:ro
+      - ./certs/tls:/tls:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8091/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # Links shared between devices: http://<server>:8080/links/ and the Chrome/Firefox extensions
+  # (chrome-extension/, firefox-extension/; see docs/links.md).
+  link-exchange:
+    build: ./link-exchange
+    image: link-exchange:local
+    container_name: link-exchange
+    restart: unless-stopped
+    expose:
+      - "8098"
+    command: ["python3", "-u", "/app/app.py"]
+    environment:
+      - LINKS_DATA=/data
+    volumes:
+      - ./link-exchange:/app:ro
+      - ./shared:/shared:ro
+      - ./chrome-extension:/extensions/chrome:ro    # offered for download on /links/extensions
+      - ./firefox-extension:/extensions/firefox:ro
+      - ./link-exchange-data:/data
+      - /etc/localtime:/etc/localtime:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8098/links/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s

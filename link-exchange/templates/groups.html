@@ -1,0 +1,79 @@
+{# Link groups of the current user: create, rename and delete groups (the links of a deleted group stay ungrouped). #}
+{% import 'shared/ui.html' as ui %}
+<!DOCTYPE html><html lang="{{ lg }}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="{{ t('links') }}">
+<link rel="icon" type="image/png" sizes="32x32" href="/links/favicon.png">
+<link rel="apple-touch-icon" href="/links/_icon.png">
+<link rel="manifest" href="/links/manifest.webmanifest">
+<meta name="theme-color" content="#0f0f0f">
+<title>{{ t('groups_title') }} · {{ user.name }} · Lamplit</title>
+<link rel="stylesheet" href="{{ static('base.css') }}"><link rel="stylesheet" href="{{ static('links.css') }}">
+</head><body>
+{% set LOGO = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><rect x="1.5" y="3" width="21" height="18" rx="2.5" fill="#1e88e5"/><path d="M9.2 15.3a3.6 3.6 0 0 1 0-5.1l2.1-2.1a3.6 3.6 0 0 1 5.1 5.1l-1 1-1.4-1.4 1-1a1.6 1.6 0 0 0-2.3-2.3l-2.1 2.1a1.6 1.6 0 0 0 0 2.3l1.4 1.4a3.6 3.6 0 0 1-2.8 0zm5.6-6.6a3.6 3.6 0 0 1 0 5.1l-2.1 2.1a3.6 3.6 0 0 1-5.1-5.1l1-1 1.4 1.4-1 1a1.6 1.6 0 0 0 2.3 2.3l2.1-2.1a1.6 1.6 0 0 0 0-2.3L11.9 9a3.6 3.6 0 0 1 2.9-.3z" fill="#fff" transform="translate(0 .6)"/></svg>' %}
+{{ ui.header(P, LOGO, t('groups_title'), t('search'), '', me=me, back=true, back_href=P, search='', who_title=t('who')) }}
+<main class="wrap">
+  {% if success %}<div class="notice ok" role="status">{{ success }}</div>{% endif %}
+  {% if error %}<div class="notice err" role="alert">{{ error }}</div>{% endif %}
+
+  <div class="userbar">
+    <span class="ub-lbl">{{ t('collection') }}:</span>
+    <span class="uchips">
+      {% for u in users_view %}
+      <a class="uchip{{ ' on' if u.id == user.id else '' }}" href="{{ P }}groups?u={{ u.id }}">{{ ui.avatar(u.av) }}<span>{{ u.name }}</span><small>{{ u.link_count }}</small></a>
+      {% endfor %}
+    </span>
+    <span class="ub-links">
+      <a href="{{ P }}who">{{ t('profiles') }}</a>
+      <a href="{{ P }}">{{ t('links') }}</a>
+    </span>
+  </div>
+  <p class="hint groups-help">{{ t('groups_help') }}</p>
+
+  <section class="compose" aria-label="{{ t('new_group') }}">
+    <form method="post" action="{{ P }}groups/add" class="addform" autocomplete="off">
+      <label class="field url"><span>{{ t('new_group') }}</span>
+        <input type="text" name="name" value="{{ form_name }}" maxlength="80" placeholder="{{ t('new_group') }}" required>
+      </label>
+      <button type="submit" class="btn primary">{{ t('add_group') }}</button>
+    </form>
+  </section>
+
+  {% if groups %}
+  <div class="group-list">
+    {% for gr in groups %}
+    <div class="group-row">
+      <div class="group-main">
+        <a class="group-name" href="{{ P }}?g={{ gr.id }}" title="{{ t('open_group') }}">{{ gr.name }}</a>
+        <span class="group-count">{{ t('count')|format(gr.count) }}</span>
+      </div>
+      <div class="group-actions">
+        <form method="post" action="{{ P }}groups/rename" class="inline-form group-rename">
+          <input type="hidden" name="id" value="{{ gr.id }}">
+          <input type="text" name="name" value="{{ gr.name }}" maxlength="80" aria-label="{{ t('rename_group') }}" required>
+          <button type="submit" class="btn small">{{ t('save') }}</button>
+        </form>
+        <form method="post" action="{{ P }}groups/delete" class="inline-form">
+          <input type="hidden" name="id" value="{{ gr.id }}">
+          <button type="submit" class="btn small danger" data-confirm="{{ t('confirm_delete_group') }}" onclick="return confirm(this.getAttribute('data-confirm'))">{{ t('delete_group') }}</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="muted hint">{{ t('delete_group_note') }}</p>
+  {% else %}
+  <div class="empty"><p>{{ t('no_groups') }}</p></div>
+  {% endif %}
+
+  <footer class="foot">
+    <div class="ext"><b><a href="{{ P }}extensions">{{ t('ext_title') }} →</a></b><span>{{ t('ext_help') }}</span></div>
+    <div class="langs">
+      <span class="muted">{{ t('lang') }}:</span>
+      {% for code, label in langs %}<a href="{{ P }}groups?l={{ code }}" class="{{ 'on' if code == lg else '' }}">{{ label }}</a>{% endfor %}
+    </div>
+  </footer>
+</main>
+<script src="{{ static('pwa.js') }}" defer></script>
+</body></html>

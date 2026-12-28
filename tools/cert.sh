@@ -18,6 +18,7 @@ CERTBOT_IMAGE_TAG=v5.10.0   # the same as the certbot service in docker-compose.
 # nginx refuses Host names it does not know (DNS rebinding); the https name is added to its list in certs/tls/https.hosts
 write_hosts() {
   printf '%s 0;\n' "$1" > certs/tls/https.hosts
+  printf '%s 1;\n' "$1" > certs/tls/https.protect   # nginx: this host needs the sign-in cookie and https
 }
 
 # Docker creates missing bind-mount sources as root-owned folders: certs/tls and certs/letsencrypt when proxy starts
@@ -31,8 +32,8 @@ prepare() {
       "rmdir /c/cloudflare.ini 2>/dev/null; mkdir -p /c/tls /c/letsencrypt; chown $(id -u):$(id -g) /c /c/tls"
   fi
   mkdir -p certs/letsencrypt certs/tls
-  # certificates made before certs/tls/https.hosts existed: the name is taken from https.conf
-  if [ -f certs/tls/https.conf ] && [ ! -f certs/tls/https.hosts ]; then
+  # certificates made before certs/tls/https.hosts (or https.protect) existed: the name is taken from https.conf
+  if [ -f certs/tls/https.conf ] && { [ ! -f certs/tls/https.hosts ] || [ ! -f certs/tls/https.protect ]; }; then
     old=$(sed -n 's#.*/live/\([a-z0-9.-]*\)/fullchain.pem;#\1#p' certs/tls/https.conf | head -1)
     [ -z "$old" ] || write_hosts "$old"
   fi

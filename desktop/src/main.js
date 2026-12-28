@@ -2,8 +2,8 @@
  * Lamplit for desktops (Electron): the sections of the home server in one window, as the Android app does it.
  * - A rail on the left: Movies, Music, Books, Tube (each in its own view that keeps its page while another one is
  *   shown) and the gear of the app's settings. A click on the open tab returns it to its start page.
- * - The server address is the server itself ("http://host:8080/"); the tabs are its "movies/", "music/", "books/" and
- *   "tube/". It is asked for on the first start and checked (/api/ping, nginx) before it is kept. Only the sections
+ * - The server address is the server itself ("http://host:8080/"); the tabs are its "movies/", "music/", "books/",
+ *   "tube/" and "links/". It is asked for on the first start and checked (/api/ping, nginx) before it is kept. Only the sections
  *   that run on the server get a tab (each is tried: its icon), and each can be turned off in the settings.
  * - The pages learn they run in the app from window.MediaApp and the user agent ("MediaLibApp/<version> (desktop)").
  * - A book's page (/read/<book>/<chapter>) is read without the rail; full-screen video covers the whole window and the
@@ -21,17 +21,17 @@ const i18n = require('./i18n');
 
 const BG = '#0f0f0f';
 const RAIL = { labels: 76, icons: 56 };
-const KEYS = ['movies', 'music', 'books', 'tube'];
+const KEYS = ['movies', 'music', 'books', 'tube', 'links'];
 const UI_DIR = path.join(__dirname, 'ui');
 const DEBUG = !!process.env.LAMPLIT_DEBUG;
 /** A small file of each section: it answers when the section runs (the server's start page does the same). */
-const PROBE = { movies: 'movies/favicon.png', music: 'music/favicon.png', books: 'read/_favicon.png', tube: 'tube/favicon.png' };
+const PROBE = { movies: 'movies/favicon.png', music: 'music/favicon.png', books: 'read/_favicon.png', tube: 'tube/favicon.png', links: 'links/favicon.png' };
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 // ------------------------------------------------------------------ settings (a JSON file in the app's data folder)
 const CFG_FILE = () => path.join(app.getPath('userData'), 'config.json');
-let cfg = { url: '', tabs: { movies: true, music: true, books: true, tube: true }, last: 'movies', labels: true, readFull: false, bounds: null, max: false };
+let cfg = { url: '', tabs: { movies: true, music: true, books: true, tube: true, links: true }, last: 'movies', labels: true, readFull: false, bounds: null, max: false };
 function loadCfg() {
   try { cfg = Object.assign(cfg, JSON.parse(fs.readFileSync(CFG_FILE(), 'utf8'))); } catch (e) { /* first start */ }
   if (process.env.LAMPLIT_URL && !cfg.url) cfg.url = process.env.LAMPLIT_URL;
@@ -42,7 +42,7 @@ function serverOf(u) {
   u = (u || '').trim();
   if (!u) return '';
   u = u.replace(/[?#].*$/, '').replace(/\/+$/, '');
-  u = u.replace(/\/(movies|music|books|tube|read|start)$/, '');
+  u = u.replace(/\/(movies|music|books|tube|links|read|start)$/, '');
   return u + '/';
 }
 let saveTimer = null;
@@ -298,6 +298,7 @@ function ownerOf(url) {
   if (rest.startsWith('music')) return 'music';
   if (rest.startsWith('books') || rest.startsWith('read/')) return 'books';
   if (rest.startsWith('tube')) return 'tube';
+  if (rest.startsWith('links')) return 'links';
   return null;
 }
 

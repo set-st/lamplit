@@ -6,6 +6,7 @@ const T = {
   music: ['Музика', 'Music', 'Музыка'],
   books: ['Книги', 'Books', 'Книги'],
   tube: ['Tube', 'Tube', 'Tube'],
+  links: ['Посилання', 'Links', 'Ссылки'],
   settings: ['Налаштування', 'Settings', 'Настройки'],
   server: ['Сервер', 'Server', 'Сервер'],
   server_help: ['Адреса вашого сервера, наприклад http://192.168.1.10:8080/',
@@ -66,7 +67,7 @@ const T = {
   forward: ['Вперед', 'Forward', 'Вперёд'],
   reload: ['Оновити', 'Reload', 'Обновить'],
   keys: ['Клавіші: F11 — на весь екран (Esc — вийти), Ctrl+1…4 — вкладки, Alt+← — назад, Ctrl+R — оновити сторінку, Ctrl+, — налаштування.',
-    'Keys: F11 — full screen (Esc to leave), Ctrl+1…4 — tabs, Alt+← — back, Ctrl+R — reload the page, Ctrl+, — settings.',
+    'Keys: F11 — full screen (Esc to leave), Ctrl+1…5 — tabs, Alt+← — back, Ctrl+R — reload the page, Ctrl+, — settings.',
     'Клавиши: F11 — на весь экран (Esc — выйти), Ctrl+1…4 — вкладки, Alt+← — назад, Ctrl+R — обновить страницу, Ctrl+, — настройки.'],
 };
 

@@ -1,4 +1,4 @@
-/* Shared by Movies, Music and Tube (shared/, mounted into each container at /shared and served by each app as
+/* Shared by Movies, Music, Tube, Books and Links (shared/, mounted into each container at /shared and served by each app as
    static/base.css): what must look the same in all of them. An app's own app.css comes after it (its accent colour,
    its pages). Old browsers first: no CSS variables (iOS 8), flexbox with -webkit- prefixes. */
 *{box-sizing:border-box;-webkit-tap-highlight-color:rgba(0,0,0,0)}

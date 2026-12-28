@@ -15,6 +15,7 @@
 #   tools/manage.sh apk                fetch the newest Android APK built by GitHub Actions
 #   tools/manage.sh desktop            fetch the newest desktop app built by GitHub Actions
 #   tools/manage.sh test [args…]       run the Python tests (tests/) in a throwaway container (tools/test.sh)
+#   tools/manage.sh auth [status|set [LOGIN]|off]   sign-in form for the https host name(s): set a login/password (hidden), show status, turn off
 #   tools/manage.sh https [status]     https: token, certificate, DNS name, renewal (README: "HTTPS (optional)")
 #   tools/manage.sh https token        save the Cloudflare API token (read from stdin / asked) into certs/cloudflare.ini
 #   tools/manage.sh https issue NAME [IP]   DNS record NAME → this server (made in Cloudflare if missing), certificate
@@ -78,7 +79,7 @@ status_box() {
 # what the services answer through nginx (port 8080) and the VNC port
 CHECKS=("Library|http://127.0.0.1:8080/books/" "Start page|http://127.0.0.1:8080/" "Movies|http://127.0.0.1:8080/movies/api/ping"
         "Tube|http://127.0.0.1:8080/tube/" "Music|http://127.0.0.1:8080/music/api/ping"
-        "Music devices|http://127.0.0.1:8080/music/api/out/devices")
+        "Music devices|http://127.0.0.1:8080/music/api/out/devices" "Links|http://127.0.0.1:8080/links/health")
 checks_rows() {
   local c name url code t
   for c in "${CHECKS[@]}"; do
@@ -203,10 +204,105 @@ do_https() {
   esac
 }
 
+# ---------------------------------------------------------------- auth (the single sign-in form for https host names)
+# The auth service (auth/) checks the signed session cookie; nginx asks it on every request. Settings live in .env:
+# AUTH_USER, AUTH_PASSWORD_HASH (pbkdf2_sha256:iterations:salt:hash from auth/passwd.py; no '$' because docker
+# compose would expand it; the password itself is never written).
+env_set() {  # KEY VALUE (through the environment, not the command line)
+  KEY="$1" VAL="$2" python3 - <<'PY'
+import os, pathlib
+p = pathlib.Path('.env')
+lines = p.read_text().splitlines() if p.exists() else []
+key, val = os.environ['KEY'], os.environ['VAL']
+out, done = [], False
+for line in lines:
+    if line.startswith(key + '='):
+        if not done:
+            out.append(key + '=' + val)
+            done = True
+    else:
+        out.append(line)
+if not done:
+    out.append(key + '=' + val)
+p.write_text('\n'.join(out) + '\n')
+PY
+}
+env_del() {  # KEY
+  KEY="$1" python3 - <<'PY'
+import os, pathlib
+p = pathlib.Path('.env')
+if p.exists():
+    key = os.environ['KEY']
+    lines = [l for l in p.read_text().splitlines() if not l.startswith(key + '=')]
+    p.write_text('\n'.join(lines) + ('\n' if lines else ''))
+PY
+}
+auth_protected() { sed -n 's/^\([^ ]*\) 1;.*/\1/p' certs/tls/https.protect 2>/dev/null | tr '\n' ' '; }
+
+auth_status() {
+  local user hash hosts
+  user=$(env_get AUTH_USER ''); hash=$(env_get AUTH_PASSWORD_HASH ''); hosts=$(auth_protected)
+  if [ -n "$user" ] && [ -n "$hash" ]; then ok "login form: enabled (login: ${B}${user}${N})"
+  else warn "login form: off (set a login: tools/manage.sh auth set)"; fi
+  if [ -n "$hosts" ]; then say "  protected host: ${hosts% } (https; http redirects there)"
+  else say "  no https host yet (tools/cert.sh NAME writes certs/tls/https.protect)"; fi
+  say "  LAN addresses (IP, .local/.lan) stay passwordless"
+  if is_running auth; then ok "  auth service runs"
+  else warn "  auth service is not running (docker compose up -d auth)"; fi
+  if [ -n "$user" ] && [ -n "$hash" ]; then
+    name=$(https_name)
+    [ -n "$name" ] && say "  login: https://$name/  logout: https://$name/__logout"
+  fi
+}
+
+auth_set() {
+  local login p1 p2 hash
+  if [ -t 0 ]; then
+    read -r -p "Login [${1:-$(id -un)}]: " login || true
+    [ -n "$login" ] || login=${1:-$(id -un)}
+    read -r -s -p "Password (input hidden): " p1; echo
+    read -r -s -p "Repeat password: " p2; echo
+  else
+    login=${1:-$(id -un)}
+    IFS= read -r p1 || true
+    IFS= read -r p2 || true
+  fi
+  [ -n "$login" ] || { err "login is required"; return 1; }
+  printf '%s' "$login" | grep -Eq '^[[:print:]]{1,64}$' || { err "login: 1..64 printable characters, no control chars"; return 1; }
+  [ -n "$p1" ] || { err "password is empty"; return 1; }
+  [ "$p1" = "$p2" ] || { err "passwords do not match"; return 1; }
+  [ ${#p1} -ge 6 ] || { err "password is too short (at least 6 characters)"; return 1; }
+  hash=$(printf '%s\n' "$p1" | python3 auth/passwd.py) || { err "could not hash the password"; return 1; }
+  unset p1 p2
+  env_set AUTH_USER "$login"
+  env_set AUTH_PASSWORD_HASH "$hash"
+  $DC up -d --build --force-recreate auth || { err "could not start the auth service"; return 1; }
+  ok "login form enabled (login: ${B}${login}${N}) for: $(auth_protected)"
+  say "  new logins sign out old sessions (open /__login to sign in)"
+  if ! is_running proxy; then warn "proxy is not running: start it (tools/manage.sh up proxy)"; fi
+}
+
+auth_off() {
+  env_del AUTH_USER
+  env_del AUTH_PASSWORD_HASH
+  $DC up -d --force-recreate auth || { err "could not recreate the auth service"; return 1; }
+  ok "login form off: all addresses are open again"
+}
+
+do_auth() {
+  local sub=${1:-status}; shift || true
+  case $sub in
+    status) auth_status ;;
+    set) auth_set "$@" ;;
+    off|disable) auth_off ;;
+    *) err "auth: status | set [LOGIN] | off"; return 1 ;;
+  esac
+}
+
 # ---------------------------------------------------------------- actions
 # a fresh clone: the folders the services mount (else docker makes them root-owned) and .env from the example
 first_run() {
-  mkdir -p books export certs/tls certs/letsencrypt 2>/dev/null
+  mkdir -p books export certs/tls certs/letsencrypt link-exchange-data 2>/dev/null
   [ -f .env ] || { cp .env.example .env && warn "created .env from .env.example: check it (HA_URL, MEDIA_SOURCES, …)"; }
 }
 do_up() { first_run; if [ $# -eq 0 ]; then $DC up -d; else $DC --profile '*' up -d "$@"; fi; }
@@ -259,7 +355,9 @@ do_deploy() {
       music/out_*|music/outputs.py) plan[music-out]=${plan[music-out]:-restart} ;;
       music/lib.py) plan[music]=${plan[music]:-restart}; plan[music-out]=${plan[music-out]:-restart} ;;
       music/Dockerfile) plan[music]=rebuild ;;        music/*) plan[music]=${plan[music]:-restart} ;;
-      shared/*) for s in media music tube reader; do plan[$s]=${plan[$s]:-restart}; done ;;
+      link-exchange/Dockerfile) plan[link-exchange]=rebuild ;; link-exchange/*) plan[link-exchange]=${plan[link-exchange]:-restart} ;;
+      auth/Dockerfile) plan[auth]=rebuild ;; auth/*) plan[auth]=${plan[auth]:-restart} ;;
+      shared/*) for s in media music tube reader link-exchange; do plan[$s]=${plan[$s]:-restart}; done ;;
       fb2c/Dockerfile) plan[fb2-converter]=rebuild ;; fb2c/*) plan[fb2-converter]=${plan[fb2-converter]:-restart} ;;
       vnc/*) plan[vnc-panel]=rebuild; is_running vnc-browser && plan[vnc-browser]=rebuild ;;
       browservice/*) is_running browservice && plan[browservice]=rebuild ;;
@@ -329,6 +427,7 @@ menu() {
     row "${B}3${N} restart…           ${B}7${N} logs…"
     row "${B}4${N} stop…              ${B}8${N} follow logs… ${D}(Ctrl+C back)${N}"
     row "${B}h${N} https: status ${D}(set up: tools/manage.sh https token | issue NAME, or ./manage → h)${N}"
+    row "${B}a${N} login form: status ${D}(set: tools/manage.sh auth set | off)${N}"
     bot
     read -r -s -n1 -p "  › " k; echo
     case $k in
@@ -342,6 +441,7 @@ menu() {
       8) mapfile -t s < <(pick); [ ${#s[@]} -gt 0 ] && { trap ':' INT; $DC --profile '*' logs -f --tail 40 "${s[0]}"; trap - INT; } ;;
       9) do_apk; pause ;;
       h|H) https_status; pause ;;
+      a|A) auth_status; pause ;;
       0|q|Q) clear 2>/dev/null; exit 0 ;;
     esac
   done
@@ -367,6 +467,7 @@ case $cmd in
   desktop) do_desktop ;;
   test) do_test "$@" ;;
   https) do_https "$@" ;;
-  -h|--help|help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
+  auth) do_auth "$@" ;;
+  -h|--help|help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) err "unknown command: $cmd (see tools/manage.sh help)"; exit 1 ;;
 esac

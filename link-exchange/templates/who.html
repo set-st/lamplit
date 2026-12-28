@@ -1,0 +1,67 @@
+{# Profiles of Links ("Who is this?"): pick a user, add, rename or delete them (each user has their own collection). #}
+{% import 'shared/ui.html' as ui %}
+<!DOCTYPE html><html lang="{{ lg }}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="{{ t('links') }}">
+<link rel="icon" type="image/png" sizes="32x32" href="/links/favicon.png">
+<link rel="apple-touch-icon" href="/links/_icon.png">
+<link rel="manifest" href="/links/manifest.webmanifest">
+<meta name="theme-color" content="#0f0f0f">
+<title>{{ t('profiles') }} · Lamplit</title>
+<link rel="stylesheet" href="{{ static('base.css') }}"><link rel="stylesheet" href="{{ static('links.css') }}">
+</head><body>
+{% set LOGO = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><rect x="1.5" y="3" width="21" height="18" rx="2.5" fill="#1e88e5"/><path d="M9.2 15.3a3.6 3.6 0 0 1 0-5.1l2.1-2.1a3.6 3.6 0 0 1 5.1 5.1l-1 1-1.4-1.4 1-1a1.6 1.6 0 0 0-2.3-2.3l-2.1 2.1a1.6 1.6 0 0 0 0 2.3l1.4 1.4a3.6 3.6 0 0 1-2.8 0zm5.6-6.6a3.6 3.6 0 0 1 0 5.1l-2.1 2.1a3.6 3.6 0 0 1-5.1-5.1l1-1 1.4 1.4-1 1a1.6 1.6 0 0 0 2.3 2.3l2.1-2.1a1.6 1.6 0 0 0 0-2.3L11.9 9a3.6 3.6 0 0 1 2.9-.3z" fill="#fff" transform="translate(0 .6)"/></svg>' %}
+{{ ui.header(P, LOGO, t('profiles'), t('search'), '', me=me, back=true, back_href=P, search='', who_title=t('who')) }}
+<main class="wrap">
+  {% if success %}<div class="notice ok" role="status">{{ success }}</div>{% endif %}
+  {% if error %}<div class="notice err" role="alert">{{ error }}</div>{% endif %}
+  <p class="hint who-help">{{ t('who_help') }}</p>
+
+  <div class="whos">
+    {% for u in users_view %}
+    <a class="pf{{ ' on' if u.id == user.id else '' }}" href="{{ P }}?u={{ u.id }}">{{ ui.avatar(u.av) }}<b>{{ u.name }}</b><small>{{ t('count')|format(u.link_count) }}</small></a>
+    {% endfor %}
+  </div>
+
+  <section class="compose" aria-label="{{ t('add_user') }}">
+    <form method="post" action="{{ P }}who/add" class="addform" autocomplete="off">
+      <label class="field url"><span>{{ t('user_name') }}</span>
+        <input type="text" name="name" maxlength="60" required aria-label="{{ t('user_name') }}">
+      </label>
+      <button type="submit" class="btn primary">{{ t('add_user') }}</button>
+    </form>
+  </section>
+
+  <section class="who-manage" aria-label="{{ t('profiles') }}">
+    {% for u in users_view %}
+    <div class="who-row">
+      <form method="post" action="{{ P }}who/rename" class="inline-form who-rename">
+        <input type="hidden" name="id" value="{{ u.id }}">
+        <input type="text" name="name" value="{{ u.name }}" maxlength="60" aria-label="{{ t('user_name') }}" required>
+        <button type="submit" class="btn small">{{ t('save') }}</button>
+      </form>
+      <div class="who-actions">
+        {% if u.id != user.id %}<a class="btn small" href="{{ P }}?u={{ u.id }}">{{ t('open') }}</a>{% endif %}
+        {% if users_view|length > 1 %}
+        <form method="post" action="{{ P }}who/delete" class="inline-form">
+          <input type="hidden" name="id" value="{{ u.id }}">
+          <button type="submit" class="btn small danger" data-confirm="{{ t('confirm_delete_user') }}" onclick="return confirm(this.getAttribute('data-confirm'))">{{ t('delete') }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+    <p class="muted hint">{% if users_view|length == 1 %}{{ t('last_user_note') }}{% else %}{{ t('delete_user_note') }}{% endif %}</p>
+  </section>
+
+  <footer class="foot">
+    <div class="ext"><b>{{ t('ext_h') }}</b><span>{{ t('ext_help') }}</span></div>
+    <div class="langs">
+      <span class="muted">{{ t('lang') }}:</span>
+      {% for code, label in langs %}<a href="{{ P }}who?l={{ code }}" class="{{ 'on' if code == lg else '' }}">{{ label }}</a>{% endfor %}
+    </div>
+  </footer>
+</main>
+<script src="{{ static('pwa.js') }}" defer></script>
+</body></html>

@@ -1,0 +1,118 @@
+{# The Links page: shared header (shared/ui.html), the users (collections), groups and links. #}
+{% import 'shared/ui.html' as ui %}
+<!DOCTYPE html><html lang="{{ lg }}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="{{ t('links') }}">
+<link rel="icon" type="image/png" sizes="32x32" href="/links/favicon.png">
+<link rel="apple-touch-icon" href="/links/_icon.png">
+<link rel="manifest" href="/links/manifest.webmanifest">
+<meta name="theme-color" content="#0f0f0f">
+<title>{{ t('links') }} · {{ user.name }} · Lamplit</title>
+<link rel="stylesheet" href="{{ static('base.css') }}"><link rel="stylesheet" href="{{ static('links.css') }}">
+</head><body>
+{% set LOGO = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><rect x="1.5" y="3" width="21" height="18" rx="2.5" fill="#1e88e5"/><path d="M9.2 15.3a3.6 3.6 0 0 1 0-5.1l2.1-2.1a3.6 3.6 0 0 1 5.1 5.1l-1 1-1.4-1.4 1-1a1.6 1.6 0 0 0-2.3-2.3l-2.1 2.1a1.6 1.6 0 0 0 0 2.3l1.4 1.4a3.6 3.6 0 0 1-2.8 0zm5.6-6.6a3.6 3.6 0 0 1 0 5.1l-2.1 2.1a3.6 3.6 0 0 1-5.1-5.1l1-1 1.4 1.4-1 1a1.6 1.6 0 0 0 2.3 2.3l2.1-2.1a1.6 1.6 0 0 0 0-2.3L11.9 9a3.6 3.6 0 0 1 2.9-.3z" fill="#fff" transform="translate(0 .6)"/></svg>' %}
+{{ ui.header(P, LOGO, t('links'), t('search'), q, me=me, search='', sf_extra=search_hidden, who_title=t('who')) }}
+<main class="wrap">
+  {% if success %}<div class="notice ok" role="status">{{ success }}</div>{% endif %}
+  {% if error %}<div class="notice err" role="alert">{{ error }}</div>{% endif %}
+  {% if prefill %}<div class="notice info">{{ t('share_prefill') }}</div>{% endif %}
+
+  <div class="userbar">
+    <span class="ub-lbl">{{ t('collection') }}:</span>
+    <span class="uchips">
+      {% for u in users_view %}
+      <a class="uchip{{ ' on' if u.id == user.id else '' }}" href="{{ P }}?u={{ u.id }}">{{ ui.avatar(u.av) }}<span>{{ u.name }}</span><small>{{ u.link_count }}</small></a>
+      {% endfor %}
+    </span>
+    <span class="ub-links">
+      <a href="{{ P }}who">{{ t('profiles') }}</a>
+      <a href="{{ P }}groups">{{ t('manage_groups') }}</a>
+    </span>
+  </div>
+
+  {% if ungrouped or groups %}
+  <nav class="groups" aria-label="{{ t('group') }}">
+    <a class="gchip{{ ' on' if not group_key else '' }}" href="{{ P }}{% if q %}?q={{ q|urlencode }}{% endif %}">{{ t('all') }}<span>{{ user.link_count }}</span></a>
+    {% for gr in groups %}
+    <a class="gchip{{ ' on' if group_key == (gr.id|string) else '' }}" href="{{ P }}?g={{ gr.id }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ gr.name }}<span>{{ gr.count }}</span></a>
+    {% endfor %}
+    {% if ungrouped %}
+    <a class="gchip{{ ' on' if group_key == 'none' else '' }}" href="{{ P }}?g=none{% if q %}&q={{ q|urlencode }}{% endif %}">{{ t('no_group') }}<span>{{ ungrouped }}</span></a>
+    {% endif %}
+  </nav>
+  {% endif %}
+
+  <section class="compose" aria-label="{{ t('add') }}">
+    <form method="post" action="{{ P }}add" class="addform" autocomplete="off">
+      <input type="hidden" name="g" value="{{ group_key }}">
+      <label class="field url"><span>{{ t('url') }}</span>
+        <input type="text" inputmode="url" name="url" value="{{ form_url or prefill_url }}" placeholder="{{ t('url_ph') }}" required>
+      </label>
+      <label class="field title"><span>{{ t('title_ph') }}</span>
+        <input type="text" name="title" value="{{ form_title or prefill_title }}" placeholder="{{ t('title_ph') }}" maxlength="300">
+      </label>
+      <label class="field group"><span>{{ t('group') }}</span>
+        <select name="group_id" aria-label="{{ t('group') }}">
+          <option value="">{{ t('no_group') }}</option>
+          {% for gr in groups %}<option value="{{ gr.id }}"{% if form_group == gr.id %} selected{% endif %}>{{ gr.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="btn primary">{{ t('send') }}</button>
+    </form>
+  </section>
+
+  <div class="listhead">
+    <p class="muted found">{% if q or group_key %}{{ t('found')|format(links|length) }}{% else %}{{ t('count')|format(user.link_count) }}{% endif %}</p>
+  </div>
+
+  {% if links %}
+  <ul class="links">
+    {% for l in links %}
+    <li class="link">
+      <div class="li-main">
+        <a class="li-title" href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.title or l.url }}</a>
+        <div class="li-meta">
+          <span class="li-domain">{{ l.domain }}</span>
+          {% if l.group_name %}<span class="li-group">{{ l.group_name }}</span>{% endif %}
+          {% if l.source_device %}<span class="li-dev">{{ t('from') }} {{ l.source_device }}</span>{% endif %}
+          <time class="li-time" datetime="{{ l.created_at }}">{{ fmt_time(l.created_at) }}</time>
+        </div>
+        {% if l.title %}<div class="li-url">{{ l.url }}</div>{% endif %}
+        <div class="li-controls">
+          <form method="post" action="{{ P }}move" class="li-move">
+            <input type="hidden" name="id" value="{{ l.id }}">
+            <input type="hidden" name="g" value="{{ group_key }}">
+            <label class="move-label">{{ t('group') }}</label>
+            <select name="group_id" aria-label="{{ t('group') }}" onchange="this.form.submit()">
+              <option value="">{{ t('no_group') }}</option>
+              {% for gr in groups %}<option value="{{ gr.id }}"{% if l.group_id == gr.id %} selected{% endif %}>{{ gr.name }}</option>{% endfor %}
+            </select>
+            <noscript><button type="submit" class="btn tiny">{{ t('move') }}</button></noscript>
+          </form>
+        </div>
+      </div>
+      <form method="post" action="{{ P }}delete" class="li-del">
+        <input type="hidden" name="id" value="{{ l.id }}">
+        <input type="hidden" name="g" value="{{ group_key }}">
+        <button type="submit" class="icon-btn" title="{{ t('delete') }}" aria-label="{{ t('delete') }}">&times;</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="empty">
+    <p>{% if q %}{{ t('no_q') }}{% else %}{{ t('empty') }}{% endif %}</p>
+  </div>
+  {% endif %}
+
+  <footer class="foot">
+    <div class="ext"><b><a href="{{ P }}extensions">{{ t('ext_title') }} →</a></b><span>{{ t('ext_help') }}</span></div>
+    <div class="langs">
+      <span class="muted">{{ t('lang') }}:</span>
+      {% for code, label in langs %}<a href="{{ P }}?l={{ code }}{% if group_key %}&g={{ group_key }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}" class="{{ 'on' if code == lg else '' }}">{{ label }}</a>{% endfor %}
+    </div>
+  </footer>
+</main>
+<script src="{{ static('pwa.js') }}" defer></script>
+</body></html>

@@ -7,7 +7,7 @@ function msg(text, cls) { $('msg').textContent = text; $('msg').className = 'hel
 function tabs() {
   const box = $('tabs');
   box.textContent = '';
-  for (const k of ['movies', 'music', 'books', 'tube']) {
+  for (const k of ['movies', 'music', 'books', 'tube', 'links']) {
     const l = document.createElement('label'), s = document.createElement('span'), c = document.createElement('input'), i = document.createElement('i');
     l.className = 'sw'; s.textContent = T[k]; c.type = 'checkbox'; c.checked = !!cfg.tabs[k];
     if (cfg.avail && cfg.avail[k] === false) {        // the section does not run on the server: no tab for it

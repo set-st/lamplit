@@ -1,0 +1,77 @@
+{# Browser extensions: installation instructions and download links for Chrome and Firefox. #}
+{% import 'shared/ui.html' as ui %}
+<!DOCTYPE html><html lang="{{ lg }}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="{{ t('links') }}">
+<link rel="icon" type="image/png" sizes="32x32" href="/links/favicon.png">
+<link rel="apple-touch-icon" href="/links/_icon.png">
+<link rel="manifest" href="/links/manifest.webmanifest">
+<meta name="theme-color" content="#0f0f0f">
+<title>{{ t('ext_title') }} · Lamplit</title>
+<link rel="stylesheet" href="{{ static('base.css') }}"><link rel="stylesheet" href="{{ static('links.css') }}">
+</head><body>
+{% set LOGO = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><rect x="1.5" y="3" width="21" height="18" rx="2.5" fill="#1e88e5"/><path d="M9.2 15.3a3.6 3.6 0 0 1 0-5.1l2.1-2.1a3.6 3.6 0 0 1 5.1 5.1l-1 1-1.4-1.4 1-1a1.6 1.6 0 0 0-2.3-2.3l-2.1 2.1a1.6 1.6 0 0 0 0 2.3l1.4 1.4a3.6 3.6 0 0 1-2.8 0zm5.6-6.6a3.6 3.6 0 0 1 0 5.1l-2.1 2.1a3.6 3.6 0 0 1-5.1-5.1l1-1 1.4 1.4-1 1a1.6 1.6 0 0 0 2.3 2.3l2.1-2.1a1.6 1.6 0 0 0 0-2.3L11.9 9a3.6 3.6 0 0 1 2.9-.3z" fill="#fff" transform="translate(0 .6)"/></svg>' %}
+{{ ui.header(P, LOGO, t('ext_title'), t('search'), '', me=me, back=true, back_href=P, search='', who_title=t('who')) }}
+<main class="wrap">
+  <p class="hint ext-intro">{{ t('ext_sub') }}</p>
+
+  <div class="ext-grid">
+    <section class="ext-card">
+      <div class="ext-card-head">
+        <h2>{{ t('ext_chrome') }}</h2>
+        {% if ext.chrome.available %}<span class="ext-ver">{{ t('ext_version')|format(ext.chrome.version) }}</span>{% endif %}
+      </div>
+      {% if ext.chrome.available %}
+      <a class="btn primary dl-btn" href="{{ P }}extensions/chrome.zip" download="{{ ext.chrome.filename }}">{{ t('ext_download') }} · {{ t('ext_size')|format(ext.chrome.kb) }}</a>
+      {% else %}<p class="hint err-text">{{ t('ext_unavailable') }}</p>{% endif %}
+      <ol class="steps">
+        <li>{{ t('ext_chrome_1') }}</li>
+        <li>{{ t('ext_chrome_2') }}</li>
+        <li>{{ t('ext_chrome_3') }}</li>
+        <li>{{ t('ext_chrome_4') }}</li>
+      </ol>
+    </section>
+
+    <section class="ext-card">
+      <div class="ext-card-head">
+        <h2>{{ t('ext_firefox') }}</h2>
+        {% if ext.firefox.available %}<span class="ext-ver">{{ t('ext_version')|format(ext.firefox.version) }}</span>{% endif %}
+      </div>
+      {% if ext.firefox.available %}
+      <a class="btn primary dl-btn" href="{{ P }}extensions/firefox.xpi" download="{{ ext.firefox.filename }}">{{ t('ext_download') }} · {{ t('ext_size')|format(ext.firefox.kb) }}</a>
+      {% else %}<p class="hint err-text">{{ t('ext_unavailable') }}</p>{% endif %}
+      <ol class="steps">
+        <li>{{ t('ext_firefox_1') }}</li>
+        <li>{{ t('ext_firefox_2') }}</li>
+        <li>{{ t('ext_firefox_3') }}</li>
+        <li>{{ t('ext_firefox_4') }}</li>
+      </ol>
+    </section>
+  </div>
+
+  <section class="ext-after mobile-card">
+    <h2>{{ t('mobile_title') }}</h2>
+    <p>{{ t('mobile_text') }}</p>
+  </section>
+
+  <section class="ext-after">
+    <h2>{{ t('ext_after_title') }}</h2>
+    <p>{{ t('ext_after') }}</p>
+    {% if server_url %}
+    <div class="server-box"><span class="muted">{{ t('ext_server_label') }}</span> <code>{{ server_url }}</code></div>
+    {% endif %}
+    <p class="hint">{{ t('ext_note') }}</p>
+    <p class="back-row"><a class="btn small" href="{{ P }}">← {{ t('links') }}</a></p>
+  </section>
+
+  <footer class="foot">
+    <div class="ext"><b><a href="{{ P }}groups">{{ t('manage_groups') }} →</a></b><span>{{ t('groups_help') }}</span></div>
+    <div class="langs">
+      <span class="muted">{{ t('lang') }}:</span>
+      {% for code, label in langs %}<a href="{{ P }}extensions?l={{ code }}" class="{{ 'on' if code == lg else '' }}">{{ label }}</a>{% endfor %}
+    </div>
+  </footer>
+</main>
+<script src="{{ static('pwa.js') }}" defer></script>
+</body></html>

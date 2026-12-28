@@ -2,7 +2,7 @@
 
 # Lamplit for desktops (Linux, Windows, macOS)
 
-`desktop/` is the desktop app of the server: one window with the server's sections, Movies, Music, Books and Tube, as
+`desktop/` is the desktop app of the server: one window with the server's sections, Movies, Music, Books, Tube and Links, as
 the [Android app](android.md) does it on phones and TVs. It is an Electron shell around the same web pages the browsers
 get, so it needs no update when a service changes. It is built for Linux, Windows and macOS.
 
@@ -77,7 +77,7 @@ with "Retry" and "Settings" instead of a blank one.
 | Key | Action |
 |---|---|
 | F11 | full screen on/off |
-| Ctrl+1 … Ctrl+4 | the first, second… shown tab |
+| Ctrl+1 … Ctrl+5 | the first, second… shown tab |
 | Ctrl+, | Settings |
 | Esc | close Settings (once an address is kept); leave full-screen video |
 | Alt+← / Alt+→ (or the keyboard's Back / Forward keys) | back / forward in the open tab |
