@@ -280,7 +280,7 @@ tools/cert.sh media.example.com
 - **Теки від root.** Docker створює відсутні змонтовані теки від root (`certs/tls`, коли `proxy` стартує раніше).
   `tools/cert.sh` сам наводить лад у `certs/` через Docker, без sudo; [швидкий старт](#швидкий-старт) і так створює
   теки заздалегідь.
-- `certs/` не в git (там токен і ключі); переносьте його разом із сервером.
+- `certs/` не в git (там токен Cloudflare, сертифікати/ключі й хеші паролів у `certs/tls/auth-users.json`); переносьте його разом із сервером.
 
 ## Форма входу для https-адреси (необов'язково)
 
@@ -290,19 +290,32 @@ tools/cert.sh media.example.com
 входу сторінка відкривається). LAN-адреси (IP сервера, імена `.local`/`.lan`) лишаються без пароля; звичайний
 `http://` на https-ім'я перенаправляється на `https://`.
 
+Формою можуть користуватися кілька логінів; вони лежать у `certs/tls/auth-users.json` (режим 600, не в git, лише хеші
+паролів):
+
 ```sh
-tools/manage.sh auth set [ЛОГІН]      # двічі питає пароль (приховано); або: printf 'pass\npass\n' | … auth set ЛОГІН
-tools/manage.sh auth                  # статус: логін, захищені імена, сервіс
-tools/manage.sh auth off              # прибрати форму входу (усі адреси знову відкриті)
+tools/manage.sh auth                   # статус: користувачі, увімкнено/вимкнено, захищені імена, сервіс
+tools/manage.sh auth add [ЛОГІН]       # додати користувача (пароль двічі, приховано; або два рядки на stdin)
+tools/manage.sh auth set [ЛОГІН]       # задати/змінити пароль (додає логін, якщо його не було; сесії цього користувача завершуються)
+tools/manage.sh auth del ЛОГІН         # видалити користувача (його сесії завершуються одразу)
+tools/manage.sh auth on                # увімкнути форму (потрібен хоча б один користувач)
+tools/manage.sh auth off               # вимкнути форму, зберігши акаунти
 ```
 
-- Пароль зберігається лише як хеш PBKDF2-SHA256 (`AUTH_USER`, `AUTH_PASSWORD_HASH` у `.env`, не в git); новий пароль
-  завершує сесії всіх браузерів. Сесія живе `AUTH_TTL_HOURS` (типово 720 = 30 днів). Cookie має HttpOnly, Secure і
-  SameSite=None, тож розширення обміну посиланнями в тому самому профілі браузера можуть користуватися входом на сайт.
-  Після 10 невдалих спроб з однієї адреси за 5 хвилин форма відповідає 429. Мови: українська, англійська, російська.
+Те саме є в панелі сервера (`./manage`): клавіша `a` відкриває вікно форми входу (користувачі, додати, змінити
+пароль, видалити, увімкнути/вимкнути).
+
+- Паролі зберігаються лише як хеші PBKDF2-SHA256; `tools/manage.sh auth add|set` діє одразу, без перезапуску
+  (сервіс auth перечитує файл, коли змінюється його mtime). Старий одиночний `AUTH_USER` / `AUTH_PASSWORD_HASH` у
+  `.env` перша команда `auth` переносить у файл акаунтів (і він читається, поки перенесення не сталося); наявні cookie
+  лишаються чинними, бо хеш не змінюється. Сесія живе `AUTH_TTL_HOURS` (типово 720 = 30 днів). Cookie має HttpOnly,
+  Secure і SameSite=None, підписана хешем свого логіна, тож зміна/видалення одного користувача завершує сесії лише його;
+  розширення обміну посиланнями в тому самому профілі браузера можуть користуватися входом на сайт. Після 10 невдалих
+  спроб з однієї адреси за 5 хвилин форма відповідає 429. Мови: українська, англійська, російська.
 - Форму входу віддає маленький сервіс `auth/` (`lamplit-auth`, порт 8091, внутрішній); nginx перевіряє його через
-  `auth_request` на кожному запиті й проксує `/__login` (форма), `/__logout` та перевірку. Без `AUTH_USER` /
-  `AUTH_PASSWORD_HASH` сервіс усе пропускає, тож захист типово вимкнений.
+  `auth_request` на кожному запиті й проксує `/__login` (форма), `/__logout` та перевірку. Без акаунтів (або коли форму
+  вимкнено) сервіс усе пропускає, тож захист типово вимкнений. Пошкоджений файл акаунтів замикає доступ (хост лишається
+  за формою, ніхто не може увійти, доки файл не виправлено).
 - Які імена захищаються, не захардкожено в коді чи nginx: `tools/cert.sh NAME` пише `certs/tls/https.hosts`
   (`NAME 0;` для перевірки Host в nginx) і `certs/tls/https.protect` (`NAME 1;`: ім'я потребує https і cookie входу);
   nginx підключає `/etc/nginx/tls/*.protect`, сервіс `auth` читає `/tls/https.hosts` (змонтовано з `certs/tls/`), а
@@ -362,7 +375,7 @@ scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 | `music` | (8097) | домашня музична медіатека — `music/`, Python stdlib + Jinja2 + Mutagen + FFmpeg; [докладно](docs/music.uk.md) |
 | `music-out` | мережа хоста | музика на пристроях Google Cast, AirPlay, Squeezebox (порт 3483) і Bluetooth |
 | `link-exchange` | (8098) | посилання, якими ви ділитеся між пристроями — `/links/` і розширення Chrome/Firefox; `link-exchange/`, Python stdlib + Jinja2; [докладно](docs/links.uk.md) |
-| `auth` | (8091) | форма входу для https-імен(и) — `auth/`, Python stdlib; логін задається `tools/manage.sh auth set`; сесії на cookie, вимкнено, поки не налаштовано |
+| `auth` | (8091) | форма входу для https-імен(и) — `auth/`, Python stdlib; акаунти в `certs/tls/auth-users.json` (`tools/manage.sh auth add|set|del|on|off`, `./manage` → `a`); сесії на cookie, вимкнено, поки немає користувача |
 | `browservice` | (8080) | необов'язкова панель-«картинка» для старого Safari, профіль `panel` |
 
 Сервіси `reader`, `tube`, `media`, `music` і `link-exchange` мають перевірку справності (healthcheck): `docker compose ps` показує для них `healthy` або `unhealthy`.
@@ -408,8 +421,7 @@ scp "Книга.fb2" user@server:lamplit/books/"Ім'я Автора"/
 | `MUSIC_HOST_DIR` | `/media` | тека хоста (лише читання), в якій обирається тека музичної медіатеки (у її Налаштуваннях) |
 | `MUSIC_ROOT` | `/host/blackbox_music` | лише перший запуск: тека медіатеки в контейнері (`/host/…` = всередині `MUSIC_HOST_DIR`); далі — Налаштування |
 | `MUSIC_RESCAN_HOURS` | `6` | як часто пересканувати музичну медіатеку (години) |
-| `AUTH_USER` | — | логін форми входу для https-імен(и); задає `tools/manage.sh auth set`, порожньо = захист вимкнено |
-| `AUTH_PASSWORD_HASH` | — | хеш PBKDF2-SHA256 пароля цього логіна (без відкритого пароля), пише `tools/manage.sh auth set` |
+| `AUTH_USER`, `AUTH_PASSWORD_HASH` | — | старий одиночний логін форми входу (лишається лише до першої команди `auth`, яка переносить його в `certs/tls/auth-users.json`; зазвичай порожньо) |
 | `AUTH_TTL_HOURS` | `720` | скільки годин діє cookie входу |
 
 Оформлення читалки налаштовується в самій читалці й зберігається в cookie для кожного профілю й пристрою (`rs_<профіль>`).
@@ -504,7 +516,7 @@ tools/manage.sh apk                    # завантажити найновіш
 tools/manage.sh desktop                # завантажити найновіший десктопний додаток (потрібен gh)
 tools/manage.sh test [args]            # тести Python у контейнері (tools/test.sh)
 tools/manage.sh https                  # https: status | token | issue ІМʼЯ [IP] | renew (див. HTTPS)
-tools/manage.sh auth                   # форма входу для https-імені: status | set [ЛОГІН] | off
+tools/manage.sh auth                   # форма входу для https-імені: status | add [ЛОГІН] | set [ЛОГІН] | del ЛОГІН | on | off
 ```
 
 Зміни панелі: редагуйте `tui/src/main.rs` і пуште; workflow «Server panel» збирає бінарний файл і комітить `./manage`
@@ -538,7 +550,7 @@ docker compose stop vnc-panel && rm -rf vnc-data/chromium && docker compose up -
 - `tools/fetch-android-apk.sh`, `tools/fetch-desktop-app.sh`, `tools/apps-index.py` — кладуть найновіші збірки додатків
   в `apps-data/` і складають їхній список для стартової сторінки ([Додатки](#додатки-для-android-і-компютерів)).
 - `tools/test.sh [аргументи pytest]` — тести Python в одноразовому контейнері ([Розробка і тести](#розробка-і-тести)).
-- `tools/manage.sh auth` — форма входу для https-імен(и): `status`, `set [ЛОГІН]` (пароль питає приховано), `off` ([Форма входу](#форма-входу-для-https-адреси-необовязково)).
+- `tools/manage.sh auth` — форма входу для https-імен(и): користувачі в `certs/tls/auth-users.json` — `status`, `add [ЛОГІН]`, `set [ЛОГІН]`, `del ЛОГІН`, `on`, `off` ([Форма входу](#форма-входу-для-https-адреси-необовязково)).
 - `tools/md2pdf.py` — Markdown → PDF через Chromium з образу панелі (на сервері нічого не потрібно встановлювати).
 - `tools/cert.sh ІМʼЯ` — https із сертифікатом Let's Encrypt через перевірку DNS Cloudflare, без відкриття сервера
   в інтернет; покроково в [HTTPS (необов'язково)](#https-необовязково).

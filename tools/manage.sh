@@ -15,7 +15,7 @@
 #   tools/manage.sh apk                fetch the newest Android APK built by GitHub Actions
 #   tools/manage.sh desktop            fetch the newest desktop app built by GitHub Actions
 #   tools/manage.sh test [args…]       run the Python tests (tests/) in a throwaway container (tools/test.sh)
-#   tools/manage.sh auth [status|set [LOGIN]|off]   sign-in form for the https host name(s): set a login/password (hidden), show status, turn off
+#   tools/manage.sh auth [status|add|set|del|on|off]   login form for the https host name(s): users, passwords (hidden), enable/disable
 #   tools/manage.sh https [status]     https: token, certificate, DNS name, renewal (README: "HTTPS (optional)")
 #   tools/manage.sh https token        save the Cloudflare API token (read from stdin / asked) into certs/cloudflare.ini
 #   tools/manage.sh https issue NAME [IP]   DNS record NAME → this server (made in Cloudflare if missing), certificate
@@ -205,28 +205,12 @@ do_https() {
 }
 
 # ---------------------------------------------------------------- auth (the single sign-in form for https host names)
-# The auth service (auth/) checks the signed session cookie; nginx asks it on every request. Settings live in .env:
-# AUTH_USER, AUTH_PASSWORD_HASH (pbkdf2_sha256:iterations:salt:hash from auth/passwd.py; no '$' because docker
-# compose would expand it; the password itself is never written).
-env_set() {  # KEY VALUE (through the environment, not the command line)
-  KEY="$1" VAL="$2" python3 - <<'PY'
-import os, pathlib
-p = pathlib.Path('.env')
-lines = p.read_text().splitlines() if p.exists() else []
-key, val = os.environ['KEY'], os.environ['VAL']
-out, done = [], False
-for line in lines:
-    if line.startswith(key + '='):
-        if not done:
-            out.append(key + '=' + val)
-            done = True
-    else:
-        out.append(line)
-if not done:
-    out.append(key + '=' + val)
-p.write_text('\n'.join(out) + '\n')
-PY
-}
+# Accounts live in certs/tls/auth-users.json (mounted into the auth service at /tls/auth-users.json, mode 600):
+# several logins with PBKDF2-SHA256 hashes, never plaintext; auth/app.py re-reads the file when it changes, so
+# add/set/del/on/off apply at once without restarting anything. The old single AUTH_USER / AUTH_PASSWORD_HASH in
+# .env is moved into the file on the first auth command (and is still read by the auth service until then).
+AUTH_FILE="${AUTH_USERS_FILE:-certs/tls/auth-users.json}"
+AUTH_HASH=''
 env_del() {  # KEY
   KEY="$1" python3 - <<'PY'
 import os, pathlib
@@ -237,65 +221,146 @@ if p.exists():
     p.write_text('\n'.join(lines) + ('\n' if lines else ''))
 PY
 }
+auth_py() { python3 auth/users.py --file "$AUTH_FILE" "$@"; }
 auth_protected() { sed -n 's/^\([^ ]*\) 1;.*/\1/p' certs/tls/https.protect 2>/dev/null | tr '\n' ' '; }
 
-auth_status() {
-  local user hash hosts
-  user=$(env_get AUTH_USER ''); hash=$(env_get AUTH_PASSWORD_HASH ''); hosts=$(auth_protected)
-  if [ -n "$user" ] && [ -n "$hash" ]; then ok "login form: enabled (login: ${B}${user}${N})"
-  else warn "login form: off (set a login: tools/manage.sh auth set)"; fi
-  if [ -n "$hosts" ]; then say "  protected host: ${hosts% } (https; http redirects there)"
-  else say "  no https host yet (tools/cert.sh NAME writes certs/tls/https.protect)"; fi
-  say "  LAN addresses (IP, .local/.lan) stay passwordless"
-  if is_running auth; then ok "  auth service runs"
-  else warn "  auth service is not running (docker compose up -d auth)"; fi
-  if [ -n "$user" ] && [ -n "$hash" ]; then
-    name=$(https_name)
-    [ -n "$name" ] && say "  login: https://$name/  logout: https://$name/__logout"
+auth_migrate() {
+  local legacy_user legacy_hash
+  mkdir -p "$(dirname "$AUTH_FILE")" 2>/dev/null || true
+  legacy_user=$(env_get AUTH_USER '')
+  legacy_hash=$(env_get AUTH_PASSWORD_HASH '')
+  [ -n "$legacy_user" ] && [ -n "$legacy_hash" ] || return 0
+  [ ! -f "$AUTH_FILE" ] || return 0
+  if printf '%s\n' "$legacy_hash" | auth_py set "$legacy_user" --create >/dev/null 2>&1; then
+    env_del AUTH_USER
+    env_del AUTH_PASSWORD_HASH
+    say "old single login '${B}${legacy_user}${N}' moved to ${AUTH_FILE}"
+  else
+    warn "could not move the old login to ${AUTH_FILE} (it stays in .env and works as before)"
   fi
 }
 
-auth_set() {
-  local login p1 p2 hash
+auth_read_password() {
+  local p1 p2 hash
   if [ -t 0 ]; then
-    read -r -p "Login [${1:-$(id -un)}]: " login || true
-    [ -n "$login" ] || login=${1:-$(id -un)}
     read -r -s -p "Password (input hidden): " p1; echo
     read -r -s -p "Repeat password: " p2; echo
   else
-    login=${1:-$(id -un)}
     IFS= read -r p1 || true
     IFS= read -r p2 || true
   fi
-  [ -n "$login" ] || { err "login is required"; return 1; }
-  printf '%s' "$login" | grep -Eq '^[[:print:]]{1,64}$' || { err "login: 1..64 printable characters, no control chars"; return 1; }
   [ -n "$p1" ] || { err "password is empty"; return 1; }
   [ "$p1" = "$p2" ] || { err "passwords do not match"; return 1; }
   [ ${#p1} -ge 6 ] || { err "password is too short (at least 6 characters)"; return 1; }
   hash=$(printf '%s\n' "$p1" | python3 auth/passwd.py) || { err "could not hash the password"; return 1; }
   unset p1 p2
-  env_set AUTH_USER "$login"
-  env_set AUTH_PASSWORD_HASH "$hash"
-  $DC up -d --build --force-recreate auth || { err "could not start the auth service"; return 1; }
-  ok "login form enabled (login: ${B}${login}${N}) for: $(auth_protected)"
-  say "  new logins sign out old sessions (open /__login to sign in)"
-  if ! is_running proxy; then warn "proxy is not running: start it (tools/manage.sh up proxy)"; fi
+  AUTH_HASH=$hash
+}
+
+auth_show_hint() {
+  local name
+  name=$(https_name)
+  if [ -n "$name" ]; then say "  login: https://$name/  logout: https://$name/__logout"; fi
+}
+
+auth_status() {
+  local hosts out en count login created
+  auth_migrate
+  hosts=$(auth_protected)
+  if [ ! -f "$AUTH_FILE" ]; then
+    warn "login form: off (no users; add one: tools/manage.sh auth add LOGIN)"
+    out="enabled=0 users=0"
+  elif out=$(auth_py status 2>/dev/null); then
+    en=${out#enabled=}; en=${en%% *}
+    count=${out##*users=}
+    if [ "$en" = "1" ]; then ok "login form: enabled (${B}${count}${N} user(s))"
+    elif [ "${count:-0}" -gt 0 ]; then warn "login form: off (${count} user(s) kept; enable: tools/manage.sh auth on)"
+    else warn "login form: off (no users; add one: tools/manage.sh auth add LOGIN)"; fi
+    while IFS=$'\t' read -r login created; do
+      [ -n "$login" ] || continue
+      if [ -n "$created" ]; then say "  - ${B}${login}${N} (since ${created%%T*})"; else say "  - ${B}${login}${N}"; fi
+    done < <(auth_py list 2>/dev/null)
+  else
+    err "accounts file ${AUTH_FILE} is corrupt or unreadable: $(auth_py status 2>&1 | head -1)"
+    return 1
+  fi
+  if [ -n "$hosts" ]; then say "  protected host: ${hosts% } (https; http redirects there)"
+  else say "  no https host yet (tools/cert.sh NAME writes certs/tls/https.protect)"; fi
+  say "  LAN addresses (IP, .local/.lan) stay passwordless"
+  if is_running auth; then ok "  auth service runs"
+  else warn "  auth service is not running (docker compose up -d auth)"; fi
+  [ "${en:-0}" = "1" ] && auth_show_hint
+}
+
+auth_add() {
+  local login=${1:-}
+  if [ -z "$login" ] && [ -t 0 ]; then read -r -p "Login: " login || true; fi
+  [ -n "$login" ] || { err "usage: tools/manage.sh auth add LOGIN"; return 1; }
+  auth_migrate
+  auth_read_password || return 1
+  printf '%s\n' "$AUTH_HASH" | auth_py add "$login" >/dev/null || return 1
+  ok "user ${B}${login}${N} added to ${AUTH_FILE}"
+  local out en
+  out=$(auth_py status 2>/dev/null); en=${out#enabled=}; en=${en%% *}
+  if [ "$en" = "0" ]; then warn "login form is off: enable it with tools/manage.sh auth on"; fi
+  [ "$en" = "1" ] && auth_show_hint
+}
+
+auth_set() {
+  local login=${1:-}
+  if [ -z "$login" ]; then
+    if [ -t 0 ]; then read -r -p "Login [$(id -un)]: " login || true; fi
+    [ -n "$login" ] || login=$(id -un)
+  fi
+  auth_migrate
+  auth_read_password || return 1
+  printf '%s\n' "$AUTH_HASH" | auth_py set "$login" --create >/dev/null || return 1
+  ok "password of ${B}${login}${N} set (other sessions of this user are signed out)"
+  local out en
+  out=$(auth_py status 2>/dev/null); en=${out#enabled=}; en=${en%% *}
+  if [ "$en" = "0" ]; then warn "login form is off: enable it with tools/manage.sh auth on"; fi
+  [ "$en" = "1" ] && auth_show_hint
+}
+
+auth_del() {
+  local login=${1:-}
+  if [ -z "$login" ] && [ -t 0 ]; then read -r -p "Login to delete: " login || true; fi
+  [ -n "$login" ] || { err "usage: tools/manage.sh auth del LOGIN"; return 1; }
+  auth_migrate
+  auth_py del "$login" >/dev/null || return 1
+  ok "user ${B}${login}${N} deleted"
+  local count
+  count=$(auth_py count 2>/dev/null || echo 0)
+  [ "${count:-0}" = "0" ] && warn "no users left: the login form is off"
+  return 0
+}
+
+auth_on() {
+  local count
+  auth_migrate
+  count=$(auth_py count 2>/dev/null || echo 0)
+  if [ "${count:-0}" = "0" ]; then err "no users yet: add one with tools/manage.sh auth add LOGIN"; return 1; fi
+  auth_py enable >/dev/null || return 1
+  ok "login form enabled (${B}${count}${N} user(s))"
+  auth_show_hint
 }
 
 auth_off() {
-  env_del AUTH_USER
-  env_del AUTH_PASSWORD_HASH
-  $DC up -d --force-recreate auth || { err "could not recreate the auth service"; return 1; }
-  ok "login form off: all addresses are open again"
+  auth_migrate
+  auth_py disable >/dev/null || return 1
+  ok "login form off (accounts kept in ${AUTH_FILE}; enable: tools/manage.sh auth on)"
 }
 
 do_auth() {
   local sub=${1:-status}; shift || true
   case $sub in
-    status) auth_status ;;
-    set) auth_set "$@" ;;
+    status|list) auth_status ;;
+    add) auth_add "$@" ;;
+    set|passwd) auth_set "$@" ;;
+    del|remove|rm) auth_del "$@" ;;
+    on|enable) auth_on ;;
     off|disable) auth_off ;;
-    *) err "auth: status | set [LOGIN] | off"; return 1 ;;
+    *) err "auth: status | add [LOGIN] | set [LOGIN] | del LOGIN | on | off"; return 1 ;;
   esac
 }
 

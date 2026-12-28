@@ -1,5 +1,6 @@
 //! Server panel: the services of docker-compose.yml with their state, what the pages answer, the logs of a service,
-//! and the actions of tools/manage.sh (start, restart, stop, rebuild, deploy from git, the Android APK, https).
+//! and the actions of tools/manage.sh (start, restart, stop, rebuild, deploy from git, the Android APK, https, the
+//! login form of the https name: its users and passwords).
 //! The binary lives in the repository root (`./manage`, built by GitHub Actions from `tui/`); it finds the project
 //! next to itself. Everything it changes goes through tools/manage.sh, so the command line and the panel do the same.
 
@@ -172,6 +173,7 @@ enum Msg {
     Log(String, String),
     Plan(Vec<String>),
     Https(Vec<String>),
+    Auth(Vec<String>),
 }
 
 /// Each line of `r` (invalid UTF-8 replaced, so one odd byte does not stop the reading and leave the writer blocked
@@ -265,12 +267,23 @@ enum Popup {
     Confirm { title: String, lines: Vec<String>, args: Vec<String> },
     Https { lines: Vec<String> },
     Input { what: Ask, value: String },
+    Auth { lines: Vec<String> },
+    AuthInput { step: AuthStep, value: String },
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Ask {
     Token,
     Name,
+}
+
+#[derive(Clone)]
+enum AuthStep {
+    AddLogin,
+    AddPass(String),
+    SetLogin,
+    SetPass(String),
+    DelLogin,
 }
 
 struct App {
@@ -432,6 +445,11 @@ impl App {
                     self.popup = Popup::Https { lines };
                 }
             }
+            Msg::Auth(lines) => {
+                if let Popup::Auth { .. } = self.popup {
+                    self.popup = Popup::Auth { lines };
+                }
+            }
         }
     }
 
@@ -442,6 +460,16 @@ impl App {
         thread::spawn(move || {
             let out = run(&root, "bash", &["tools/manage.sh", "https", "status"]);
             let _ = tx.send(Msg::Https(out.lines().map(strip_ansi).collect()));
+        });
+    }
+
+    /// The login form window: tools/manage.sh auth status (users, state), then a / p / d / o / e / g.
+    fn open_auth(&mut self) {
+        self.popup = Popup::Auth { lines: vec!["checking…".into()] };
+        let (root, tx) = (self.root.clone(), self.tx.clone());
+        thread::spawn(move || {
+            let out = run(&root, "bash", &["tools/manage.sh", "auth", "status"]);
+            let _ = tx.send(Msg::Auth(out.lines().map(strip_ansi).collect()));
         });
     }
 
@@ -470,6 +498,77 @@ impl App {
 
     /// One key; false when the panel should close.
     fn key(&mut self, code: KeyCode, mods: KeyModifiers) -> bool {
+        if let Popup::AuthInput { step, value } = &mut self.popup {
+            let step = step.clone();
+            let secret = matches!(step, AuthStep::AddPass(_) | AuthStep::SetPass(_));
+            match code {
+                KeyCode::Esc => self.popup = Popup::None,
+                KeyCode::Backspace => {
+                    value.pop();
+                }
+                KeyCode::Char('u') if mods.contains(KeyModifiers::CONTROL) => value.clear(),
+                KeyCode::Char(c) if !c.is_control() && (secret || !c.is_whitespace())
+                    && value.chars().count() < if secret { 128 } else { 64 } => value.push(c),
+                KeyCode::Enter => {
+                    let v = value.clone();
+                    if secret {
+                        if v.is_empty() {
+                            return true;
+                        }
+                        let (login, title, args) = match step {
+                            AuthStep::AddPass(login) => (login.clone(), format!("auth add {}", login), vec!["auth".into(), "add".into(), login]),
+                            AuthStep::SetPass(login) => (login.clone(), format!("auth set {}", login), vec!["auth".into(), "set".into(), login]),
+                            _ => unreachable!(),
+                        };
+                        let _ = login;
+                        self.popup = Popup::None;
+                        let a: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+                        self.action_with(&title, &a, Some(format!("{}\n{}", v, v)));
+                    } else {
+                        let v = v.trim().to_string();
+                        if v.is_empty() {
+                            return true;
+                        }
+                        match step {
+                            AuthStep::AddLogin => self.popup = Popup::AuthInput { step: AuthStep::AddPass(v), value: String::new() },
+                            AuthStep::SetLogin => self.popup = Popup::AuthInput { step: AuthStep::SetPass(v), value: String::new() },
+                            AuthStep::DelLogin => {
+                                self.popup = Popup::Confirm {
+                                    title: "Delete user".into(),
+                                    lines: vec![format!("Delete login '{}'? Its browser sessions are signed out.", v)],
+                                    args: vec!["auth".into(), "del".into(), v],
+                                };
+                                return true;
+                            }
+                            _ => self.popup = Popup::None,
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return true;
+        }
+        if let Popup::Auth { .. } = &self.popup {
+            match code {
+                KeyCode::Char('a') => self.popup = Popup::AuthInput { step: AuthStep::AddLogin, value: String::new() },
+                KeyCode::Char('p') => self.popup = Popup::AuthInput { step: AuthStep::SetLogin, value: String::new() },
+                KeyCode::Char('d') => self.popup = Popup::AuthInput { step: AuthStep::DelLogin, value: String::new() },
+                KeyCode::Char('o') => {
+                    self.popup = Popup::Confirm {
+                        title: "Login form".into(),
+                        lines: vec!["Turn the login form off? The accounts stay in certs/tls/auth-users.json.".into()],
+                        args: vec!["auth".into(), "off".into()],
+                    };
+                }
+                KeyCode::Char('e') => {
+                    self.popup = Popup::None;
+                    self.action("auth on", &["auth", "on"]);
+                }
+                KeyCode::Char('g') => self.open_auth(),
+                _ => self.popup = Popup::None,
+            }
+            return true;
+        }
         if let Popup::Input { what, value } = &mut self.popup {
             let what = *what;
             match code {
@@ -564,6 +663,7 @@ impl App {
             KeyCode::Char('p') => self.action("Android APK", &["apk"]),
             KeyCode::Char('T') => self.action("tests", &["test"]),
             KeyCode::Char('h') => self.open_https(),
+            KeyCode::Char('a') => self.open_auth(),
             KeyCode::Char('l') | KeyCode::Tab => {
                 if self.pane == Pane::Logs {
                     self.stop_follow();
@@ -705,7 +805,7 @@ fn draw(f: &mut Frame, app: &mut App) {
     };
     let mut keys = Vec::new();
     for (a, b) in [("↑↓", "select"), ("r", "restart"), ("u", "start"), ("s", "stop"), ("b", "rebuild"), ("l", "logs"), ("d", "deploy"),
-                   ("A", "start all"), ("p", "APK"), ("h", "https"), ("?", "help"), ("q", "quit")] {
+                   ("A", "start all"), ("p", "APK"), ("h", "https"), ("a", "logins"), ("?", "help"), ("q", "quit")] {
         keys.extend(k(a, b));
     }
     f.render_widget(Paragraph::new(Line::from(keys)), foot);
@@ -724,12 +824,13 @@ fn draw(f: &mut Frame, app: &mut App) {
                 "p             fetch the newest Android APK (GitHub CLI)",
                 "T             run the Python tests (tests/, in a throwaway container)",
                 "h             https: token, certificate, DNS name (t token, i issue, r renew, g refresh)",
+                "a             login form of the https name: users and passwords (a add, p password, d delete, o off, e on, g refresh)",
                 "l / Tab       follow the logs of the selected service / back to the output",
                 "PgUp PgDn     scroll the pane      Home End   to the start / the end",
                 "q / Esc       quit",
                 "",
                 "Every action runs tools/manage.sh, so the same works from the command line:",
-                "tools/manage.sh status | restart svc | rebuild svc | deploy -y | logs svc | https",
+                "tools/manage.sh status | restart svc | rebuild svc | deploy -y | logs svc | https | auth",
             ];
             popup(f, "Keys", text.into_iter().map(String::from).collect(), Color::Cyan, "any key closes");
         }
@@ -743,6 +844,49 @@ fn draw(f: &mut Frame, app: &mut App) {
             body.push(String::new());
             body.push("Step by step: README.md, “HTTPS (optional)”.".into());
             popup(f, "HTTPS", body, Color::Cyan, "t / i / r / g   any other key closes");
+        }
+        Popup::Auth { lines } => {
+            let mut body = lines.clone();
+            body.push(String::new());
+            body.push("a  add a user (login and hidden password, at least 6 characters)".into());
+            body.push("p  change a password        d  delete a user".into());
+            body.push("o  turn the login form off (accounts stay)    e  turn it on".into());
+            body.push("g  check again".into());
+            body.push(String::new());
+            body.push("Accounts: certs/tls/auth-users.json (PBKDF2 hashes only).".into());
+            popup(f, "Login form", body, Color::Cyan, "a / p / d / o / e / g   any other key closes");
+        }
+        Popup::AuthInput { step, value } => {
+            let secret = matches!(step, AuthStep::AddPass(_) | AuthStep::SetPass(_));
+            let (title, prompt, shown) = match step {
+                AuthStep::AddLogin => (
+                    "Add user".to_string(),
+                    "Login (letters, digits, . _ @ + -; starts with a letter or digit):".to_string(),
+                    value.clone(),
+                ),
+                AuthStep::AddPass(login) => (
+                    format!("Password · {}", login),
+                    format!("Password for {} (input hidden, at least 6 characters):", login),
+                    "•".repeat(value.chars().count()),
+                ),
+                AuthStep::SetLogin => (
+                    "Change password".to_string(),
+                    "Login whose password to change:".to_string(),
+                    value.clone(),
+                ),
+                AuthStep::SetPass(login) => (
+                    format!("Password · {}", login),
+                    format!("New password for {} (input hidden, at least 6 characters):", login),
+                    "•".repeat(value.chars().count()),
+                ),
+                AuthStep::DelLogin => (
+                    "Delete user".to_string(),
+                    "Login to delete:".to_string(),
+                    value.clone(),
+                ),
+            };
+            let _ = secret;
+            popup(f, &title, vec![prompt, String::new(), format!("› {}▏", shown)], Color::Yellow, "Enter: go   Esc: cancel   Ctrl+U: clear");
         }
         Popup::Input { what, value } => {
             let (title, prompt, shown) = match what {

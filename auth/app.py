@@ -2,11 +2,13 @@
 """The single sign-in form of Lamplit for the https host name(s).
 
 nginx checks every request with GET /_lamplit_auth (auth_request): requests to the protected host name(s) need the
-signed session cookie lamplit_session, everything else (LAN IP, .local names, the login page itself, OPTIONS) passes.
-The form at /__login (also shown in place of any page on 401) checks AUTH_USER and AUTH_PASSWORD_HASH (PBKDF2-SHA256,
-made by auth/passwd.py / tools/manage.sh auth set), sets an HttpOnly signed cookie (HMAC key derived from the user and
-the password hash, so changing the password signs out every browser) and redirects back to the originally opened page.
-Without AUTH_USER and AUTH_PASSWORD_HASH the gate is off and answers 200 to every check.
+signed session cookie lamplit_session, everything else (LAN IP, .local names, the login page itself, OPTIONS, public
+PWA files) passes. Accounts live in certs/tls/auth-users.json (mounted at /tls/auth-users.json; written by
+tools/manage.sh auth add|set|del|off|on through auth/users.py): several logins with PBKDF2-SHA256 hashes, never
+plaintext. The single AUTH_USER / AUTH_PASSWORD_HASH in .env is still read when the accounts file does not exist yet
+(tools/manage.sh moves it into the file). The cookie is HttpOnly, signed with HMAC (key derived from the login and
+its hash, so changing a password signs out that user only), SameSite=None; Secure, and a disabled gate lets everything
+through while keeping the accounts.
 """
 import base64, hashlib, hmac, html, json, logging, os, threading, time
 from datetime import datetime, timezone
@@ -50,6 +52,8 @@ LANG_IDX = dict((k, i) for i, (k, _) in enumerate(LANGS))
 
 _hosts_cache = {'path': None, 'mtime': None, 'hosts': frozenset()}
 _hosts_lock = threading.Lock()
+_users_cache = {'path': None, 'mtime': None, 'state': None}
+_users_lock = threading.Lock()
 _fails = {}
 _fails_lock = threading.Lock()
 
@@ -113,16 +117,84 @@ def check_cookie(value, user, pw_hash):
         return False
 
 
-def auth_user():
-    return os.environ.get('AUTH_USER') or ''
+def users_file():
+    return os.environ.get('AUTH_USERS_FILE') or '/tls/auth-users.json'
 
 
-def auth_hash():
-    return os.environ.get('AUTH_PASSWORD_HASH') or ''
+def load_accounts():
+    """{'enabled': bool, 'users': {login: (hash, created_at)}} from auth-users.json, else the legacy .env login.
+
+    The file is re-read when its mtime/size changes, so tools/manage.sh auth changes apply at once without a restart.
+    A corrupt file fails closed (enabled, no valid users) rather than silently opening the server."""
+    path = users_file()
+    try:
+        st = os.stat(path)
+        mtime = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        mtime = None
+    if mtime is not None:
+        with _users_lock:
+            if _users_cache['path'] == path and _users_cache['mtime'] == mtime:
+                return _users_cache['state']
+    corrupt = False
+    if mtime is not None:
+        users = {}
+        disabled = False
+        try:
+            with open(path, 'r', encoding='utf-8') as fh:
+                data = json.load(fh)
+            if not isinstance(data, dict):
+                raise ValueError('not an object')
+            disabled = data.get('enabled', True) is False
+            for item in data.get('users') or []:
+                if not isinstance(item, dict):
+                    continue
+                login = item.get('login')
+                h = item.get('hash')
+                if isinstance(login, str) and login and isinstance(h, str) and h:
+                    users[login] = (h, item.get('created_at') if isinstance(item.get('created_at'), str) else '')
+        except Exception:
+            corrupt = True
+            disabled = False
+            users = {}
+        state = {'enabled': (not disabled) and (bool(users) or corrupt), 'users': users}
+        with _users_lock:
+            _users_cache.update(path=path, mtime=mtime, state=state)
+        return state
+    user = os.environ.get('AUTH_USER') or ''
+    h = os.environ.get('AUTH_PASSWORD_HASH') or ''
+    users = {user: (h, '')} if user and h else {}
+    return {'enabled': bool(users), 'users': users}
 
 
 def enabled():
-    return bool(auth_user() and auth_hash())
+    return load_accounts()['enabled']
+
+
+def authenticate(login, password):
+    """The login when the password matches its hash, else None."""
+    users = load_accounts()['users']
+    item = users.get(login)
+    if item is None:
+        verify_password(password, 'pbkdf2_sha256:200000:AAAAAAAAAAAAAAAAAAAAAA==:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=')
+        return None
+    return login if verify_password(password, item[0]) else None
+
+
+def cookie_user(value):
+    """The login whose signed cookie this is, or None (expired, tampered, user deleted or password changed)."""
+    if not enabled() or not value or '.' not in value:
+        return None
+    try:
+        raw, sig = value.rsplit('.', 1)
+        data = json.loads(_b64d(raw))
+        user = str(data.get('u', ''))
+    except Exception:
+        return None
+    item = load_accounts()['users'].get(user)
+    if item is None:
+        return None
+    return user if check_cookie(value, user, item[0]) else None
 
 
 def ttl_seconds():
@@ -343,13 +415,14 @@ class Handler(BaseHTTPRequestHandler):
             pass
         return c
 
-    def _authenticated(self):
-        if not enabled():
-            return False
+    def _current_user(self):
         c = self._cookies()
         if COOKIE not in c:
-            return False
-        return check_cookie(c[COOKIE].value, auth_user(), auth_hash())
+            return None
+        return cookie_user(c[COOKIE].value)
+
+    def _authenticated(self):
+        return self._current_user() is not None
 
     def _secure(self):
         return (self.headers.get('X-Forwarded-Proto') or '').split(',')[0].strip().lower() == 'https'
@@ -414,8 +487,9 @@ class Handler(BaseHTTPRequestHandler):
             lang = lang_of(self.headers)
             host = host_of(self.headers.get('Host') or self.headers.get('X-Original-Host') or '')
             next_url = self._next_from(query, headers=path != '/__login')
-            if self._authenticated():
-                self._html(200, page(lang, next_url, signed_user=auth_user(), host=host))
+            signed = self._current_user()
+            if signed is not None:
+                self._html(200, page(lang, next_url, signed_user=signed, host=host))
             else:
                 self._html(200, page(lang, next_url, host=host))
             return
@@ -448,17 +522,16 @@ class Handler(BaseHTTPRequestHandler):
             log.warning('login throttled for %s', key or '?')
             self._html(429, page(lang, next_url, error='throttled', login=login, host=host))
             return
-        ok_user = hmac.compare_digest(login.encode('utf-8'), auth_user().encode('utf-8'))
-        ok_pass = verify_password(password, auth_hash())
-        if not (ok_user and ok_pass):
+        user = authenticate(login, password)
+        if not user:
             record_fail(key)
             log.warning('failed login for %r from %s', login[:40], key or '?')
             self._html(401, page(lang, next_url, error='wrong', login=login, host=host))
             return
         clear_fails(key)
         ttl = ttl_seconds()
-        value = issue_cookie(auth_user(), auth_hash(), ttl)
-        log.info('login %r from %s', auth_user(), key or '?')
+        value = issue_cookie(user, load_accounts()['users'][user][0], ttl)
+        log.info('login %r from %s', user, key or '?')
         self._redirect(next_url, [('Set-Cookie', self._cookie_header(value, ttl))])
 
 
@@ -475,7 +548,9 @@ def main():
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
     port = int(os.environ.get('PORT') or 8091)
     srv = make_server('0.0.0.0', port)
-    log.info('auth gate on :%d, enabled=%s, protected hosts=%s', port, enabled(), sorted(protected_hosts()))
+    accounts = load_accounts()
+    log.info('auth gate on :%d, enabled=%s, users=%d, protected hosts=%s', port, accounts['enabled'],
+             len(accounts['users']), sorted(protected_hosts()))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

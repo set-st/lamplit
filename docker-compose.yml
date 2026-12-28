@@ -255,6 +255,7 @@ services:
       - AUTH_USER=${AUTH_USER:-}
       - AUTH_PASSWORD_HASH=${AUTH_PASSWORD_HASH:-}
       - AUTH_TTL_HOURS=${AUTH_TTL_HOURS:-720}
+      - AUTH_USERS_FILE=/tls/auth-users.json
       - AUTH_HOSTS_FILE=/tls/https.hosts
     volumes:
       - ./auth:/app:ro

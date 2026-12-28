@@ -278,7 +278,7 @@ so Let's Encrypt sends no expiry warnings; the panel's HTTPS line shows the days
 - **Folders owned by root.** Docker creates missing mounted folders as root (`certs/tls` when `proxy` starts before
   them). `tools/cert.sh` puts `certs/` in order by itself, through Docker, without sudo; the [quick start](#quick-start)
   creates the folders first anyway.
-- `certs/` is not in git (it holds the token and the keys); copy it when you move the server.
+- `certs/` is not in git (it holds the Cloudflare token, the certificates/keys and the login hashes in `certs/tls/auth-users.json`); copy it when you move the server.
 
 ## Login form for the https address (optional)
 
@@ -288,19 +288,31 @@ projects opened via that name can be put behind one sign-in form: every request 
 browser stays; after signing in the page opens). LAN addresses (the server's IP, `.local`/`.lan` names) stay
 passwordless; plain `http://` to the https name redirects to `https://`.
 
+Several logins can use the form; they live in `certs/tls/auth-users.json` (mode 600, not in git, password hashes only):
+
 ```sh
-tools/manage.sh auth set [LOGIN]      # asks the password twice (hidden); or: printf 'pass\npass\n' | … auth set LOGIN
-tools/manage.sh auth                  # status: login, protected hosts, service
-tools/manage.sh auth off              # remove the login form (all addresses open again)
+tools/manage.sh auth                   # status: users, on/off, protected hosts, service
+tools/manage.sh auth add [LOGIN]       # add a user (password asked twice, hidden; or two lines on stdin)
+tools/manage.sh auth set [LOGIN]       # set/change a password (adds the login if missing; that user's sessions end)
+tools/manage.sh auth del LOGIN         # delete a user (their sessions end at once)
+tools/manage.sh auth on                # turn the form on (needs at least one user)
+tools/manage.sh auth off               # turn the form off, keeping the accounts
 ```
 
-- The password is stored only as a PBKDF2-SHA256 hash (`AUTH_USER`, `AUTH_PASSWORD_HASH` in `.env`, not in git); a new
-  password signs out every browser. Sessions last `AUTH_TTL_HOURS` (default 720 = 30 days). The cookie is HttpOnly,
-  Secure and SameSite=None, so the link exchange extensions in the same browser profile can use the site login. After
-  10 failed attempts from one address in 5 minutes the form answers 429. Interface: Ukrainian, English, Russian.
+The same is in the server panel (`./manage`): key `a` opens the login form window (users, add, change password,
+delete, on/off).
+
+- Passwords are stored only as PBKDF2-SHA256 hashes; `tools/manage.sh auth add|set` applies at once without
+  restarting anything (the auth service re-reads the file when it changes). The old single `AUTH_USER` /
+  `AUTH_PASSWORD_HASH` in `.env` is moved into the accounts file by the first `auth` command (and is still read until
+  then); existing cookies stay valid because the hash does not change. Sessions last `AUTH_TTL_HOURS` (default 720 = 30
+  days). Each cookie is HttpOnly, Secure and SameSite=None, signed with its login's hash, so changing or deleting one
+  user signs out only that user; the link exchange extensions in the same browser profile can use the site login.
+  After 10 failed attempts from one address in 5 minutes the form answers 429. Interface: Ukrainian, English, Russian.
 - The login form comes from the small `auth/` service (`lamplit-auth`, port 8091, internal); nginx checks it with
-  `auth_request` on every request and proxies `/__login` (the form), `/__logout` and the check. Without `AUTH_USER` /
-  `AUTH_PASSWORD_HASH` the service lets everything through, so the gate is off by default.
+  `auth_request` on every request and proxies `/__login` (the form), `/__logout` and the check. Without accounts (or
+  with the form off) the service lets everything through, so the gate is off by default. A corrupt accounts file fails
+  closed (the host stays behind the form, nobody can sign in until the file is fixed).
 - Which names are protected is not hardcoded in the code or nginx: `tools/cert.sh NAME` writes `certs/tls/https.hosts`
   (`NAME 0;` for nginx's Host check) and `certs/tls/https.protect` (`NAME 1;`: this name needs https and the sign-in
   cookie); nginx includes `/etc/nginx/tls/*.protect`, the `auth` service reads `/tls/https.hosts` (mounted from
@@ -360,7 +372,7 @@ scp "Book.fb2" user@server:lamplit/books/"Author Name"/
 | `music` | (8097) | home music library — `music/`, Python stdlib + Jinja2 + Mutagen + FFmpeg; [details](docs/music.md) |
 | `music-out` | host network | music on Google Cast, AirPlay, Squeezebox (port 3483) and Bluetooth devices |
 | `link-exchange` | (8098) | links shared between devices — `/links/` and the Chrome/Firefox extensions; `link-exchange/`, Python stdlib + Jinja2; [details](docs/links.md) |
-| `auth` | (8091) | the sign-in form for the https name(s) — `auth/`, Python stdlib; set a login with `tools/manage.sh auth set`; cookie sessions, off until configured |
+| `auth` | (8091) | the sign-in form for the https name(s) — `auth/`, Python stdlib; accounts in `certs/tls/auth-users.json` (`tools/manage.sh auth add|set|del|on|off`, `./manage` → `a`); cookie sessions, off until a user exists |
 | `browservice` | (8080) | optional image-based panel for old Safari, `panel` profile |
 
 The `reader`, `tube`, `media`, `music` and `link-exchange` services have a healthcheck (`docker compose ps` shows `healthy` or `unhealthy`).
@@ -406,8 +418,7 @@ Data (not part of the repository):
 | `MUSIC_HOST_DIR` | `/media` | host folder (read-only) in which the music library folder is chosen (in its Settings) |
 | `MUSIC_ROOT` | `/host/blackbox_music` | first start only: the music library folder inside the container (`/host/…` = inside `MUSIC_HOST_DIR`); then Settings |
 | `MUSIC_RESCAN_HOURS` | `6` | how often the music library is rescanned (hours) |
-| `AUTH_USER` | — | login of the sign-in form for the https name(s); set by `tools/manage.sh auth set`, empty = gate off |
-| `AUTH_PASSWORD_HASH` | — | PBKDF2-SHA256 hash of that login's password (no plaintext), written by `tools/manage.sh auth set` |
+| `AUTH_USER`, `AUTH_PASSWORD_HASH` | — | old single login of the sign-in form (kept only until the first `auth` command moves it to `certs/tls/auth-users.json`; normally empty) |
 | `AUTH_TTL_HOURS` | `720` | how long a sign-in cookie is valid (hours) |
 
 Reader appearance is configured inside the reader and stored in a cookie per profile and device (`rs_<profile>`).
@@ -500,7 +511,7 @@ tools/manage.sh apk                    # fetch the newest Android APK (needs gh)
 tools/manage.sh desktop                # fetch the newest desktop app (needs gh)
 tools/manage.sh test [args]            # the Python tests in a container (tools/test.sh)
 tools/manage.sh https                  # https: status | token | issue NAME [IP] | renew (see HTTPS)
-tools/manage.sh auth                   # sign-in form for the https name: status | set [LOGIN] | off
+tools/manage.sh auth                   # sign-in form for the https name: status | add [LOGIN] | set [LOGIN] | del LOGIN | on | off
 ```
 
 Changing the panel: edit `tui/src/main.rs` and push; the "Server panel" workflow builds the binary and commits
@@ -534,7 +545,7 @@ use `--force-recreate` rather than `nginx -s reload`.
 - `tools/fetch-android-apk.sh`, `tools/fetch-desktop-app.sh`, `tools/apps-index.py` — put the newest app builds into
   `apps-data/` and list them for the start page ([Apps](#apps-for-android-and-desktops)).
 - `tools/test.sh [pytest args]` — the Python tests in a throwaway container ([Development and tests](#development-and-tests)).
-- `tools/manage.sh auth` — the sign-in form for the https name(s): `status`, `set [LOGIN]` (password asked hidden), `off` ([Login form](#login-form-for-the-https-address-optional)).
+- `tools/manage.sh auth` — the sign-in form for the https name(s): users in `certs/tls/auth-users.json` — `status`, `add [LOGIN]`, `set [LOGIN]`, `del LOGIN`, `on`, `off` ([Login form](#login-form-for-the-https-address-optional)).
 - `tools/md2pdf.py` — Markdown → PDF using Chromium from the panel image (nothing to install on the server).
 - `tools/cert.sh NAME` — https with a Let's Encrypt certificate through a Cloudflare DNS check, without opening the
   server to the internet; step by step in [HTTPS (optional)](#https-optional).

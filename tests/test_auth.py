@@ -13,7 +13,8 @@ def authsrv(tmp_path, monkeypatch):
     monkeypatch.delenv('AUTH_USER', raising=False)
     monkeypatch.delenv('AUTH_PASSWORD_HASH', raising=False)
     monkeypatch.setenv('AUTH_TTL_HOURS', '2')
-    for m in ('app', 'passwd'):
+    monkeypatch.setenv('AUTH_USERS_FILE', str(tmp_path / 'auth-users.json'))
+    for m in ('app', 'passwd', 'users'):
         sys.modules.pop(m, None)
     app = load('auth', 'app')
     srv = app.make_server('127.0.0.1', 0)
@@ -128,7 +129,7 @@ def test_check_protected_host_and_lan_hosts(authsrv, monkeypatch):
     assert check(c, cookie=value, uri='/links/')[0] == 200
     # tampered or foreign cookie is refused
     assert check(c, cookie=value[:-2] + 'xx')[0] == 401
-    assert check(c, cookie=app.issue_cookie('other', app.auth_hash(), 3600))[0] == 401
+    assert check(c, cookie=app.issue_cookie('other', os.environ['AUTH_PASSWORD_HASH'], 3600))[0] == 401
     # the extra AUTH_HOSTS env adds hosts, the file is reloaded when changed
     monkeypatch.setenv('AUTH_HOSTS', 'extra.test')
     assert check(c, host='extra.test')[0] == 401
@@ -198,3 +199,100 @@ def test_wrong_password_throttle_and_http_cookie(authsrv, monkeypatch):
 
 
 ROOT_AUTH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'auth')
+
+
+def write_accounts(path, users, enabled=True):
+    path.write_text(json.dumps({'version': 1, 'enabled': enabled, 'users': users}))
+
+def test_multiple_accounts_cookie_and_reload(authsrv, monkeypatch):
+    app, base, _ = authsrv
+    c = Client(base)
+    path = authsrv[2].parent / 'auth-users.json'
+    alice_hash = app.hash_password('alice-pass', iterations=20000)
+    bob_hash = app.hash_password('bob-pass', iterations=20000)
+    write_accounts(path, [
+        {'login': 'alice', 'hash': alice_hash, 'created_at': '2026-12-01T00:00:00.000Z'},
+        {'login': 'bob', 'hash': bob_hash, 'created_at': '2026-12-02T00:00:00.000Z'},
+    ])
+    monkeypatch.delenv('AUTH_USER', raising=False)
+    monkeypatch.delenv('AUTH_PASSWORD_HASH', raising=False)
+    assert check(c)[0] == 401
+    code, hd, _ = login(c, app, 'alice-pass', login_name='alice', ip='10.1.1.1')
+    assert code == 303
+    alice_cookie = hd['Set-Cookie'].split('lamplit_session=', 1)[1].split(';', 1)[0]
+    assert check(c, cookie=alice_cookie)[0] == 200
+    code, hd, _ = login(c, app, 'bob-pass', login_name='bob', ip='10.1.1.2')
+    assert code == 303
+    bob_cookie = hd['Set-Cookie'].split('lamplit_session=', 1)[1].split(';', 1)[0]
+    assert check(c, cookie=bob_cookie)[0] == 200
+    assert login(c, app, 'bob-pass', login_name='alice', ip='10.1.1.3')[0] == 401
+    # signed-in page shows the account name
+    code, _, body = c.req('GET', '/__login', headers={'Cookie': 'lamplit_session=' + bob_cookie,
+                                                     'Accept-Language': 'en'})
+    assert code == 200 and 'You are signed in as bob.' in body.decode('utf-8')
+    # changing alice's password signs out alice only; the file is re-read without a restart
+    import time
+    time.sleep(0.01)
+    alice_new_hash = app.hash_password('alice-new', iterations=20000)
+    write_accounts(path, [
+        {'login': 'alice', 'hash': alice_new_hash, 'created_at': '2026-12-01T00:00:00.000Z'},
+        {'login': 'bob', 'hash': bob_hash, 'created_at': '2026-12-02T00:00:00.000Z'},
+    ])
+    assert check(c, cookie=alice_cookie)[0] == 401
+    assert check(c, cookie=bob_cookie)[0] == 200
+    assert login(c, app, 'alice-new', login_name='alice', ip='10.1.1.4')[0] == 303
+    # deleting bob signs bob out; disabling the gate opens the protected host while keeping accounts
+    time.sleep(0.01)
+    write_accounts(path, [
+        {'login': 'alice', 'hash': alice_new_hash, 'created_at': '2026-12-01T00:00:00.000Z'},
+    ])
+    assert check(c, cookie=bob_cookie)[0] == 401
+    assert check(c, cookie=alice_cookie)[0] == 401
+    # alice's new login works
+    code, hd, _ = login(c, app, 'alice-new', login_name='alice', ip='10.1.1.5')
+    alice2 = hd['Set-Cookie'].split('lamplit_session=', 1)[1].split(';', 1)[0]
+    assert check(c, cookie=alice2)[0] == 200
+    time.sleep(0.01)
+    write_accounts(path, [
+        {'login': 'alice', 'hash': app.hash_password('alice-new', iterations=20000), 'created_at': '2026-12-01T00:00:00.000Z'},
+    ], enabled=False)
+    assert check(c)[0] == 200 and check(c, host='192.168.1.58')[0] == 200
+    # empty accounts file turns the gate off; a corrupt file fails closed
+    time.sleep(0.01)
+    write_accounts(path, [], enabled=True)
+    assert check(c)[0] == 200
+    time.sleep(0.01)
+    path.write_text('{broken')
+    assert check(c)[0] == 401
+    assert login(c, app, 'alice-new', login_name='alice', ip='10.1.1.6')[0] == 401
+
+
+def test_accounts_file_helper(authsrv, tmp_path):
+    users = load('auth', 'users')
+    path = str(tmp_path / 'accounts.json')
+    users.add_user(path, 'alice', 'pbkdf2_sha256:20000:aaaa:bbbb')
+    users.add_user(path, 'bob', 'pbkdf2_sha256:20000:cccc:dddd')
+    with pytest.raises(users.AccountError) as e:
+        users.add_user(path, 'alice', 'pbkdf2_sha256:20000:aaaa:bbbb')
+    assert e.value.code == 'exists'
+    with pytest.raises(users.AccountError) as e:
+        users.add_user(path, 'bad login', 'pbkdf2_sha256:20000:aaaa:bbbb')
+    assert e.value.code == 'bad_login'
+    with pytest.raises(users.AccountError) as e:
+        users.add_user(path, 'carol', 'plaintext')
+    assert e.value.code == 'bad_hash'
+    assert oct(os.stat(path).st_mode & 0o777) == '0o600'
+    data = users.load(path)
+    assert [u['login'] for u in data['users']] == ['alice', 'bob'] and data['enabled'] is True
+    users.set_password(path, 'alice', 'pbkdf2_sha256:20000:eeee:ffff')
+    assert users.load(path)['users'][0]['hash'] == 'pbkdf2_sha256:20000:eeee:ffff'
+    with pytest.raises(users.AccountError) as e:
+        users.set_password(path, 'nobody', 'pbkdf2_sha256:20000:eeee:ffff')
+    assert e.value.code == 'not_found'
+    users.set_password(path, 'carol', 'pbkdf2_sha256:20000:1111:2222', create=True)
+    users.set_enabled(path, False)
+    assert users.load(path)['enabled'] is False
+    users.delete_user(path, 'bob')
+    assert [u['login'] for u in users.load(path)['users']] == ['alice', 'carol']
+    assert users.main(['--file', path, 'disable']) == 0
+    assert users.main(['--file', path, 'enable']) == 0
