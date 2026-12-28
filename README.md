@@ -240,7 +240,9 @@ options there and in the `certbot` service of `docker-compose.yml`), and the DNS
 2. **The certificate.** Press `i`, type the name, e.g. `media.example.com`, and confirm. The panel:
    - creates the DNS record `media.example.com → <this server's LAN address>` in Cloudflare, **DNS only** (an existing
      record is left as it is, with a warning when it points elsewhere);
-   - gets the certificate through the DNS check (about a minute), writes `certs/tls/https.conf` for nginx;
+   - gets the certificate through the DNS check (about a minute), writes `certs/tls/https.conf` for nginx and the
+     name lists `certs/tls/https.hosts` / `certs/tls/https.protect` (which Host names nginx answers to and which of
+     them need https and the sign-in form);
    - adds `COMPOSE_PROFILES=https` to `.env`, so the optional `certbot` service starts with `docker compose up` and
      renews the certificate from now on.
 3. Open `https://media.example.com/` (with `:<HTTPS_PORT>` when `HTTPS_PORT` in `.env` is not 443, e.g. because the
@@ -299,6 +301,12 @@ tools/manage.sh auth off              # remove the login form (all addresses ope
 - The login form comes from the small `auth/` service (`lamplit-auth`, port 8091, internal); nginx checks it with
   `auth_request` on every request and proxies `/__login` (the form), `/__logout` and the check. Without `AUTH_USER` /
   `AUTH_PASSWORD_HASH` the service lets everything through, so the gate is off by default.
+- Which names are protected is not hardcoded in the code or nginx: `tools/cert.sh NAME` writes `certs/tls/https.hosts`
+  (`NAME 0;` for nginx's Host check) and `certs/tls/https.protect` (`NAME 1;`: this name needs https and the sign-in
+  cookie); nginx includes `/etc/nginx/tls/*.protect`, the `auth` service reads `/tls/https.hosts` (mounted from
+  `certs/tls/`) and `AUTH_HOSTS` in `.env` may add more names; `tools/manage.sh auth status` shows the name from
+  `certs/tls/https.conf` and `https.protect`. On an older installation whose https was set up before this feature,
+  run `tools/cert.sh --prepare` (or re-run `tools/cert.sh NAME`) once to create `certs/tls/https.protect`.
 - The gate covers every path of the https name (all sections, `/api/ping`, `/apps/`, the link API). The Android app,
   scripts and the extensions can keep using the LAN address (open, no login), or the extensions work with the cookie
   after you sign in on the site in that browser. The PWA at `https://<name>/links/` signs in with the same form; the

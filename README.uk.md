@@ -241,7 +241,9 @@ Let's Encrypt **без відкриття сервера в інтернет**: 
 2. **Сертифікат.** Натисніть `i`, введіть ім'я, наприклад `media.example.com`, і підтвердьте. Панель:
    - створює в Cloudflare запис DNS `media.example.com → <локальна адреса цього сервера>`, **DNS only** (наявний запис
      лишається як є, з попередженням, якщо він вказує деінде);
-   - отримує сертифікат через перевірку DNS (близько хвилини), пише `certs/tls/https.conf` для nginx;
+   - отримує сертифікат через перевірку DNS (близько хвилини), пише `certs/tls/https.conf` для nginx і списки імен
+     `certs/tls/https.hosts` / `certs/tls/https.protect` (на які Host-імена відповідає nginx і які з них потребують
+     https і форми входу);
    - додає `COMPOSE_PROFILES=https` у `.env`, тож необов'язковий сервіс `certbot` відтепер запускається з
      `docker compose up` і поновлює сертифікат.
 3. Відкрийте `https://media.example.com/` (з `:<HTTPS_PORT>`, якщо `HTTPS_PORT` у `.env` не 443, наприклад бо порт на
@@ -301,6 +303,12 @@ tools/manage.sh auth off              # прибрати форму входу (
 - Форму входу віддає маленький сервіс `auth/` (`lamplit-auth`, порт 8091, внутрішній); nginx перевіряє його через
   `auth_request` на кожному запиті й проксує `/__login` (форма), `/__logout` та перевірку. Без `AUTH_USER` /
   `AUTH_PASSWORD_HASH` сервіс усе пропускає, тож захист типово вимкнений.
+- Які імена захищаються, не захардкожено в коді чи nginx: `tools/cert.sh NAME` пише `certs/tls/https.hosts`
+  (`NAME 0;` для перевірки Host в nginx) і `certs/tls/https.protect` (`NAME 1;`: ім'я потребує https і cookie входу);
+  nginx підключає `/etc/nginx/tls/*.protect`, сервіс `auth` читає `/tls/https.hosts` (змонтовано з `certs/tls/`), а
+  `AUTH_HOSTS` у `.env` може додати інші імена; `tools/manage.sh auth status` показує ім'я з `certs/tls/https.conf`
+  і `https.protect`. На старій установці, де https налаштовано до цієї появи, один раз запустіть
+  `tools/cert.sh --prepare` (або ще раз `tools/cert.sh NAME`), щоб створити `certs/tls/https.protect`.
 - Захист діє для всіх шляхів https-імені (усі розділи, `/api/ping`, `/apps/`, API посилань). Android-додаток, скрипти
   й розширення можуть і далі користуватися LAN-адресою (відкрита, без входу), або розширення працюють із cookie після
   входу на сайт у цьому браузері. PWA за адресою `https://<ім'я>/links/` входить тією самою формою; посилання для
