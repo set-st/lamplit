@@ -307,7 +307,10 @@ tools/manage.sh auth off              # remove the login form (all addresses ope
   `certs/tls/`) and `AUTH_HOSTS` in `.env` may add more names; `tools/manage.sh auth status` shows the name from
   `certs/tls/https.conf` and `https.protect`. On an older installation whose https was set up before this feature,
   run `tools/cert.sh --prepare` (or re-run `tools/cert.sh NAME`) once to create `certs/tls/https.protect`.
-- The gate covers every path of the https name (all sections, `/api/ping`, `/apps/`, the link API). The Android app,
+- The gate covers every path of the https name (all sections, `/api/ping`, `/apps/`, the link API), except the PWA's
+  public files: `/links/manifest.webmanifest`, `/links/sw.js` and the manifest icons `/links/icon-192.png`,
+  `/links/icon-512.png` (Chrome fetches the manifest and icons without cookies, so without this the Android PWA
+  install says it cannot be installed). The Android app,
   scripts and the extensions can keep using the LAN address (open, no login), or the extensions work with the cookie
   after you sign in on the site in that browser. The PWA at `https://<name>/links/` signs in with the same form; the
   logout link is `/__logout` and also in the start page footer.

@@ -112,6 +112,11 @@ def test_check_protected_host_and_lan_hosts(authsrv, monkeypatch):
     assert check(c, method='OPTIONS')[0] == 200
     assert check(c, uri='/__login?next=/')[0] == 200
     assert check(c, uri='/__touch.js')[0] == 200
+    # Chrome fetches the manifest and its icons without cookies: the PWA files are public, the pages and API are not
+    for uri in ('/links/manifest.webmanifest', '/links/sw.js', '/links/icon-192.png', '/links/icon-512.png'):
+        assert check(c, uri=uri)[0] == 200, uri
+    assert check(c, uri='/links/')[0] == 401
+    assert check(c, uri='/links/api/links')[0] == 401
     assert check(c, host='media.example.com:443')[0] == 401
     code, hd, _ = login(c, app, password, next_url='/movies/?x=1')
     assert code == 303 and hd['Location'] == '/movies/?x=1'

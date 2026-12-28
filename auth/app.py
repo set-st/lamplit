@@ -16,6 +16,11 @@ from urllib.parse import parse_qs, urlsplit
 
 log = logging.getLogger('auth')
 COOKIE = 'lamplit_session'
+# Chrome fetches the web app manifest (and its icons) without cookies, so these public PWA files must pass the gate;
+# the service worker and icons are needed to install the app; every page and API still needs the session cookie.
+PWA_PUBLIC = frozenset((
+    '/links/manifest.webmanifest', '/links/sw.js', '/links/icon-192.png', '/links/icon-512.png',
+))
 PBKDF2_ITERATIONS = 200000
 LOGIN_FAIL_LIMIT = 10
 LOGIN_FAIL_WINDOW = 300
@@ -376,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
         uri = self.headers.get('X-Original-URI') or ''
         path = urlsplit(uri).path
         method = (self.headers.get('X-Original-Method') or self.command).upper()
-        if method == 'OPTIONS' or path.startswith('/__'):
+        if method == 'OPTIONS' or path.startswith('/__') or path in PWA_PUBLIC:
             self._send(200, b'', 'text/plain; charset=utf-8', {'Cache-Control': 'no-store'})
             return
         if self._authenticated():
